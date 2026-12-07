@@ -1,0 +1,157 @@
+"""Which HYDROS device key each signed-in person uses.
+
+A shared server reads several people's controllers. Each person signs in with
+Google and saves their own read-only device key on the setup page (/setup).
+Tools then call HYDROS with the server's provider key and the caller's device
+key, so one person can never read another's tank.
+
+Device keys are stored in Firestore under a keyed hash of the email address
+(never the address itself), encrypted with a key derived from SERVER_SECRET.
+
+The owner path stays as it was: accounts in OWNER_EMAILS (default: the first
+address in ALLOWED_EMAILS) fall back to HYDROS_DEVICE_KEY from Secret Manager
+when they haven't saved a key of their own. Local modes (stdio, AUTH_MODE=none)
+have no signed-in user and always use HYDROS_DEVICE_KEY.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import time
+from typing import Any
+
+import httpx2 as httpx
+from key_value.aio.protocols import AsyncKeyValue
+
+from .config import Settings
+from .hydros import HydrosClient, HydrosError
+
+_KEYS_COLLECTION = "hydros_device_keys"
+_MAX_CLIENTS = 50
+
+
+def _digest(secret: str, purpose: str, value: str) -> str:
+    key = hashlib.sha256(f"{purpose}\0{secret}".encode()).digest()
+    return hmac.new(key, value.encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def check_device_key_format(device_key: str) -> str | None:
+    """Return an error message, or None if the text looks like a key."""
+    if not device_key:
+        return "Paste a device key."
+    if len(device_key) < 8 or len(device_key) > 512:
+        return "That doesn't look like a HYDROS device key (wrong length)."
+    if any(c.isspace() or ord(c) < 33 or ord(c) > 126 for c in device_key):
+        return "That doesn't look like a HYDROS device key (it has spaces or unusual characters)."
+    if device_key.startswith("hydros_provider_"):
+        return "That's a provider key. Paste the device key you made in the HYDROS app."
+    return None
+
+
+class DeviceKeyStore:
+    """Per-user device keys, encrypted at rest."""
+
+    def __init__(self, store: AsyncKeyValue, server_secret: str) -> None:
+        self._store = store
+        self._secret = server_secret
+
+    def user_id(self, email: str) -> str:
+        return _digest(self._secret, "hydros-mcp/user-id/v1", email.strip().lower())
+
+    async def get(self, email: str) -> dict[str, Any] | None:
+        return await self._store.get(key=self.user_id(email), collection=_KEYS_COLLECTION)
+
+    async def put(self, email: str, device_key: str, device_name: str | None) -> None:
+        record = {"deviceKey": device_key, "deviceName": device_name or "", "savedAt": int(time.time())}
+        await self._store.put(key=self.user_id(email), value=record, collection=_KEYS_COLLECTION)
+
+    async def delete(self, email: str) -> bool:
+        return bool(await self._store.delete(key=self.user_id(email), collection=_KEYS_COLLECTION))
+
+
+class Tenants:
+    """Turns "who is calling" into a HYDROS client for their controller."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        keys: DeviceKeyStore | None,
+        session_store: AsyncKeyValue | None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.settings = settings
+        self.keys = keys
+        self._session_store = session_store
+        self._transport = transport
+        self._clients: dict[str, HydrosClient] = {}
+
+    @property
+    def setup_url(self) -> str | None:
+        return f"{self.settings.base_url.rstrip('/')}/setup" if self.settings.base_url else None
+
+    def is_owner(self, email: str | None) -> bool:
+        return bool(email) and email.lower() in self.settings.owners
+
+    async def device_key_for(self, email: str | None) -> tuple[str | None, str]:
+        """(device key, where it came from: 'saved', 'server' or 'none')."""
+        if email is None:
+            return (self.settings.device_key, "server") if self.settings.device_key else (None, "none")
+        if self.keys is not None:
+            saved = await self.keys.get(email)
+            if saved and saved.get("deviceKey"):
+                return str(saved["deviceKey"]), "saved"
+        if self.is_owner(email) and self.settings.device_key:
+            return self.settings.device_key, "server"
+        return None, "none"
+
+    def client_for_key(self, device_key: str) -> HydrosClient:
+        fingerprint = _digest(self.settings.server_secret or "local", "hydros-mcp/session/v1",
+                              f"{self.settings.provider_key or ''}:{device_key}")
+        client = self._clients.get(fingerprint)
+        if client is None:
+            if len(self._clients) >= _MAX_CLIENTS:
+                self._clients.pop(next(iter(self._clients)))
+            client = HydrosClient(
+                self.settings.provider_key or "",
+                device_key,
+                api_base=self.settings.api_base,
+                session_store=self._session_store,
+                transport=self._transport,
+                # The server's own key keeps the old session slot ("current").
+                session_key="current" if device_key == self.settings.device_key else f"k-{fingerprint}",
+            )
+            self._clients[fingerprint] = client
+        return client
+
+    async def client_for(self, email: str | None) -> HydrosClient:
+        device_key, _ = await self.device_key_for(email)
+        if not device_key:
+            where = f" at {self.setup_url}" if self.setup_url else " on the server's setup page"
+            raise HydrosError(
+                None,
+                "No HYDROS device key is saved for this account yet. Open the setup page"
+                f"{where}, sign in with the same Google account, and paste a Read only device key "
+                "made in the HYDROS app.",
+            )
+        return self.client_for_key(device_key)
+
+    async def check_key(self, device_key: str) -> str:
+        """Try a device key with one read. Returns the controller's name."""
+        probe = HydrosClient(self.settings.provider_key or "", device_key, api_base=self.settings.api_base,
+                             transport=self._transport)
+        try:
+            data = await probe.get_device()
+        finally:
+            await probe.aclose()
+        return device_name(data)
+
+
+def device_name(data: Any) -> str:
+    items = data if isinstance(data, list) else [data]
+    for item in items:
+        if isinstance(item, dict):
+            for field in ("friendlyName", "name", "deviceName"):
+                if item.get(field):
+                    return str(item[field])[:80]
+    return "your controller"

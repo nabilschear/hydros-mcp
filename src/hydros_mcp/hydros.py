@@ -54,6 +54,7 @@ class HydrosClient:
         session_store: AsyncKeyValue | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 20.0,
+        session_key: str = _SESSION_KEY,
     ) -> None:
         if not provider_key or not device_key:
             raise HydrosError(None, "HYDROS_PROVIDER_KEY and HYDROS_DEVICE_KEY must both be set")
@@ -62,6 +63,9 @@ class HydrosClient:
         if not _trusted(self._base):
             raise HydrosError(None, "HYDROS_API_BASE must be an https://*.coralvuehydros.com address")
         self._store = session_store
+        # Where this device's state session is cached. One per device key, so
+        # users on a shared server never pick up each other's sessions.
+        self._session_key = session_key
         self._http = httpx.AsyncClient(
             timeout=timeout,
             transport=transport,
@@ -165,7 +169,7 @@ class HydrosClient:
             if self._session and _session_valid(self._session):
                 return self._session
             if self._store is not None:
-                stored = await self._store.get(key=_SESSION_KEY, collection=_SESSION_COLLECTION)
+                stored = await self._store.get(key=self._session_key, collection=_SESSION_COLLECTION)
                 if stored and _session_valid(stored):
                     self._session = stored
                     return stored
@@ -185,7 +189,7 @@ class HydrosClient:
         self._session = session
         if self._store is not None:
             ttl = max(60, int(_expires_epoch(session) - time.time()))
-            await self._store.put(key=_SESSION_KEY, value=session, collection=_SESSION_COLLECTION, ttl=ttl)
+            await self._store.put(key=self._session_key, value=session, collection=_SESSION_COLLECTION, ttl=ttl)
         return session
 
 

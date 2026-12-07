@@ -86,13 +86,15 @@ In another tab, open the Google Cloud console for project $PROJECT_ID:
      Under Audience/Test users, add your own Google account.
   b) APIs & Services > Credentials > Create credentials > OAuth client ID
      Application type: Web application, name: hydros-mcp
-     Authorized redirect URI (copy exactly):
+     Authorized redirect URIs (add both, copy exactly):
        ${BASE_URL}/auth/callback
+       ${BASE_URL}/setup/callback
+     (Already made the client? Open it and add the second one.)
   c) Copy the Client ID here, then the Client secret when asked.
 EOF
 GOOGLE_CLIENT_ID="$(ask 'OAuth Client ID (ends in .apps.googleusercontent.com)')"
 secret_prompt hydros-mcp-google-client-secret "OAuth Client secret"
-ALLOWED_EMAILS="$(ask 'Google account(s) allowed to use the connector (comma-separated)' "$(gcloud config get-value account 2>/dev/null)")"
+ALLOWED_EMAILS="$(ask 'Google account(s) allowed to use the connector (comma-separated, yours first)' "$(gcloud config get-value account 2>/dev/null)")"
 DISPLAY_TZ="$(ask 'Time zone for timestamps, e.g. America/New_York' "${DISPLAY_TZ:-UTC}")"
 
 say "6/7 HYDROS API keys and server secret"
@@ -122,6 +124,10 @@ Connector URL to add in Claude (Settings > Connectors > Add custom connector):
 Cloud Run also lists the service as: $ACTUAL_URL
 (Both addresses reach the same service. Use the one above, because the
 sign-in redirect is registered for it.)
+
+Setup page, where each allowed person saves their own device key:
+  ${BASE_URL}/setup
+(You don't need it: your account uses the device key you just entered.)
 
 Next: connect the GitHub repo to Cloud Build for auto-deploy (README, step 4).
 EOF
