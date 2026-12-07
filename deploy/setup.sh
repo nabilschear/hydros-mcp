@@ -83,10 +83,9 @@ cat <<EOF
 In another tab, open the Google Cloud console for project $PROJECT_ID:
   a) Google Auth Platform (APIs & Services > OAuth consent screen): User type External,
      app name "Hydros MCP", your email as support and developer contact. Scopes: none to add.
-     Then Audience > Publish app (In production). With no scopes added, Google doesn't
-     review it, and the server's own allow-list (the admin page) decides who gets in,
-     so you never have to edit Google's test user list.
-     (Prefer to stay in Testing? Then add yourself, and later each friend, as test users.)
+     Audience > Test users: add your own account. Leave the app in Testing for now:
+     Google won't publish it without a home page and privacy policy, which this server
+     serves itself once it's deployed. The script prints those two links at the end.
   b) APIs & Services > Credentials > Create credentials > OAuth client ID
      Application type: Web application, name: hydros-mcp
      Authorized redirect URIs (add both, copy exactly):
@@ -135,6 +134,12 @@ when they last used it, and replace the HYDROS provider key:
 Setup page, where each allowed person saves their own device key:
   ${BASE_URL}/setup
 (You don't need it: your account uses the device key you just entered.)
+
+Publish the Google sign-in app (once): in Google Auth Platform > Branding, set
+  Application home page:          ${BASE_URL}/
+  Application privacy policy link: ${BASE_URL}/privacy
+leave the logo empty, save, then Audience > Publish app. Open both links
+first to check they load. (README: "Publish the sign-in app".)
 
 After this first run you shouldn't need Cloud Shell for day-to-day changes.
 

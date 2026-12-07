@@ -10,12 +10,14 @@ Cloud Run. See README.md for setup.
 - `src/hydros_mcp/auth.py`: Google sign-in with an email allow-list, encrypted Firestore storage
 - `src/hydros_mcp/tenants.py`: which device key each signed-in user gets; per-user encrypted key store
 - `src/hydros_mcp/setup_page.py`: the /setup page where each user saves or deletes their own device key
+- `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
 - `tests/test_server.py`: offline tests against a fake HYDROS API
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
+- `tests/test_public_pages.py`: home and privacy page tests
 - `cloudbuild.yaml`: test, build and deploy on push to main
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
 

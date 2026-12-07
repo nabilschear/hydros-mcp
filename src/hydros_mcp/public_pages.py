@@ -1,0 +1,140 @@
+"""Public pages: a home page at / and a privacy policy at /privacy.
+
+Google asks for both before an OAuth sign-in app can be published (Google
+Auth Platform > Branding: "Application home page" and "Application privacy
+policy link"). They have to be on an authorized domain, so the server serves
+them itself on its own Cloud Run address.
+
+Both pages are static: no sign-in, no cookies, nothing read from the request.
+Keep the privacy policy in step with what the code stores; if you change
+what's kept (auth.py, tenants.py, access.py), update it and POLICY_UPDATED.
+"""
+
+from __future__ import annotations
+
+import html
+from urllib.parse import urlparse
+
+from starlette.requests import Request
+from starlette.responses import Response
+
+from .config import DEFAULT_SOURCE_URL, Settings
+from .setup_page import render
+
+TITLE = "Hydros MCP"
+POLICY_UPDATED = "December 7, 2026"
+
+
+def _source_links(settings: Settings) -> tuple[str, str]:
+    """(source page, contact page) as escaped https URLs."""
+    url = (settings.source_url or "").strip().rstrip("/")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        url = DEFAULT_SOURCE_URL
+        parsed = urlparse(url)
+    contact = f"{url}/issues" if parsed.netloc == "github.com" else url
+    return html.escape(url, quote=True), html.escape(contact, quote=True)
+
+
+def home_body(settings: Settings) -> str:
+    source, _ = _source_links(settings)
+    return (
+        "<p>Hydros MCP is a <b>read-only</b> connector between a CoralVue HYDROS reef "
+        "aquarium controller and Claude. It lets Claude look at a tank's live readings, "
+        "logged history, output run times and event log through CoralVue's official "
+        "HYDROS API, so you can ask questions like &ldquo;why is my water change taking so "
+        "long?&rdquo; It can't change outputs, modes or settings on the controller.</p>"
+        "<p>This copy is run by an individual reef keeper for their own tank and a few people "
+        "they invite. Only Google accounts on its allow-list can use it. It isn't made or run "
+        "by CoralVue, Google or Anthropic.</p>"
+        "<h2>Links</h2><ul>"
+        "<li><a href='/privacy'>Privacy policy</a></li>"
+        "<li><a href='/setup'>Setup page</a>: invited people sign in here to save their own "
+        "read-only HYDROS device key.</li>"
+        f"<li><a href='{source}'>Source code</a>: the whole server is open source.</li>"
+        "</ul>"
+        "<p class=note>HYDROS is a trademark of CoralVue. Claude is made by Anthropic.</p>"
+    )
+
+
+def privacy_body(settings: Settings) -> str:
+    source, contact = _source_links(settings)
+    return (
+        f"<p class=note>Last updated {POLICY_UPDATED}.</p>"
+        "<p>This policy covers this Hydros MCP server, the read-only connector between a HYDROS "
+        "reef controller and Claude at this address. It's run by an individual for their own "
+        "tank and a few people they invite (the &ldquo;operator&rdquo; below), not by CoralVue, "
+        "Google or Anthropic.</p>"
+
+        "<h2>What the server keeps</h2><ul>"
+        "<li><b>Your email address.</b> Google sign-in asks only for your email address "
+        "(the <code>openid</code> and <code>email</code> scopes), which is checked against the "
+        "list of accounts the operator allowed. That list of addresses is stored encrypted.</li>"
+        "<li><b>Sign-in records for Claude.</b> When you add the connector, Claude registers "
+        "with the server and gets tokens to call it; the tokens Google issues for your sign-in "
+        "are kept with them. All of this is stored encrypted and expires on its own.</li>"
+        "<li><b>Your HYDROS device key</b>, if you save one on the setup page, with your "
+        "controller's name and the date you saved it. It's stored encrypted, filed under a "
+        "keyed hash of your email rather than the address, and never shown back to anyone.</li>"
+        "<li><b>When you last used the connector</b>, filed under the same hash, so the operator "
+        "can see who is active.</li>"
+        "<li><b>A short-lived HYDROS session</b> for your controller, stored encrypted until "
+        "it expires, so the server doesn't have to open a new one on every question.</li>"
+        "<li><b>Cookies</b>, only to keep you signed in to the setup page (up to 8 hours) or "
+        "the operator's admin page (up to 1 hour) and to finish a sign-in. No analytics, "
+        "advertising or tracking cookies.</li>"
+        "</ul>"
+        "<p>Stored data lives in Google Cloud (Firestore), encrypted with a key only this server "
+        "holds. The logs (kept by Google Cloud) record each request's time, page and IP "
+        "address, and events like &ldquo;a user saved a device key&rdquo;, without email "
+        "addresses or keys.</p>"
+
+        "<h2>What the server reads</h2>"
+        "<p>When you ask Claude something that needs your tank's data, the server reads it from "
+        "CoralVue's official HYDROS API with your read-only device key: live readings, output "
+        "levels, logged history and the event log. It passes the answer to Claude and doesn't "
+        "store it; the latest state is held in memory for up to 30 seconds to avoid repeat "
+        "calls. The server never changes anything on your controller.</p>"
+
+        "<h2>Who else sees it</h2><ul>"
+        "<li><b>Google</b> handles sign-in and hosts the server and its storage.</li>"
+        "<li><b>CoralVue</b> receives your device key and the server's provider key with each "
+        "read, as its API requires.</li>"
+        "<li><b>Anthropic</b> receives the answers the server gives Claude in your conversations, "
+        "under the terms of your own Claude account.</li>"
+        "</ul>"
+        "<p>Nothing is sold, used for advertising, or shared with anyone else.</p>"
+        "<p>The operator holds the server's secret, so in principle could decrypt the keys it "
+        "stores. A <b>Read only</b> device key limits that to reading your tank's data, and you "
+        "can revoke it in the HYDROS app at any time.</p>"
+
+        "<h2>Deleting your data</h2><ul>"
+        "<li>Delete your saved device key yourself on the <a href='/setup'>setup page</a>.</li>"
+        "<li>Ask the operator to remove your account. That deletes your allow-list entry, your "
+        "saved device key and your last-used record at once, and the server stops accepting "
+        "your sign-in within a minute.</li>"
+        "<li>To cut off access completely, also revoke the device key in the HYDROS app, remove "
+        "the connector in Claude, and remove this app's access in your Google Account's "
+        "security settings.</li>"
+        "</ul>"
+
+        "<h2>Contact</h2>"
+        f"<p>Questions about this policy: open an issue on the project's "
+        f"<a href='{contact}'>GitHub page</a>. Issues are public, so don't put keys or personal "
+        "details in one. If you were invited, you can also ask the person who invited you.</p>"
+        f"<p class=note>The server's full source code is <a href='{source}'>public</a>, so you "
+        "can check everything above against what it actually does.</p>"
+    )
+
+
+def add_public_routes(mcp, settings: Settings) -> None:
+    home = home_body(settings)
+    privacy = privacy_body(settings)
+
+    @mcp.custom_route("/", methods=["GET"])
+    async def home_page(_: Request) -> Response:
+        return render(home, title=TITLE)
+
+    @mcp.custom_route("/privacy", methods=["GET"])
+    async def privacy_page(_: Request) -> Response:
+        return render(privacy, title=f"{TITLE} privacy policy")

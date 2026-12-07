@@ -25,6 +25,7 @@ from .admin_page import add_admin_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
 from .config import Settings
 from .hydros import HydrosClient, HydrosError, now_ms
+from .public_pages import add_public_routes
 from .setup_page import add_setup_routes
 from .tenants import DeviceKeyStore, Tenants
 
@@ -139,6 +140,7 @@ def create_server(
     if signed_in:
         add_setup_routes(mcp, tenants, access, transport=transport)
         add_admin_routes(mcp, tenants, access)
+        add_public_routes(mcp, settings)
 
     async def call(fn, *args, **kwargs) -> Any:
         try:

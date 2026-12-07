@@ -34,7 +34,7 @@ only needed once.
 
 1. [Get your HYDROS API keys](#1-get-your-hydros-api-keys)
 2. [Put the code on GitHub](#2-put-the-code-on-github)
-3. [Deploy to Cloud Run](#3-deploy-to-cloud-run-one-time)
+3. [Deploy to Cloud Run](#3-deploy-to-cloud-run-one-time), then [publish the sign-in app](#publish-the-sign-in-app)
 4. [Turn on auto-deploy from GitHub](#4-turn-on-auto-deploy-from-github)
 5. [Add it to Claude](#5-add-it-to-claude)
 6. [Working on the code from anywhere](#6-working-on-the-code-from-anywhere)
@@ -135,14 +135,11 @@ even when usage stays in the free tier.
       Platform → Branding/Audience). User type **External**, app name
       `Hydros MCP`, your email as support and developer contact. Add **no
       scopes**. The server only asks for your email address.
-   2. Under **Audience**, click **Publish app** so it's *In production*.
-      Because the app asks only for `openid` and `email`, Google doesn't
-      review it, and nobody gets in unless the server's own allow-list says so
-      (you manage that on the [admin page](#8-the-admin-page)). This is what
-      keeps you out of the console later: in *Testing*, Google also makes you
-      add every person as a test user by hand, and there's no API for that.
-      Prefer *Testing*? Add your own account as a test user; with only the
-      email scopes, Google doesn't expire your sign-in after 7 days.
+   2. Under **Audience → Test users**, add your own Google account. The app
+      stays in *Testing* for now: Google won't publish it until it has a home
+      page and a privacy policy, and the server serves those itself, so they
+      only exist after the first deploy. You publish it at the end
+      ([Publish the sign-in app](#publish-the-sign-in-app)).
    3. **APIs & Services → Credentials → Create credentials → OAuth client
       ID.** Type **Web application**, name `hydros-mcp`. Under *Authorized
       redirect URIs* paste the two addresses the script printed, which look
@@ -161,6 +158,40 @@ even when usage stays in the free tier.
 
 When it finishes, open `https://…run.app/healthz` in a browser. It should show
 `{"ok": true}`.
+
+### Publish the sign-in app
+
+Once the server is deployed, it serves two public pages that Google asks for:
+a home page at `https://…run.app/` and a privacy policy at
+`https://…run.app/privacy`. Open both to check they load, then in the Google
+Cloud console:
+
+1. **Google Auth Platform → Branding.** Under *App domain*, set
+   **Application home page** to your service address with a trailing slash,
+   and **Application privacy policy link** to the same address plus
+   `/privacy`:
+
+   ```
+   https://hydros-mcp-123456789012.us-west1.run.app/
+   https://hydros-mcp-123456789012.us-west1.run.app/privacy
+   ```
+
+   Leave the logo and the terms of service link empty: a logo makes Google
+   want brand verification. Save.
+2. **Google Auth Platform → Audience → Publish app**, so it's *In
+   production*. Because the app asks only for `openid` and `email`, Google
+   doesn't review it, and nobody gets in unless the server's own allow-list
+   says so (you manage that on the [admin page](#8-the-admin-page)).
+
+This is what keeps you out of the console later: in *Testing*, Google makes
+you add every person as a test user by hand (there's no API for it), and may
+ask you to sign in to the connector again about once a week. Until you
+publish, the connector still works for you as a test user.
+
+The privacy page describes what this code stores. If you change what the
+server keeps, update `src/hydros_mcp/public_pages.py` too. The pages link to
+the source code and its issues page for contact; set `SOURCE_URL` if you run
+your own fork.
 
 **Changing settings later:** use the [admin page](#8-the-admin-page) at
 `https://…run.app/admin` to add or remove people and to replace the provider
@@ -288,7 +319,8 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
 2. **Only if your Google sign-in app is still in *Testing*:** also add them as
    a test user in the console (**Google Auth Platform → Audience → Test
    users**; the admin page links there). Google has no API for this list.
-   Publishing the app once ends this step for good (see step 3).
+   Publishing the app once ends this step for good (see
+   [Publish the sign-in app](#publish-the-sign-in-app)).
 3. **Send them two addresses:** the setup page,
    `https://…run.app/setup`, and the connector URL, `https://…run.app/mcp`.
 4. **They make a device key** in the HYDROS app: their controller →
@@ -313,10 +345,11 @@ that to reading their tank's data, and they can revoke it whenever they like.
 the server's allow-list sign in without being a listed test user; the
 allow-list still decides who gets in, and everyone else is turned away. Per
 Google's documentation, an app that asks only for `openid` and `email`
-doesn't need Google's security review. Showing your app's name and logo on the
-consent screen would need brand verification (a home page and privacy policy
-on a domain you own), which this setup skips, so Google's consent screen may
-show the server's address instead of "Hydros MCP". That's cosmetic.
+doesn't need Google's security review. Publishing needs a home page and a
+privacy policy link, which the server serves itself at `/` and `/privacy`.
+Showing a logo would need brand verification, which this setup skips, so
+Google's consent screen may show the server's address instead of "Hydros
+MCP". That's cosmetic.
 
 ## 8. The admin page
 
@@ -341,7 +374,7 @@ What it can't do, and why:
   Run setting), so a bug or a stolen admin session can't add admins.
 - **Edit Google's test user list.** Google has no API for it (the old IAP
   OAuth Admin API never covered test users and was shut down in March 2026).
-  Publish the sign-in app once instead (step 3), or add test users in the
+  Publish the sign-in app once instead ([see here](#publish-the-sign-in-app)), or add test users in the
   console; the page links there.
 - **Replace the Google client secret or the server secret.** The client
   secret has to be made in the console anyway, and changing the server secret
@@ -454,6 +487,9 @@ No paid services outside Google Cloud are used.
   shows a saved key back, keys are never logged, and a tool only ever uses the
   signed-in caller's own key. Each device key also gets its own cached state
   session.
+- **Home and privacy pages** (`/`, `/privacy`): static, public, no cookies,
+  nothing read from the request, same security headers as the other pages.
+  They show no addresses, keys or project details.
 - **Setup and admin pages:** signed, HttpOnly, Secure cookies scoped to
   `/setup` or `/admin` (separate cookies, so a setup session never opens the
   admin page), a per-session CSRF token and an Origin check on every form,
@@ -524,6 +560,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `OAUTH_STORAGE` | `firestore` | `firestore` or `memory` |
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |
 | `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |
+| `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
 
 ## What's untested
 

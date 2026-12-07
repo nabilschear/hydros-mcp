@@ -11,6 +11,8 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+DEFAULT_SOURCE_URL = "https://github.com/nabilschear/hydros-mcp"
+
 
 def _env(name: str, default: str | None = None) -> str | None:
     value = os.environ.get(name, default)
@@ -76,6 +78,10 @@ class Settings:
     # Time zone used when showing timestamps
     display_tz: str = "UTC"
 
+    # Public source code, linked from the home and privacy pages (contact goes
+    # through its issues page). Point it at your fork if you run your own copy.
+    source_url: str = DEFAULT_SOURCE_URL
+
     @classmethod
     def from_env(cls) -> "Settings":
         _load_dotenv()
@@ -101,6 +107,7 @@ class Settings:
             storage=(_env("OAUTH_STORAGE", "firestore") or "firestore").lower(),
             firestore_database=_env("FIRESTORE_DATABASE"),
             display_tz=_env("DISPLAY_TZ", "UTC") or "UTC",
+            source_url=_env("SOURCE_URL", DEFAULT_SOURCE_URL) or DEFAULT_SOURCE_URL,
         )
 
     @property
