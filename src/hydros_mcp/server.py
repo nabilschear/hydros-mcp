@@ -20,7 +20,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import analysis
-from .auth import build_auth, build_base_store, build_device_key_storage, build_storage
+from .access import AccessList, ProviderKeyStore, UsageLog
+from .admin_page import add_admin_routes
+from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
 from .config import Settings
 from .hydros import HydrosClient, HydrosError, now_ms
 from .setup_page import add_setup_routes
@@ -102,34 +104,41 @@ def create_server(
     storage = None
     auth = None
     keys = None
+    access = None
+    provider = None
+    usage = None
     signed_in = settings.transport == "http" and settings.auth_mode == "google"
     if signed_in:
         base = build_base_store(settings)
         storage = build_storage(settings, base)
-        auth = build_auth(settings, storage)
         keys = DeviceKeyStore(build_device_key_storage(settings, base), settings.server_secret or "")
+        admin_store = build_admin_storage(settings, base)
+        access = AccessList(admin_store, settings.allowed_emails, settings.admins)
+        provider = ProviderKeyStore(admin_store, settings.provider_key)
+        usage = UsageLog(admin_store, keys.user_id)
+        auth = build_auth(settings, storage, access)
     elif settings.auth_mode not in ("google", "none"):
         raise SystemExit("AUTH_MODE must be 'google' or 'none'")
     elif settings.transport == "http" and settings.auth_mode == "none" and settings.host not in ("127.0.0.1", "localhost"):
         raise SystemExit("AUTH_MODE=none is only allowed with HOST=127.0.0.1 (local testing).")
 
-    tenants = Tenants(settings, keys, storage, transport=transport)
+    tenants = Tenants(settings, keys, storage, transport=transport, provider=provider, usage=usage)
 
     async def client() -> HydrosClient:
         if hydros is not None:
             return hydros
-        if not settings.provider_key:
-            raise HydrosError(None, "The server has no HYDROS provider key set (HYDROS_PROVIDER_KEY).")
         if not signed_in:
             return await tenants.client_for(None)
         email = caller_email()
         if not email:
             raise HydrosError(401, "No signed-in account on this request.")
+        await tenants.usage.touch(email)
         return await tenants.client_for(email)
 
     mcp = FastMCP("HYDROS reef controller (read-only)", instructions=INSTRUCTIONS, auth=auth)
     if signed_in:
-        add_setup_routes(mcp, tenants, transport=transport)
+        add_setup_routes(mcp, tenants, access, transport=transport)
+        add_admin_routes(mcp, tenants, access)
 
     async def call(fn, *args, **kwargs) -> Any:
         try:

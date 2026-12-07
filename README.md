@@ -11,6 +11,9 @@ accounts you list, and you add it to Claude as a custom connector (web, phone,
 desktop). One server can also serve a few friends: each signs in with Google
 and saves their own read-only device key, so each reads only their own tank
 (see [Sharing with other reef keepers](#7-sharing-with-other-reef-keepers)).
+After the first deploy, an [admin page](#8-the-admin-page) in the browser
+(phone included) handles who's allowed in and key changes, so Cloud Shell is
+only needed once.
 
 - **Read-only, three ways:** the code has no write calls (only `GET`s plus the
   one `POST` that opens a state session), every tool is marked read-only, and
@@ -36,6 +39,7 @@ and saves their own read-only device key, so each reads only their own tank
 5. [Add it to Claude](#5-add-it-to-claude)
 6. [Working on the code from anywhere](#6-working-on-the-code-from-anywhere)
 7. [Sharing with other reef keepers](#7-sharing-with-other-reef-keepers)
+8. [The admin page](#8-the-admin-page)
 
 Also: [Tools](#tools) · [Costs](#costs) · [Security notes](#security-notes) ·
 [Running locally](#running-locally-optional) · [What's untested](#whats-untested)
@@ -131,9 +135,14 @@ even when usage stays in the free tier.
       Platform → Branding/Audience). User type **External**, app name
       `Hydros MCP`, your email as support and developer contact. Add **no
       scopes**. The server only asks for your email address.
-   2. Under **Audience → Test users**, add your own Google account. You can
-      leave the app in *Testing*: with only the email scopes, Google doesn't
-      expire your sign-in after 7 days.
+   2. Under **Audience**, click **Publish app** so it's *In production*.
+      Because the app asks only for `openid` and `email`, Google doesn't
+      review it, and nobody gets in unless the server's own allow-list says so
+      (you manage that on the [admin page](#8-the-admin-page)). This is what
+      keeps you out of the console later: in *Testing*, Google also makes you
+      add every person as a test user by hand, and there's no API for that.
+      Prefer *Testing*? Add your own account as a test user; with only the
+      email scopes, Google doesn't expire your sign-in after 7 days.
    3. **APIs & Services → Credentials → Create credentials → OAuth client
       ID.** Type **Web application**, name `hydros-mcp`. Under *Authorized
       redirect URIs* paste the two addresses the script printed, which look
@@ -153,11 +162,12 @@ even when usage stays in the free tier.
 When it finishes, open `https://…run.app/healthz` in a browser. It should show
 `{"ok": true}`.
 
-**Changing settings later:**
-
-- To replace a key, re-run `bash deploy/setup.sh` and answer `y` when it asks
-  to replace that secret. It keeps everything else.
-- To allow another Google account, see [step 7](#7-sharing-with-other-reef-keepers).
+**Changing settings later:** use the [admin page](#8-the-admin-page) at
+`https://…run.app/admin` to add or remove people and to replace the provider
+key, and the setup page at `https://…run.app/setup` to replace your own
+device key. Re-running `bash deploy/setup.sh` (answer `y` when it asks to
+replace a secret) still works, and is the way to replace the Google client
+secret or the server secret.
 
 ## 4. Turn on auto-deploy from GitHub
 
@@ -252,7 +262,7 @@ anyone else's tank, and each controller keeps its own HYDROS rate limits.
 | Who | Which device key |
 |---|---|
 | You (the first address in `ALLOWED_EMAILS`, or whoever is in `OWNER_EMAILS`) | The one you saved at `/setup` if any, otherwise `HYDROS_DEVICE_KEY` from Secret Manager. Nothing changes for you. |
-| Everyone else on `ALLOWED_EMAILS` | Only the one they saved at `/setup`. Until then, tools answer with a message pointing them to the setup page. |
+| Everyone else on the allow-list | Only the one they saved at `/setup`. Until then, tools answer with a message pointing them to the setup page. |
 
 **Before you invite anyone, check with CoralVue.** Your provider key is tied to
 you, and CoralVue's pages leave some of this open (as of December 2026):
@@ -273,17 +283,12 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
 
 **Letting a friend in** (about five minutes):
 
-1. **Add their Google account to the allow-list.** Keep yours first, since the
-   first address is the owner by default:
-
-   ```bash
-   gcloud run services update hydros-mcp --region=us-west1 \
-     --update-env-vars="^|^ALLOWED_EMAILS=you@gmail.com,friend@gmail.com"
-   ```
-
-2. **Add them as a test user** in the Google Cloud console: **Google Auth
-   Platform → Audience → Test users**. While the app is in *Testing*, Google
-   only lets listed test users sign in (up to 100).
+1. **Add their Google account** on the [admin page](#8-the-admin-page):
+   type it under *Add a Google account*. It works at once.
+2. **Only if your Google sign-in app is still in *Testing*:** also add them as
+   a test user in the console (**Google Auth Platform → Audience → Test
+   users**; the admin page links there). Google has no API for this list.
+   Publishing the app once ends this step for good (see step 3).
 3. **Send them two addresses:** the setup page,
    `https://…run.app/setup`, and the connector URL, `https://…run.app/mcp`.
 4. **They make a device key** in the HYDROS app: their controller →
@@ -296,23 +301,70 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
 6. **They add the connector in Claude** (step 5 above) and sign in with the
    same Google account.
 
-To remove someone, take them off `ALLOWED_EMAILS` (their calls stop at once)
-and off the test users. Their stored key stays in Firestore, unused, until
-they delete it or you delete their document in the `hydros_device_keys`
-collection; ask them to revoke it in the HYDROS app too.
+To remove someone, press **Remove** next to them on the admin page. Their
+tool calls stop at once and their saved device key is deleted from the server.
+Ask them to revoke the key in the HYDROS app too.
 
 **What your friends should know:** you run the server and hold its secret, so
 in principle you could decrypt the keys it stores. A **Read only** key limits
 that to reading their tank's data, and they can revoke it whenever they like.
 
-**Publishing the Google sign-in app** (only if you outgrow test users).
-Switching the app from *Testing* to *In production* lets anyone on
-`ALLOWED_EMAILS` sign in without being a listed test user; the allow-list
-still decides who gets in. Per Google's documentation, an app that asks only
-for `openid` and `email` doesn't need Google's security review, but showing
-your app's name and logo on the consent screen needs brand verification: a
-home page and privacy policy on a domain you own and verify (a `run.app`
-address won't do). For a handful of friends, test users are simpler.
+**About publishing the Google sign-in app.** *In production* lets anyone on
+the server's allow-list sign in without being a listed test user; the
+allow-list still decides who gets in, and everyone else is turned away. Per
+Google's documentation, an app that asks only for `openid` and `email`
+doesn't need Google's security review. Showing your app's name and logo on the
+consent screen would need brand verification (a home page and privacy policy
+on a domain you own), which this setup skips, so Google's consent screen may
+show the server's address instead of "Hydros MCP". That's cosmetic.
+
+## 8. The admin page
+
+`https://…run.app/admin`, from any browser. Only admins can open it:
+`ADMIN_EMAILS` on the Cloud Run service, or by default the owner (the first
+address in `ALLOWED_EMAILS`). It uses the same Google sign-in as the setup
+page, so it needs no extra redirect URI, and an admin session lasts an hour.
+
+| You can | How |
+|---|---|
+| See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), and when they last used a tool |
+| Let someone in | *Add a Google account*. Works at once |
+| Take someone out | **Remove**. Stops their tool calls at once and deletes their saved key |
+| Delete someone's saved key without removing them | **Delete key** |
+| Replace the HYDROS provider key | Paste it under *HYDROS provider key*. It's checked with one read of your controller first |
+| Go back to the Secret Manager provider key | **Go back to the Secret Manager key** |
+| Replace your own device key | The [setup page](#7-sharing-with-other-reef-keepers) link at the bottom |
+
+What it can't do, and why:
+
+- **Make someone an admin.** Admins come only from `ADMIN_EMAILS` (a Cloud
+  Run setting), so a bug or a stolen admin session can't add admins.
+- **Edit Google's test user list.** Google has no API for it (the old IAP
+  OAuth Admin API never covered test users and was shut down in March 2026).
+  Publish the sign-in app once instead (step 3), or add test users in the
+  console; the page links there.
+- **Replace the Google client secret or the server secret.** The client
+  secret has to be made in the console anyway, and changing the server secret
+  would sign everyone out and make every stored key unreadable. Re-run
+  `setup.sh` for those.
+
+**How the allow-list is stored.** `ALLOWED_EMAILS` seeds it the first time
+the server starts. From then on it lives in Firestore, encrypted like the
+device keys, and the admin page is where it changes. Changing
+`ALLOWED_EMAILS` later has no effect, so removing someone on the page sticks
+across restarts and deploys.
+
+**Why the provider key isn't written back to Secret Manager.** That would mean
+giving the running server permission to add secret versions, and a new version
+only takes effect when Cloud Run starts a new instance. Instead a replacement
+key is stored in Firestore, encrypted with a key derived from the server
+secret, exactly like everyone's device keys, and it wins over the Secret
+Manager value until you press *Go back*. The running server's permissions don't
+change at all: it can still only read its own secrets and use Firestore. The
+cost of this choice: a replaced provider key is protected by the server secret
+rather than by Secret Manager's access controls, the same protection your
+friends' device keys already have.
+
 
 ---
 
@@ -356,7 +408,7 @@ published allowances; check the pricing pages if they matter to you.
 | Service | Your use | Free each month |
 |---|---|---|
 | Cloud Run | A few hundred requests; scales to zero, 1 instance max | 2 million requests, 180,000 vCPU-seconds, 360,000 GiB-seconds |
-| Firestore | A few reads and writes per sign-in and per state session, plus one read per tool call to find the caller's key | 1 GiB stored, 50,000 reads and 20,000 writes a day |
+| Firestore | A few reads and writes per sign-in and per state session, one read per tool call to find the caller's key, an allow-list read at most every 30 seconds, and a last-used write at most every 10 minutes per person | 1 GiB stored, 50,000 reads and 20,000 writes a day |
 | Secret Manager | 4 secrets, read when the server starts | 6 active secret versions, 10,000 accesses |
 | Cloud Build | About 2 to 4 minutes per push | 2,500 build-minutes on the default machine |
 | Artifact Registry | 3 images kept, about 0.2 GB | 0.5 GB |
@@ -381,7 +433,8 @@ No paid services outside Google Cloud are used.
 
 - **Who can use it:** Claude registers with the server and sends you through
   Google sign-in. The server accepts only verified Google accounts listed in
-  `ALLOWED_EMAILS`. Everyone else gets 401. The setup page uses its own
+  the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin page).
+  Everyone else gets 401. The setup page uses its own
   Google sign-in (with PKCE) and the same allow-list. Cloud Run must allow
   unauthenticated *network* access so Claude's servers can reach it; the sign-in
   check happens inside the app.
@@ -401,9 +454,16 @@ No paid services outside Google Cloud are used.
   shows a saved key back, keys are never logged, and a tool only ever uses the
   signed-in caller's own key. Each device key also gets its own cached state
   session.
-- **Setup page:** signed, HttpOnly, Secure cookies scoped to `/setup`, a
-  per-session CSRF token and an Origin check on every form, `no-store`
-  caching and a strict Content Security Policy.
+- **Setup and admin pages:** signed, HttpOnly, Secure cookies scoped to
+  `/setup` or `/admin` (separate cookies, so a setup session never opens the
+  admin page), a per-session CSRF token and an Origin check on every form,
+  `no-store` caching and a strict Content Security Policy. Messages on the
+  admin page come from fixed codes, so a crafted link can't put words on it.
+- **Allow-list and admin data:** the allow-list, any replacement provider key
+  and last-used times are in Firestore (`hydros_admin`, `hydros_usage`),
+  encrypted with their own key derived from the server secret. Last-used times
+  are stored under the same keyed hash as device keys, not the address. Logs
+  record that an admin did something, never which address or key.
 - **Read-only:** use a **Read only** device key even though the code never
   writes. Then a bug can't change your tank.
 - The server only talks to `*.coralvuehydros.com` over https and never follows
@@ -456,7 +516,9 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `AUTH_MODE` | `google` | `google`, or `none` (only on 127.0.0.1) |
 | `BASE_URL` | | The public https URL, used for sign-in redirects |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
-| `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in |
+| `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
+| `ADMIN_EMAILS` | owners | Accounts that may open `/admin`. Always allowed in, and can't be removed from the page |
+| `GOOGLE_CLOUD_PROJECT` | | Project ID, only used to link the admin page to the right console page. `setup.sh` sets it |
 | `OWNER_EMAILS` | first of `ALLOWED_EMAILS` | Accounts that fall back to `HYDROS_DEVICE_KEY` when they haven't saved their own key at `/setup` |
 | `SERVER_SECRET` | | 32+ random characters; signs tokens, encrypts stored state |
 | `OAUTH_STORAGE` | `firestore` | `firestore` or `memory` |
@@ -475,8 +537,10 @@ the repo except an optional, git-ignored `.env` for local runs.
   haven't been run in a real project.
 - The full Google sign-in through Claude's custom connector hasn't been run
   end to end, and neither has the setup page's sign-in with real Google (it's
-  tested against a fake token endpoint). The OAuth endpoints and the 401 for anonymous requests are
-  covered by tests.
+  tested against a fake token endpoint), and the same goes for the admin page.
+  The OAuth endpoints, the 401 for anonymous requests, the admin page's
+  sign-in, CSRF checks, allow-list edits and provider key swap are covered by
+  tests.
 
 If something fails, the Cloud Run logs (**Cloud Run → hydros-mcp → Logs**)
 show why. HYDROS API errors are passed back to Claude with a plain hint

@@ -81,9 +81,12 @@ secret_prompt() { # name, label
 say "5/7 Google sign-in client (so only you can use the connector)"
 cat <<EOF
 In another tab, open the Google Cloud console for project $PROJECT_ID:
-  a) APIs & Services > OAuth consent screen: User type External, app name "Hydros MCP",
-     your email as support and developer contact. Scopes: none to add.
-     Under Audience/Test users, add your own Google account.
+  a) Google Auth Platform (APIs & Services > OAuth consent screen): User type External,
+     app name "Hydros MCP", your email as support and developer contact. Scopes: none to add.
+     Then Audience > Publish app (In production). With no scopes added, Google doesn't
+     review it, and the server's own allow-list (the admin page) decides who gets in,
+     so you never have to edit Google's test user list.
+     (Prefer to stay in Testing? Then add yourself, and later each friend, as test users.)
   b) APIs & Services > Credentials > Create credentials > OAuth client ID
      Application type: Web application, name: hydros-mcp
      Authorized redirect URIs (add both, copy exactly):
@@ -94,7 +97,7 @@ In another tab, open the Google Cloud console for project $PROJECT_ID:
 EOF
 GOOGLE_CLIENT_ID="$(ask 'OAuth Client ID (ends in .apps.googleusercontent.com)')"
 secret_prompt hydros-mcp-google-client-secret "OAuth Client secret"
-ALLOWED_EMAILS="$(ask 'Google account(s) allowed to use the connector (comma-separated, yours first)' "$(gcloud config get-value account 2>/dev/null)")"
+ALLOWED_EMAILS="$(ask 'Google account(s) allowed to use the connector (comma-separated, yours first; add more later on the admin page)' "$(gcloud config get-value account 2>/dev/null)")"
 DISPLAY_TZ="$(ask 'Time zone for timestamps, e.g. America/New_York' "${DISPLAY_TZ:-UTC}")"
 
 say "6/7 HYDROS API keys and server secret"
@@ -110,7 +113,7 @@ gcloud run deploy "$SERVICE" --source . --region="$REGION" \
   --build-service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILD_SA}" \
   --allow-unauthenticated \
   --min-instances=0 --max-instances=1 --memory=512Mi --cpu=1 --timeout=300 \
-  --set-env-vars="^|^BASE_URL=${BASE_URL}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|ALLOWED_EMAILS=${ALLOWED_EMAILS}|OAUTH_STORAGE=firestore|AUTH_MODE=google|DISPLAY_TZ=${DISPLAY_TZ}" \
+  --set-env-vars="^|^BASE_URL=${BASE_URL}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|ALLOWED_EMAILS=${ALLOWED_EMAILS}|OAUTH_STORAGE=firestore|AUTH_MODE=google|DISPLAY_TZ=${DISPLAY_TZ}|GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
   --set-secrets="HYDROS_PROVIDER_KEY=hydros-provider-key:latest,HYDROS_DEVICE_KEY=hydros-device-key:latest,GOOGLE_CLIENT_SECRET=hydros-mcp-google-client-secret:latest,SERVER_SECRET=hydros-mcp-server-secret:latest"
 
 ACTUAL_URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
@@ -125,9 +128,15 @@ Cloud Run also lists the service as: $ACTUAL_URL
 (Both addresses reach the same service. Use the one above, because the
 sign-in redirect is registered for it.)
 
+Admin page (only you): add or remove people, see who has saved a key and
+when they last used it, and replace the HYDROS provider key:
+  ${BASE_URL}/admin
+
 Setup page, where each allowed person saves their own device key:
   ${BASE_URL}/setup
 (You don't need it: your account uses the device key you just entered.)
+
+After this first run you shouldn't need Cloud Shell for day-to-day changes.
 
 Next: connect the GitHub repo to Cloud Build for auto-deploy (README, step 4).
 EOF
