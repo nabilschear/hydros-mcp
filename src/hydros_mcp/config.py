@@ -1,0 +1,113 @@
+"""Settings, all read from environment variables.
+
+Nothing secret or personal lives in this repository. On Cloud Run the secret
+values arrive as environment variables mounted from Secret Manager; locally
+they come from a `.env` file that git ignores.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+
+def _env(name: str, default: str | None = None) -> str | None:
+    value = os.environ.get(name, default)
+    if value is not None:
+        value = value.strip()
+    return value or default
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    """Minimal .env loader for local runs (does not override real env vars)."""
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key = key.strip()
+            value = value.strip().strip('"').strip("'")
+            os.environ.setdefault(key, value)
+
+
+@dataclass
+class Settings:
+    # HYDROS API credentials (secrets)
+    provider_key: str | None
+    device_key: str | None
+    api_base: str = "https://api.coralvuehydros.com"
+
+    # How to run
+    transport: str = "http"  # "http" (Cloud Run / remote) or "stdio" (local desktop app)
+    host: str = "0.0.0.0"
+    port: int = 8080
+    auth_mode: str = "google"  # "google" or "none" (none is only for local testing)
+
+    # Public URL of the deployed service, e.g. https://hydros-mcp-123.us-west1.run.app
+    base_url: str | None = None
+
+    # Google sign-in (OAuth client created in the GCP console)
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    allowed_emails: list[str] = field(default_factory=list)
+
+    # Random secret used to sign tokens and encrypt stored OAuth state
+    server_secret: str | None = None
+
+    # Where OAuth state is kept: "firestore" (Cloud Run) or "memory" (local)
+    storage: str = "firestore"
+    firestore_database: str | None = None
+
+    # Time zone used when showing timestamps
+    display_tz: str = "UTC"
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        _load_dotenv()
+        emails = [e.strip().lower() for e in (_env("ALLOWED_EMAILS", "") or "").split(",") if e.strip()]
+        return cls(
+            provider_key=_env("HYDROS_PROVIDER_KEY"),
+            device_key=_env("HYDROS_DEVICE_KEY"),
+            api_base=_env("HYDROS_API_BASE", "https://api.coralvuehydros.com") or "https://api.coralvuehydros.com",
+            transport=(_env("MCP_TRANSPORT", "http") or "http").lower(),
+            host=_env("HOST", "0.0.0.0") or "0.0.0.0",
+            port=int(_env("PORT", "8080") or "8080"),
+            auth_mode=(_env("AUTH_MODE", "google") or "google").lower(),
+            base_url=(_env("BASE_URL") or None),
+            google_client_id=_env("GOOGLE_CLIENT_ID"),
+            google_client_secret=_env("GOOGLE_CLIENT_SECRET"),
+            allowed_emails=emails,
+            server_secret=_env("SERVER_SECRET"),
+            storage=(_env("OAUTH_STORAGE", "firestore") or "firestore").lower(),
+            firestore_database=_env("FIRESTORE_DATABASE"),
+            display_tz=_env("DISPLAY_TZ", "UTC") or "UTC",
+        )
+
+    def validate_for_remote(self) -> None:
+        """Refuse to start a public server without sign-in configured."""
+        missing = [
+            name
+            for name, value in [
+                ("BASE_URL", self.base_url),
+                ("GOOGLE_CLIENT_ID", self.google_client_id),
+                ("GOOGLE_CLIENT_SECRET", self.google_client_secret),
+                ("SERVER_SECRET", self.server_secret),
+            ]
+            if not value
+        ]
+        if not self.allowed_emails:
+            missing.append("ALLOWED_EMAILS")
+        if missing:
+            raise SystemExit(
+                "Google sign-in is on (AUTH_MODE=google) but these settings are missing: "
+                + ", ".join(missing)
+            )
+        if self.server_secret and len(self.server_secret) < 32:
+            raise SystemExit("SERVER_SECRET must be at least 32 characters (use: openssl rand -base64 48)")
+        parsed = urlparse(self.base_url or "")
+        if parsed.scheme != "https":
+            raise SystemExit("BASE_URL must start with https://")

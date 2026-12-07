@@ -1,0 +1,18 @@
+# Secrets and local settings: never commit these
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+client_secret*.json
+service-account*.json
+deploy/local.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/

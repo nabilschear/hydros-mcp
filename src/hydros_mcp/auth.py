@@ -1,0 +1,87 @@
+"""Sign-in for the remote server: Google accounts, limited to an allow-list.
+
+Claude's custom connectors use the MCP OAuth flow. FastMCP's GoogleProvider
+acts as the OAuth server Claude talks to and sends you to Google to sign in.
+This subclass adds one rule: only the Google accounts in ALLOWED_EMAILS (with a
+verified address) get in. Anyone else who finds the URL can start the sign-in
+but every tool call is rejected.
+
+OAuth state (client registrations, token mappings) is stored encrypted in
+Firestore so it survives Cloud Run scaling to zero.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from key_value.aio.protocols import AsyncKeyValue
+from key_value.aio.stores.memory import MemoryStore
+from key_value.aio.wrappers.encryption import FernetEncryptionWrapper
+
+from fastmcp.server.auth.auth import AccessToken
+from fastmcp.server.auth.providers.google import GoogleProvider
+
+from .config import Settings
+
+log = logging.getLogger(__name__)
+
+# Fixed, non-secret salts so the one SERVER_SECRET can derive separate keys.
+_STORAGE_SALT = "hydros-mcp/oauth-storage/v1"
+
+
+class AllowListGoogleProvider(GoogleProvider):
+    def __init__(self, *, allowed_emails: list[str], **kwargs):
+        super().__init__(**kwargs)
+        self._allowed = {e.strip().lower() for e in allowed_emails if e.strip()}
+
+    async def load_access_token(self, token: str) -> AccessToken | None:  # type: ignore[override]
+        access = await super().load_access_token(token)
+        if access is None:
+            return None
+        claims = access.claims or {}
+        email = str(claims.get("email") or "").lower()
+        verified = claims.get("email_verified")
+        if verified in ("true", "True"):
+            verified = True
+        if email and email in self._allowed and verified is True:
+            return access
+        log.warning("Rejected a sign-in from an account that is not on ALLOWED_EMAILS")
+        return None
+
+
+def build_storage(settings: Settings) -> AsyncKeyValue:
+    """Encrypted key-value store for OAuth state and the HYDROS session."""
+    if settings.storage == "memory":
+        base: AsyncKeyValue = MemoryStore()
+    elif settings.storage == "firestore":
+        from key_value.aio.stores.firestore import FirestoreStore
+
+        base = FirestoreStore(database=settings.firestore_database, default_collection="hydros_mcp")
+    else:
+        raise SystemExit("OAUTH_STORAGE must be 'firestore' or 'memory'")
+    if not settings.server_secret:
+        if settings.storage == "memory":
+            return base
+        raise SystemExit("SERVER_SECRET is required to encrypt stored sign-in state")
+    return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_STORAGE_SALT)
+
+
+def build_auth(settings: Settings, storage: AsyncKeyValue) -> AllowListGoogleProvider:
+    settings.validate_for_remote()
+    return AllowListGoogleProvider(
+        allowed_emails=settings.allowed_emails,
+        client_id=settings.google_client_id,
+        client_secret=settings.google_client_secret,
+        base_url=settings.base_url,
+        required_scopes=["openid", "email"],
+        client_storage=storage,
+        jwt_signing_key=settings.server_secret,
+        # Only Claude's own redirect addresses may receive sign-in codes.
+        allowed_client_redirect_uris=[
+            "https://claude.ai/api/mcp/auth_callback",
+            "https://claude.com/api/mcp/auth_callback",
+            "http://localhost:*",
+            "http://127.0.0.1:*",
+        ],
+        extra_authorize_params={"prompt": "select_account consent", "access_type": "offline"},
+    )

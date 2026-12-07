@@ -1,0 +1,9 @@
+// Optional. Nothing needs this; Cloud Shell Editor works without it.
+{
+  "name": "hydros-mcp",
+  "image": "mcr.microsoft.com/devcontainers/python:3.13",
+  "features": {
+    "ghcr.io/dhoeric/features/google-cloud-cli:1": {}
+  },
+  "postCreateCommand": "pip install -c constraints.txt -e '.[dev]'"
+}
