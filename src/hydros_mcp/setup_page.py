@@ -2,7 +2,8 @@
 
 It's a separate, small Google sign-in (OAuth code flow with PKCE) for the
 browser, using the same Google OAuth client as the connector. It needs one
-more redirect URI on that client: {BASE_URL}/setup/callback.
+more redirect URI on that client: {BASE_URL}/setup/callback. The admin page
+(admin_page.py) signs in through the same callback, so it needs no other URI.
 
 The page never shows a saved key back, never logs one, and only accepts a key
 after one read-only call to HYDROS succeeds with it.
@@ -26,6 +27,7 @@ import httpx2 as httpx
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
+from .access import AccessList
 from .hydros import HydrosError
 from .tenants import Tenants, check_device_key_format
 
@@ -37,7 +39,9 @@ GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
 
 SESSION_COOKIE = "hydros_setup"
 STATE_COOKIE = "hydros_setup_state"
+ADMIN_COOKIE = "hydros_admin"
 SESSION_SECONDS = 8 * 3600
+ADMIN_SECONDS = 3600
 STATE_SECONDS = 600
 MAX_BODY = 4096
 
@@ -90,6 +94,35 @@ class Signer:
         return self._mac("\0".join(parts))
 
 
+def render(body: str, status: int = 200, title: str = "HYDROS connector") -> HTMLResponse:
+    doc = (
+        "<!doctype html><html lang=en><head><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width,initial-scale=1'>"
+        f"<title>{html.escape(title)}</title><style>"
+        "body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}"
+        "input[type=password],input[type=email]{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}"
+        "button,.btn{font:inherit;padding:.45rem 1rem;margin:.25rem 0;cursor:pointer}"
+        ".note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}"
+        "form{margin:1rem 0}form.inline{display:inline;margin:0}"
+        "table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem .3rem;"
+        "border-bottom:1px solid #ddd;vertical-align:top}h2{margin-top:2rem}</style></head><body>"
+        f"<h1>{html.escape(title)}</h1>{body}</body></html>"
+    )
+    return HTMLResponse(doc, status_code=status, headers=_HEADERS)
+
+
+async def read_form(request: Request) -> dict[str, str] | None:
+    body = await request.body()
+    if len(body) > MAX_BODY:
+        return None
+    parsed = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
+    return {k: v[0] for k, v in parsed.items()}
+
+
+def admin_signer(secret: str) -> Signer:
+    return Signer(secret, "admin-session")
+
+
 def _decode_id_token(id_token: str) -> dict[str, Any]:
     # The token comes straight from Google's token endpoint over TLS, so per
     # OpenID Connect Core 3.1.3.7 its claims can be read without checking the
@@ -100,32 +133,20 @@ def _decode_id_token(id_token: str) -> dict[str, Any]:
         raise ValueError("unreadable id_token") from exc
 
 
-def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport | None = None) -> None:
+def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
+                     transport: httpx.AsyncBaseTransport | None = None) -> None:
     settings = tenants.settings
     base_url = (settings.base_url or "").rstrip("/")
     origin = "{0.scheme}://{0.netloc}".format(urlparse(base_url))
     redirect_uri = f"{base_url}/setup/callback"
     sessions = Signer(settings.server_secret or "", "setup-session")
     states = Signer(settings.server_secret or "", "setup-state")
-    allowed = {e.lower() for e in settings.allowed_emails}
+    admins = admin_signer(settings.server_secret or "")
+    page = render
 
-    def page(body: str, status: int = 200) -> HTMLResponse:
-        doc = (
-            "<!doctype html><html lang=en><head><meta charset=utf-8>"
-            "<meta name=viewport content='width=device-width,initial-scale=1'>"
-            "<title>HYDROS connector setup</title><style>"
-            "body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:2rem auto;padding:0 1rem}"
-            "input[type=password]{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}"
-            "button,.btn{font:inherit;padding:.45rem 1rem;margin:.25rem 0;cursor:pointer}"
-            ".note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}"
-            "form{margin:1rem 0}</style></head><body><h1>HYDROS connector</h1>"
-            f"{body}</body></html>"
-        )
-        return HTMLResponse(doc, status_code=status, headers=_HEADERS)
-
-    def current_user(request: Request) -> dict[str, Any] | None:
+    async def current_user(request: Request) -> dict[str, Any] | None:
         session = sessions.loads(request.cookies.get(SESSION_COOKIE))
-        if not session or str(session.get("email", "")).lower() not in allowed:
+        if not session or not await access.is_allowed(str(session.get("email", ""))):
             return None
         return session
 
@@ -136,20 +157,13 @@ def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport 
         expected = sessions.token("csrf", session["sid"])
         return hmac.compare_digest(form.get("csrf", ""), expected)
 
-    async def read_form(request: Request) -> dict[str, str] | None:
-        body = await request.body()
-        if len(body) > MAX_BODY:
-            return None
-        parsed = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
-        return {k: v[0] for k, v in parsed.items()}
-
     def setup_redirect(**query: str) -> RedirectResponse:
         target = "/setup" + (f"?{urlencode(query)}" if query else "")
         return RedirectResponse(target, status_code=303, headers=_HEADERS)
 
     @mcp.custom_route("/setup", methods=["GET"])
     async def setup_home(request: Request) -> Response:
-        user = current_user(request)
+        user = await current_user(request)
         if user is None:
             return page(
                 "<p>Sign in with the Google account the server's owner added, then paste a "
@@ -198,8 +212,7 @@ def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport 
         )
         return page("".join(parts))
 
-    @mcp.custom_route("/setup/login", methods=["GET"])
-    async def setup_login(_: Request) -> Response:
+    def start_login(target: str) -> Response:
         state = secrets.token_urlsafe(24)
         verifier = secrets.token_urlsafe(48)
         challenge = _b64(hashlib.sha256(verifier.encode()).digest())
@@ -214,9 +227,17 @@ def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport 
             "prompt": "select_account",
         })
         resp = RedirectResponse(f"{GOOGLE_AUTH_URL}?{query}", status_code=302, headers=_HEADERS)
-        resp.set_cookie(STATE_COOKIE, states.dumps({"s": state, "v": verifier}, STATE_SECONDS),
+        resp.set_cookie(STATE_COOKIE, states.dumps({"s": state, "v": verifier, "n": target}, STATE_SECONDS),
                         max_age=STATE_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
         return resp
+
+    @mcp.custom_route("/setup/login", methods=["GET"])
+    async def setup_login(_: Request) -> Response:
+        return start_login("setup")
+
+    @mcp.custom_route("/admin/login", methods=["GET"])
+    async def admin_login(_: Request) -> Response:
+        return start_login("admin")
 
     @mcp.custom_route("/setup/callback", methods=["GET"])
     async def setup_callback(request: Request) -> Response:
@@ -250,8 +271,22 @@ def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport 
             and int(claims.get("exp", 0)) > time.time()
             and claims.get("email_verified") in (True, "true")
         )
-        if not good or email not in allowed:
-            log.warning("Setup page refused an account that is not on ALLOWED_EMAILS")
+        to_admin = saved_state.get("n") == "admin"
+        if to_admin:
+            if not good or not access.is_admin(email):
+                log.warning("Admin page refused an account that is not an admin")
+                resp = page("<p class=err>This Google account isn't an admin of this server.</p>", 403)
+                resp.delete_cookie(STATE_COOKIE, path="/setup")
+                return resp
+            resp = RedirectResponse("/admin", status_code=303, headers=_HEADERS)
+            resp.set_cookie(ADMIN_COOKIE, admins.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
+                                                       ADMIN_SECONDS),
+                            max_age=ADMIN_SECONDS, path="/admin", secure=True, httponly=True, samesite="lax")
+            resp.delete_cookie(STATE_COOKIE, path="/setup")
+            log.info("An admin signed in to the admin page")
+            return resp
+        if not good or not await access.is_allowed(email):
+            log.warning("Setup page refused an account that is not on the allow-list")
             resp = page("<p class=err>This Google account isn't on this server's list. "
                         "Ask the server's owner to add it.</p>", 403)
             resp.delete_cookie(STATE_COOKIE, path="/setup")
@@ -265,7 +300,7 @@ def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport 
 
     @mcp.custom_route("/setup/key", methods=["POST"])
     async def setup_save_key(request: Request) -> Response:
-        user = current_user(request)
+        user = await current_user(request)
         form = await read_form(request)
         if user is None or form is None or not csrf_ok(request, user, form):
             return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
@@ -289,7 +324,7 @@ def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport 
 
     @mcp.custom_route("/setup/key/delete", methods=["POST"])
     async def setup_delete_key(request: Request) -> Response:
-        user = current_user(request)
+        user = await current_user(request)
         form = await read_form(request)
         if user is None or form is None or not csrf_ok(request, user, form):
             return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
@@ -299,7 +334,7 @@ def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport 
 
     @mcp.custom_route("/setup/logout", methods=["POST"])
     async def setup_logout(request: Request) -> Response:
-        user = current_user(request)
+        user = await current_user(request)
         form = await read_form(request)
         if user is None or form is None or not csrf_ok(request, user, form):
             return setup_redirect()

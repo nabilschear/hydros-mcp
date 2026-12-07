@@ -24,6 +24,7 @@ from typing import Any
 import httpx2 as httpx
 from key_value.aio.protocols import AsyncKeyValue
 
+from .access import ProviderKeyStore, UsageLog
 from .config import Settings
 from .hydros import HydrosClient, HydrosError
 
@@ -79,9 +80,13 @@ class Tenants:
         keys: DeviceKeyStore | None,
         session_store: AsyncKeyValue | None,
         transport: httpx.AsyncBaseTransport | None = None,
+        provider: ProviderKeyStore | None = None,
+        usage: UsageLog | None = None,
     ) -> None:
         self.settings = settings
         self.keys = keys
+        self.provider = provider or ProviderKeyStore(None, settings.provider_key)
+        self.usage = usage or UsageLog(None, lambda e: e)
         self._session_store = session_store
         self._transport = transport
         self._clients: dict[str, HydrosClient] = {}
@@ -105,21 +110,29 @@ class Tenants:
             return self.settings.device_key, "server"
         return None, "none"
 
-    def client_for_key(self, device_key: str) -> HydrosClient:
+    async def provider_key(self) -> str:
+        key, _, _ = await self.provider.current()
+        if not key:
+            raise HydrosError(None, "The server has no HYDROS provider key set (HYDROS_PROVIDER_KEY).")
+        return key
+
+    def client_for_key(self, device_key: str, provider_key: str | None = None) -> HydrosClient:
+        provider_key = provider_key or self.settings.provider_key or ""
         fingerprint = _digest(self.settings.server_secret or "local", "hydros-mcp/session/v1",
-                              f"{self.settings.provider_key or ''}:{device_key}")
+                              f"{provider_key}:{device_key}")
         client = self._clients.get(fingerprint)
         if client is None:
             if len(self._clients) >= _MAX_CLIENTS:
                 self._clients.pop(next(iter(self._clients)))
+            original = device_key == self.settings.device_key and provider_key == self.settings.provider_key
             client = HydrosClient(
-                self.settings.provider_key or "",
+                provider_key,
                 device_key,
                 api_base=self.settings.api_base,
                 session_store=self._session_store,
                 transport=self._transport,
-                # The server's own key keeps the old session slot ("current").
-                session_key="current" if device_key == self.settings.device_key else f"k-{fingerprint}",
+                # The server's own keys keep the old session slot ("current").
+                session_key="current" if original else f"k-{fingerprint}",
             )
             self._clients[fingerprint] = client
         return client
@@ -134,11 +147,14 @@ class Tenants:
                 f"{where}, sign in with the same Google account, and paste a Read only device key "
                 "made in the HYDROS app.",
             )
-        return self.client_for_key(device_key)
+        return self.client_for_key(device_key, await self.provider_key())
 
-    async def check_key(self, device_key: str) -> str:
-        """Try a device key with one read. Returns the controller's name."""
-        probe = HydrosClient(self.settings.provider_key or "", device_key, api_base=self.settings.api_base,
+    async def check_key(self, device_key: str, provider_key: str | None = None) -> str:
+        """Try a device key (and optionally a new provider key) with one read.
+
+        Returns the controller's name."""
+        provider_key = provider_key or await self.provider_key()
+        probe = HydrosClient(provider_key, device_key, api_base=self.settings.api_base,
                              transport=self._transport)
         try:
             data = await probe.get_device()

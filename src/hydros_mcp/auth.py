@@ -2,8 +2,9 @@
 
 Claude's custom connectors use the MCP OAuth flow. FastMCP's GoogleProvider
 acts as the OAuth server Claude talks to and sends you to Google to sign in.
-This subclass adds one rule: only the Google accounts in ALLOWED_EMAILS (with a
-verified address) get in. Anyone else who finds the URL can start the sign-in
+This subclass adds one rule: only the Google accounts on the allow-list (with a
+verified address) get in. The list starts as ALLOWED_EMAILS and is edited on
+the admin page (see access.py); admins are always on it. Anyone else who finds the URL can start the sign-in
 but every tool call is rejected.
 
 OAuth state (client registrations, token mappings) is stored encrypted in
@@ -21,6 +22,7 @@ from key_value.aio.wrappers.encryption import FernetEncryptionWrapper
 from fastmcp.server.auth.auth import AccessToken
 from fastmcp.server.auth.providers.google import GoogleProvider
 
+from .access import AccessList
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -28,12 +30,13 @@ log = logging.getLogger(__name__)
 # Fixed, non-secret salts so the one SERVER_SECRET can derive separate keys.
 _STORAGE_SALT = "hydros-mcp/oauth-storage/v1"
 _DEVICE_KEY_SALT = "hydros-mcp/device-keys/v1"
+_ADMIN_SALT = "hydros-mcp/admin/v1"
 
 
 class AllowListGoogleProvider(GoogleProvider):
-    def __init__(self, *, allowed_emails: list[str], **kwargs):
+    def __init__(self, *, access: AccessList, **kwargs):
         super().__init__(**kwargs)
-        self._allowed = {e.strip().lower() for e in allowed_emails if e.strip()}
+        self._access = access
 
     async def load_access_token(self, token: str) -> AccessToken | None:  # type: ignore[override]
         access = await super().load_access_token(token)
@@ -44,9 +47,9 @@ class AllowListGoogleProvider(GoogleProvider):
         verified = claims.get("email_verified")
         if verified in ("true", "True"):
             verified = True
-        if email and email in self._allowed and verified is True:
+        if email and verified is True and await self._access.is_allowed(email):
             return access
-        log.warning("Rejected a sign-in from an account that is not on ALLOWED_EMAILS")
+        log.warning("Rejected a sign-in from an account that is not on the allow-list")
         return None
 
 
@@ -71,10 +74,10 @@ def build_storage(settings: Settings, base: AsyncKeyValue | None = None) -> Asyn
     return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_STORAGE_SALT)
 
 
-def build_auth(settings: Settings, storage: AsyncKeyValue) -> AllowListGoogleProvider:
+def build_auth(settings: Settings, storage: AsyncKeyValue, access: AccessList) -> AllowListGoogleProvider:
     settings.validate_for_remote()
     return AllowListGoogleProvider(
-        allowed_emails=settings.allowed_emails,
+        access=access,
         client_id=settings.google_client_id,
         client_secret=settings.google_client_secret,
         base_url=settings.base_url,
@@ -97,3 +100,10 @@ def build_device_key_storage(settings: Settings, base: AsyncKeyValue) -> AsyncKe
     if not settings.server_secret:
         raise SystemExit("SERVER_SECRET is required to store users' device keys")
     return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_DEVICE_KEY_SALT)
+
+
+def build_admin_storage(settings: Settings, base: AsyncKeyValue) -> AsyncKeyValue:
+    """Store for the allow-list, a replacement provider key and last-used times."""
+    if not settings.server_secret:
+        raise SystemExit("SERVER_SECRET is required to store admin settings")
+    return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_ADMIN_SALT)

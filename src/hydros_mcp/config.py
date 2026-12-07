@@ -61,6 +61,10 @@ class Settings:
     # Accounts that fall back to HYDROS_DEVICE_KEY when they haven't saved a key
     # of their own on the setup page. Default: the first address in ALLOWED_EMAILS.
     owner_emails: list[str] | None = None
+    # Accounts that may open the admin page (/admin). Default: the owners.
+    admin_emails: list[str] | None = None
+    # Project ID, only used to link the admin page to the right console pages.
+    gcp_project: str | None = None
 
     # Random secret used to sign tokens and encrypt stored OAuth state
     server_secret: str | None = None
@@ -77,6 +81,7 @@ class Settings:
         _load_dotenv()
         emails = _email_list(_env("ALLOWED_EMAILS", ""))
         owners = _email_list(_env("OWNER_EMAILS", "")) or None
+        admins = _email_list(_env("ADMIN_EMAILS", "")) or None
         return cls(
             provider_key=_env("HYDROS_PROVIDER_KEY"),
             device_key=_env("HYDROS_DEVICE_KEY"),
@@ -90,6 +95,8 @@ class Settings:
             google_client_secret=_env("GOOGLE_CLIENT_SECRET"),
             allowed_emails=emails,
             owner_emails=owners,
+            admin_emails=admins,
+            gcp_project=_env("GOOGLE_CLOUD_PROJECT"),
             server_secret=_env("SERVER_SECRET"),
             storage=(_env("OAUTH_STORAGE", "firestore") or "firestore").lower(),
             firestore_database=_env("FIRESTORE_DATABASE"),
@@ -102,6 +109,13 @@ class Settings:
         if self.owner_emails is not None:
             return {e.lower() for e in self.owner_emails}
         return {self.allowed_emails[0].lower()} if self.allowed_emails else set()
+
+    @property
+    def admins(self) -> set[str]:
+        """Accounts that may open the admin page. Set only by environment variables."""
+        if self.admin_emails is not None:
+            return {e.lower() for e in self.admin_emails}
+        return set(self.owners)
 
     def validate_for_remote(self) -> None:
         """Refuse to start a public server without sign-in configured."""

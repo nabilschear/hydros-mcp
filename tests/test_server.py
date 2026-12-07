@@ -15,6 +15,8 @@ from hydros_mcp.hydros import HydrosClient, HydrosError
 from hydros_mcp.server import create_server
 
 PROVIDER = "hydros_provider_TESTONLY"
+NEW_PROVIDER = "hydros_provider_NEW_TESTONLY"
+PROVIDERS = {PROVIDER, NEW_PROVIDER}
 DEVICE = "device_TESTONLY"
 FRIEND_DEVICE = "device_FRIEND_TESTONLY"
 DEVICE_NAMES = {DEVICE: "Test Tank", FRIEND_DEVICE: "Friend Tank"}
@@ -74,7 +76,7 @@ def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(401, json={"error": "bad poll token"})
         return httpx.Response(200, json=STATE)
     provider, _, device = auth.partition(":")
-    if provider != PROVIDER or device not in DEVICE_NAMES:
+    if provider not in PROVIDERS or device not in DEVICE_NAMES:
         return httpx.Response(401, json={"error": "Unauthorized"})
     if path == "/api/v1/device/state/session" and request.method == "POST":
         return httpx.Response(200, json={
