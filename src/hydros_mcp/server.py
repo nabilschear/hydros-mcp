@@ -12,23 +12,29 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
+import httpx2 as httpx
 from fastmcp import FastMCP
+from fastmcp.server.dependencies import get_access_token
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import analysis
-from .auth import build_auth, build_storage
+from .auth import build_auth, build_base_store, build_device_key_storage, build_storage
 from .config import Settings
 from .hydros import HydrosClient, HydrosError, now_ms
+from .setup_page import add_setup_routes
+from .tenants import DeviceKeyStore, Tenants
 
 log = logging.getLogger("hydros_mcp")
 
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True}
 
 INSTRUCTIONS = """\
-Read-only access to one CoralVue HYDROS reef aquarium controller (or collective).
-Nothing here can change outputs, modes or settings.
+Read-only access to the signed-in person's own CoralVue HYDROS reef aquarium
+controller (or collective). Nothing here can change outputs, modes or settings.
+If a tool says no device key is saved, the person adds one on the server's setup
+page (the error gives the address); never ask for a key in chat.
 
 Good starting points:
 - hydros_current_state: live readings, output levels and alerts right now.
@@ -76,33 +82,54 @@ def _pick_resolution(span_ms: int) -> str:
     return "1d"
 
 
-def create_server(settings: Settings | None = None, hydros: HydrosClient | None = None) -> FastMCP:
+def caller_email() -> str | None:
+    """Verified email of the signed-in caller, or None when there is no sign-in."""
+    token = get_access_token()
+    if token is None:
+        return None
+    return str((token.claims or {}).get("email") or "").strip().lower() or None
+
+
+def create_server(
+    settings: Settings | None = None,
+    hydros: HydrosClient | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> FastMCP:
+    """Build the server. `hydros` pins one client (tests); `transport` fakes HTTP (tests)."""
     settings = settings or Settings.from_env()
     tz = settings.display_tz
 
     storage = None
     auth = None
-    if settings.transport == "http" and settings.auth_mode == "google":
-        storage = build_storage(settings)
+    keys = None
+    signed_in = settings.transport == "http" and settings.auth_mode == "google"
+    if signed_in:
+        base = build_base_store(settings)
+        storage = build_storage(settings, base)
         auth = build_auth(settings, storage)
+        keys = DeviceKeyStore(build_device_key_storage(settings, base), settings.server_secret or "")
     elif settings.auth_mode not in ("google", "none"):
         raise SystemExit("AUTH_MODE must be 'google' or 'none'")
     elif settings.transport == "http" and settings.auth_mode == "none" and settings.host not in ("127.0.0.1", "localhost"):
         raise SystemExit("AUTH_MODE=none is only allowed with HOST=127.0.0.1 (local testing).")
 
-    state: dict[str, HydrosClient | None] = {"client": hydros}
+    tenants = Tenants(settings, keys, storage, transport=transport)
 
-    def client() -> HydrosClient:
-        if state["client"] is None:
-            state["client"] = HydrosClient(
-                settings.provider_key or "",
-                settings.device_key or "",
-                api_base=settings.api_base,
-                session_store=storage,
-            )
-        return state["client"]  # type: ignore[return-value]
+    async def client() -> HydrosClient:
+        if hydros is not None:
+            return hydros
+        if not settings.provider_key:
+            raise HydrosError(None, "The server has no HYDROS provider key set (HYDROS_PROVIDER_KEY).")
+        if not signed_in:
+            return await tenants.client_for(None)
+        email = caller_email()
+        if not email:
+            raise HydrosError(401, "No signed-in account on this request.")
+        return await tenants.client_for(email)
 
     mcp = FastMCP("HYDROS reef controller (read-only)", instructions=INSTRUCTIONS, auth=auth)
+    if signed_in:
+        add_setup_routes(mcp, tenants, transport=transport)
 
     async def call(fn, *args, **kwargs) -> Any:
         try:
@@ -118,7 +145,7 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
         collective each member unit with whether it is online and when it was last online."""
 
         async def run():
-            data = await client().get_device()
+            data = await (await client()).get_device()
             return data
 
         return await call(run)
@@ -137,7 +164,7 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
         The snapshot can be up to ~20 minutes old if the controller stopped reporting."""
 
         async def run():
-            doc = await client().get_state()
+            doc = await (await client()).get_state()
             if section == "alerts":
                 result: dict[str, Any] = {"alerts": analysis.find_alerts(doc)}
             else:
@@ -166,7 +193,7 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
 
         async def run():
             start = now_ms() - int(active_within_days * 86_400_000) if active_within_days else None
-            data = await client().list_series(resolution, start_ms=start)
+            data = await (await client()).list_series(resolution, start_ms=start)
             series = (data or {}).get("series") or []
             rows = []
             for s in sorted(series, key=lambda x: (str(x.get("sensorType")), str(x.get("name")))):
@@ -204,7 +231,7 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
                 raise HydrosError(None, "Give between 1 and 20 series names")
             s, e = _window(hours, days, start, end, default_hours=24)
             res = _pick_resolution(e - s) if resolution == "auto" else resolution
-            data = await client().query_logs(s, e, res, names)
+            data = await (await client()).query_logs(s, e, res, names)
             interval = (data or {}).get("resolutionMs")
             found = (data or {}).get("series") or {}
             result = {
@@ -240,7 +267,7 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
                 raise HydrosError(None, "Give between 1 and 10 series names")
             e = now_ms()
             s = e - int(days * 86_400_000)
-            data = await client().query_logs(s, e, "10m", names)
+            data = await (await client()).query_logs(s, e, "10m", names)
             found = (data or {}).get("series") or {}
             reports = [
                 analysis.run_report(n, found[n], e, tz, max_runs=max_periods)
@@ -273,14 +300,15 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
         async def run():
             e = now_ms()
             s = e - int(days * 86_400_000)
-            listing = await client().list_series("10m", start_ms=s)
+            hc = await client()
+            listing = await hc.list_series("10m", start_ms=s)
             onoff = [x.get("name") for x in (listing or {}).get("series") or []
                      if x.get("sensorType") in ("bool", "enum") and x.get("name")]
             if not onoff:
                 return {"note": "No on/off series found in this window."}
             results = []
             for i in range(0, len(onoff), 100):
-                data = await client().query_logs(s, e, "10m", onoff[i:i + 100])
+                data = await hc.query_logs(s, e, "10m", onoff[i:i + 100])
                 for name, series in ((data or {}).get("series") or {}).items():
                     score = analysis.flapping_score(series)
                     last = score.pop("lastChange")
@@ -312,7 +340,7 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
         async def run():
             e = now_ms()
             s = e - int(days * 86_400_000)
-            data = await client().query_logs(s, e, "events")
+            data = await (await client()).query_logs(s, e, "events")
             rows = []
             for name, series in ((data or {}).get("series") or {}).items():
                 for p in series.get("points") or []:
@@ -334,7 +362,10 @@ def create_server(settings: Settings | None = None, hydros: HydrosClient | None 
     @mcp.tool(annotations=READ_ONLY)
     async def hydros_overrides() -> Any:
         """Which outputs currently have a manual override in place (read only)."""
-        return await call(client().get_overrides)
+        async def run():
+            return await (await client()).get_overrides()
+
+        return await call(run)
 
     # ------------------------------------------------------- health check
 

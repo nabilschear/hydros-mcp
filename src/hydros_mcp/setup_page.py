@@ -1,0 +1,308 @@
+"""The /setup page, where each allowed person saves their own device key.
+
+It's a separate, small Google sign-in (OAuth code flow with PKCE) for the
+browser, using the same Google OAuth client as the connector. It needs one
+more redirect URI on that client: {BASE_URL}/setup/callback.
+
+The page never shows a saved key back, never logs one, and only accepts a key
+after one read-only call to HYDROS succeeds with it.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import html
+import json
+import logging
+import secrets
+import time
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import httpx2 as httpx
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+
+from .hydros import HydrosError
+from .tenants import Tenants, check_device_key_format
+
+log = logging.getLogger(__name__)
+
+GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
+
+SESSION_COOKIE = "hydros_setup"
+STATE_COOKIE = "hydros_setup_state"
+SESSION_SECONDS = 8 * 3600
+STATE_SECONDS = 600
+MAX_BODY = 4096
+
+_HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "
+                               "https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+class Signer:
+    """Signed (not encrypted) cookie values that expire."""
+
+    def __init__(self, secret: str, purpose: str) -> None:
+        self._key = hashlib.sha256(f"hydros-mcp/{purpose}/v1\0{secret}".encode()).digest()
+
+    def _mac(self, body: str) -> str:
+        return _b64(hmac.new(self._key, body.encode(), hashlib.sha256).digest())
+
+    def dumps(self, payload: dict[str, Any], seconds: int) -> str:
+        body = _b64(json.dumps({**payload, "exp": int(time.time()) + seconds}, separators=(",", ":")).encode())
+        return f"{body}.{self._mac(body)}"
+
+    def loads(self, value: str | None) -> dict[str, Any] | None:
+        if not value or "." not in value:
+            return None
+        body, mac = value.rsplit(".", 1)
+        if not hmac.compare_digest(mac, self._mac(body)):
+            return None
+        try:
+            payload = json.loads(_unb64(body))
+        except ValueError:
+            return None
+        if not isinstance(payload, dict) or int(payload.get("exp", 0)) < time.time():
+            return None
+        return payload
+
+    def token(self, *parts: str) -> str:
+        return self._mac("\0".join(parts))
+
+
+def _decode_id_token(id_token: str) -> dict[str, Any]:
+    # The token comes straight from Google's token endpoint over TLS, so per
+    # OpenID Connect Core 3.1.3.7 its claims can be read without checking the
+    # signature. The issuer, audience and expiry are still checked.
+    try:
+        return json.loads(_unb64(id_token.split(".")[1]))
+    except (IndexError, ValueError) as exc:
+        raise ValueError("unreadable id_token") from exc
+
+
+def add_setup_routes(mcp, tenants: Tenants, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    settings = tenants.settings
+    base_url = (settings.base_url or "").rstrip("/")
+    origin = "{0.scheme}://{0.netloc}".format(urlparse(base_url))
+    redirect_uri = f"{base_url}/setup/callback"
+    sessions = Signer(settings.server_secret or "", "setup-session")
+    states = Signer(settings.server_secret or "", "setup-state")
+    allowed = {e.lower() for e in settings.allowed_emails}
+
+    def page(body: str, status: int = 200) -> HTMLResponse:
+        doc = (
+            "<!doctype html><html lang=en><head><meta charset=utf-8>"
+            "<meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<title>HYDROS connector setup</title><style>"
+            "body{font:16px/1.5 system-ui,sans-serif;max-width:36rem;margin:2rem auto;padding:0 1rem}"
+            "input[type=password]{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}"
+            "button,.btn{font:inherit;padding:.45rem 1rem;margin:.25rem 0;cursor:pointer}"
+            ".note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}"
+            "form{margin:1rem 0}</style></head><body><h1>HYDROS connector</h1>"
+            f"{body}</body></html>"
+        )
+        return HTMLResponse(doc, status_code=status, headers=_HEADERS)
+
+    def current_user(request: Request) -> dict[str, Any] | None:
+        session = sessions.loads(request.cookies.get(SESSION_COOKIE))
+        if not session or str(session.get("email", "")).lower() not in allowed:
+            return None
+        return session
+
+    def csrf_ok(request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
+        sent_origin = request.headers.get("origin")
+        if sent_origin and sent_origin != origin:
+            return False
+        expected = sessions.token("csrf", session["sid"])
+        return hmac.compare_digest(form.get("csrf", ""), expected)
+
+    async def read_form(request: Request) -> dict[str, str] | None:
+        body = await request.body()
+        if len(body) > MAX_BODY:
+            return None
+        parsed = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
+        return {k: v[0] for k, v in parsed.items()}
+
+    def setup_redirect(**query: str) -> RedirectResponse:
+        target = "/setup" + (f"?{urlencode(query)}" if query else "")
+        return RedirectResponse(target, status_code=303, headers=_HEADERS)
+
+    @mcp.custom_route("/setup", methods=["GET"])
+    async def setup_home(request: Request) -> Response:
+        user = current_user(request)
+        if user is None:
+            return page(
+                "<p>Sign in with the Google account the server's owner added, then paste a "
+                "<b>Read only</b> device key from the HYDROS app.</p>"
+                "<p><a class=btn href='/setup/login'>Sign in with Google</a></p>"
+            )
+        email = str(user["email"])
+        csrf = sessions.token("csrf", user["sid"])
+        saved = await tenants.keys.get(email) if tenants.keys else None
+        msg = request.query_params.get("msg", "")
+        notes = {
+            "saved": "<p class=ok>Saved. Claude now reads this controller for your account.</p>",
+            "deleted": "<p class=ok>Your device key is deleted from this server.</p>",
+        }
+        parts = [f"<p>Signed in as <b>{html.escape(email)}</b>.</p>", notes.get(msg, "")]
+        if saved:
+            when = datetime.fromtimestamp(int(saved.get("savedAt", 0)), timezone.utc).strftime("%Y-%m-%d")
+            name = html.escape(str(saved.get("deviceName") or "your controller"))
+            parts.append(f"<p>A device key is saved for <b>{name}</b> (since {when}). "
+                         "It isn't shown here, by design.</p>")
+        elif tenants.is_owner(email) and settings.device_key:
+            parts.append("<p>No key of your own is saved, so the server's default device key "
+                         "(set in Secret Manager) is used for your account.</p>")
+        else:
+            parts.append("<p>No device key is saved for your account yet.</p>")
+        parts.append(
+            "<form method=post action='/setup/key'>"
+            f"<input type=hidden name=csrf value='{csrf}'>"
+            f"<label for=k>{'Replace with a new' if saved else 'Your'} device key</label><br>"
+            "<input id=k type=password name=device_key autocomplete=off required minlength=8 maxlength=512>"
+            "<p class=note>In the HYDROS app: your controller, Device Properties, Manage API Keys, "
+            "add a key, pick this server's provider, and choose <b>Read only</b>. "
+            "The key is checked with one read, then stored encrypted.</p>"
+            "<button type=submit>Save key</button></form>"
+        )
+        if saved:
+            parts.append(
+                "<form method=post action='/setup/key/delete'>"
+                f"<input type=hidden name=csrf value='{csrf}'>"
+                "<button type=submit>Delete my key from this server</button>"
+                "<p class=note>To cut off access completely, also revoke the key in the HYDROS app.</p></form>"
+            )
+        parts.append(
+            "<form method=post action='/setup/logout'>"
+            f"<input type=hidden name=csrf value='{csrf}'><button type=submit>Sign out</button></form>"
+        )
+        return page("".join(parts))
+
+    @mcp.custom_route("/setup/login", methods=["GET"])
+    async def setup_login(_: Request) -> Response:
+        state = secrets.token_urlsafe(24)
+        verifier = secrets.token_urlsafe(48)
+        challenge = _b64(hashlib.sha256(verifier.encode()).digest())
+        query = urlencode({
+            "client_id": settings.google_client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email",
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "prompt": "select_account",
+        })
+        resp = RedirectResponse(f"{GOOGLE_AUTH_URL}?{query}", status_code=302, headers=_HEADERS)
+        resp.set_cookie(STATE_COOKIE, states.dumps({"s": state, "v": verifier}, STATE_SECONDS),
+                        max_age=STATE_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
+        return resp
+
+    @mcp.custom_route("/setup/callback", methods=["GET"])
+    async def setup_callback(request: Request) -> Response:
+        saved_state = states.loads(request.cookies.get(STATE_COOKIE))
+        state = request.query_params.get("state", "")
+        code = request.query_params.get("code", "")
+        if not saved_state or not code or not hmac.compare_digest(state, str(saved_state.get("s", ""))):
+            return page("<p class=err>That sign-in link expired or didn't match. "
+                        "<a href='/setup/login'>Try again</a>.</p>", 400)
+        try:
+            async with httpx.AsyncClient(timeout=15, transport=transport, follow_redirects=False) as http:
+                resp = await http.post(GOOGLE_TOKEN_URL, data={
+                    "code": code,
+                    "client_id": settings.google_client_id,
+                    "client_secret": settings.google_client_secret,
+                    "redirect_uri": redirect_uri,
+                    "grant_type": "authorization_code",
+                    "code_verifier": saved_state["v"],
+                })
+            if resp.status_code != 200:
+                raise ValueError(f"token endpoint returned {resp.status_code}")
+            claims = _decode_id_token(str(resp.json().get("id_token", "")))
+        except (httpx.RequestError, ValueError) as exc:
+            log.warning("Setup sign-in failed: %s", type(exc).__name__)
+            return page("<p class=err>Google sign-in didn't complete. "
+                        "<a href='/setup/login'>Try again</a>.</p>", 400)
+        email = str(claims.get("email") or "").lower()
+        good = (
+            claims.get("iss") in GOOGLE_ISSUERS
+            and claims.get("aud") == settings.google_client_id
+            and int(claims.get("exp", 0)) > time.time()
+            and claims.get("email_verified") in (True, "true")
+        )
+        if not good or email not in allowed:
+            log.warning("Setup page refused an account that is not on ALLOWED_EMAILS")
+            resp = page("<p class=err>This Google account isn't on this server's list. "
+                        "Ask the server's owner to add it.</p>", 403)
+            resp.delete_cookie(STATE_COOKIE, path="/setup")
+            return resp
+        resp = setup_redirect()
+        resp.set_cookie(SESSION_COOKIE, sessions.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
+                                                       SESSION_SECONDS),
+                        max_age=SESSION_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
+        resp.delete_cookie(STATE_COOKIE, path="/setup")
+        return resp
+
+    @mcp.custom_route("/setup/key", methods=["POST"])
+    async def setup_save_key(request: Request) -> Response:
+        user = current_user(request)
+        form = await read_form(request)
+        if user is None or form is None or not csrf_ok(request, user, form):
+            return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
+        device_key = form.get("device_key", "").strip()
+        problem = check_device_key_format(device_key)
+        if problem is None:
+            try:
+                name = await tenants.check_key(device_key)
+            except HydrosError as exc:
+                problem = (
+                    "HYDROS didn't accept that key with this server's provider. Check that you picked "
+                    "this server's provider when you made the key, and that it wasn't revoked."
+                    if exc.status in (401, 403) else
+                    "Couldn't check the key with HYDROS just now. Try again in a minute."
+                )
+        if problem:
+            return page(f"<p class=err>{html.escape(problem)}</p><p><a href='/setup'>Back</a></p>", 400)
+        await tenants.keys.put(str(user["email"]), device_key, name)
+        log.info("A user saved a device key")
+        return setup_redirect(msg="saved")
+
+    @mcp.custom_route("/setup/key/delete", methods=["POST"])
+    async def setup_delete_key(request: Request) -> Response:
+        user = current_user(request)
+        form = await read_form(request)
+        if user is None or form is None or not csrf_ok(request, user, form):
+            return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
+        await tenants.keys.delete(str(user["email"]))
+        log.info("A user deleted their device key")
+        return setup_redirect(msg="deleted")
+
+    @mcp.custom_route("/setup/logout", methods=["POST"])
+    async def setup_logout(request: Request) -> Response:
+        user = current_user(request)
+        form = await read_form(request)
+        if user is None or form is None or not csrf_ok(request, user, form):
+            return setup_redirect()
+        resp = setup_redirect()
+        resp.delete_cookie(SESSION_COOKIE, path="/setup")
+        return resp

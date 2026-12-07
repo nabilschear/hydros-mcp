@@ -27,6 +27,7 @@ log = logging.getLogger(__name__)
 
 # Fixed, non-secret salts so the one SERVER_SECRET can derive separate keys.
 _STORAGE_SALT = "hydros-mcp/oauth-storage/v1"
+_DEVICE_KEY_SALT = "hydros-mcp/device-keys/v1"
 
 
 class AllowListGoogleProvider(GoogleProvider):
@@ -49,16 +50,20 @@ class AllowListGoogleProvider(GoogleProvider):
         return None
 
 
-def build_storage(settings: Settings) -> AsyncKeyValue:
-    """Encrypted key-value store for OAuth state and the HYDROS session."""
+def build_base_store(settings: Settings) -> AsyncKeyValue:
+    """The raw (unencrypted) store. Always wrap it before use."""
     if settings.storage == "memory":
-        base: AsyncKeyValue = MemoryStore()
-    elif settings.storage == "firestore":
+        return MemoryStore()
+    if settings.storage == "firestore":
         from key_value.aio.stores.firestore import FirestoreStore
 
-        base = FirestoreStore(database=settings.firestore_database, default_collection="hydros_mcp")
-    else:
-        raise SystemExit("OAUTH_STORAGE must be 'firestore' or 'memory'")
+        return FirestoreStore(database=settings.firestore_database, default_collection="hydros_mcp")
+    raise SystemExit("OAUTH_STORAGE must be 'firestore' or 'memory'")
+
+
+def build_storage(settings: Settings, base: AsyncKeyValue | None = None) -> AsyncKeyValue:
+    """Encrypted key-value store for OAuth state and the HYDROS session."""
+    base = base or build_base_store(settings)
     if not settings.server_secret:
         if settings.storage == "memory":
             return base
@@ -85,3 +90,10 @@ def build_auth(settings: Settings, storage: AsyncKeyValue) -> AllowListGooglePro
         ],
         extra_authorize_params={"prompt": "select_account consent", "access_type": "offline"},
     )
+
+
+def build_device_key_storage(settings: Settings, base: AsyncKeyValue) -> AsyncKeyValue:
+    """Store for users' HYDROS device keys, encrypted with its own derived key."""
+    if not settings.server_secret:
+        raise SystemExit("SERVER_SECRET is required to store users' device keys")
+    return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_DEVICE_KEY_SALT)

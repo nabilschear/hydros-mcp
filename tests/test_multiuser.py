@@ -1,0 +1,215 @@
+"""Shared-server tests: each signed-in person reads only their own controller."""
+
+from __future__ import annotations
+
+import base64
+import json
+import time
+from urllib.parse import parse_qs, urlparse
+
+import httpx2 as httpx
+import pytest
+from fastmcp import Client
+from starlette.testclient import TestClient
+
+from hydros_mcp import server as server_mod
+from hydros_mcp.config import Settings
+from hydros_mcp.server import create_server
+from hydros_mcp.tenants import check_device_key_format
+
+from test_server import DEVICE, FRIEND_DEVICE, PROVIDER, calls, handler
+
+BASE = "https://hydros-mcp-test.a.run.app"
+CLIENT_ID = "test.apps.googleusercontent.com"
+OWNER = "owner@example.com"
+FRIEND = "friend@example.com"
+STRANGER = "stranger@example.com"
+
+
+def _b64(obj: dict) -> str:
+    return base64.urlsafe_b64encode(json.dumps(obj).encode()).rstrip(b"=").decode()
+
+
+def fake_id_token(email: str, **over) -> str:
+    claims = {"iss": "https://accounts.google.com", "aud": CLIENT_ID, "exp": int(time.time()) + 600,
+              "email": email, "email_verified": True, **over}
+    return f"{_b64({'alg': 'none'})}.{_b64(claims)}.sig"
+
+
+google_codes: dict[str, str] = {}
+
+
+def net(request: httpx.Request) -> httpx.Response:
+    if request.url.host == "oauth2.googleapis.com":
+        form = parse_qs(request.content.decode())
+        code = form.get("code", [""])[0]
+        if form.get("client_secret") != ["test-secret"] or not form.get("code_verifier") or code not in google_codes:
+            return httpx.Response(400, json={"error": "invalid_grant"})
+        return httpx.Response(200, json={"id_token": google_codes[code]})
+    return handler(request)
+
+
+def settings(**over) -> Settings:
+    values = dict(
+        provider_key=PROVIDER, device_key=DEVICE, transport="http", auth_mode="google", storage="memory",
+        base_url=BASE, google_client_id=CLIENT_ID, google_client_secret="test-secret",
+        allowed_emails=[OWNER, FRIEND], server_secret="s" * 48,
+    )
+    values.update(over)
+    return Settings(**values)
+
+
+@pytest.fixture
+def as_user(monkeypatch):
+    who = {"email": None}
+    monkeypatch.setattr(server_mod, "caller_email", lambda: who["email"])
+    return who
+
+
+async def device_name(mcp) -> object:
+    async with Client(mcp) as c:
+        res = await c.call_tool("hydros_device_info", {})
+    return json.loads(res.content[0].text)
+
+
+def sign_in(tc: TestClient, email: str) -> None:
+    login = tc.get("/setup/login", follow_redirects=False)
+    assert login.status_code == 302
+    q = parse_qs(urlparse(login.headers["location"]).query)
+    assert q["redirect_uri"] == [f"{BASE}/setup/callback"]
+    assert q["code_challenge_method"] == ["S256"] and q["scope"] == ["openid email"]
+    code = f"code-{email}"
+    google_codes[code] = fake_id_token(email)
+    tc.get(f"/setup/callback?code={code}&state={q['state'][0]}", follow_redirects=False)
+
+
+def csrf_of(page: str) -> str:
+    return page.split("name=csrf value='")[1].split("'")[0]
+
+
+# ---------------------------------------------------------------- tool calls
+
+async def test_owner_falls_back_to_server_key(as_user):
+    as_user["email"] = OWNER
+    out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
+    assert out[0]["friendlyName"] == "Test Tank"
+
+
+async def test_friend_without_key_is_sent_to_setup_page(as_user):
+    as_user["email"] = FRIEND
+    out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
+    assert "No HYDROS device key is saved" in out["error"]
+    assert f"{BASE}/setup" in out["error"]
+
+
+async def test_owner_emails_setting_overrides_default(as_user):
+    as_user["email"] = OWNER
+    mcp = create_server(settings(owner_emails=[]), transport=httpx.MockTransport(net))
+    assert "No HYDROS device key" in (await device_name(mcp))["error"]
+
+
+async def test_no_signed_in_email_is_refused(as_user):
+    as_user["email"] = None
+    out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
+    assert out["status"] == 401
+
+
+# ---------------------------------------------------------------- setup page
+
+def test_setup_page_full_flow(as_user):
+    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    app = mcp.http_app(path="/mcp", stateless_http=True)
+    with TestClient(app, base_url=BASE) as tc:
+        first = tc.get("/setup")
+        assert "Sign in with Google" in first.text
+        assert first.headers["cache-control"] == "no-store"
+
+        sign_in(tc, FRIEND)
+        page = tc.get("/setup").text
+        assert FRIEND in page and "No device key is saved" in page
+        token = csrf_of(page)
+
+        # Wrong key: HYDROS refuses it, nothing is stored.
+        bad = tc.post("/setup/key", data={"csrf": token, "device_key": "device_WRONG_TESTONLY"})
+        assert bad.status_code == 400 and "accept that key" in bad.text
+
+        # Missing or wrong CSRF token is refused.
+        assert tc.post("/setup/key", data={"device_key": FRIEND_DEVICE}).status_code == 403
+        assert tc.post("/setup/key", data={"csrf": "x", "device_key": FRIEND_DEVICE}).status_code == 403
+        assert tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE},
+                       headers={"Origin": "https://evil.example.com"}).status_code == 403
+
+        saved = tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE}, follow_redirects=False)
+        assert saved.status_code == 303
+        page = tc.get("/setup?msg=saved").text
+        assert "Friend Tank" in page and FRIEND_DEVICE not in page
+
+    # The friend's tool calls now use the friend's key; the owner's still use theirs.
+    import asyncio
+
+    as_user["email"] = FRIEND
+    assert asyncio.run(device_name(mcp))[0]["friendlyName"] == "Friend Tank"
+    as_user["email"] = OWNER
+    assert asyncio.run(device_name(mcp))[0]["friendlyName"] == "Test Tank"
+
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        token = csrf_of(tc.get("/setup").text)
+        gone = tc.post("/setup/key/delete", data={"csrf": token}, follow_redirects=False)
+        assert gone.status_code == 303
+
+    as_user["email"] = FRIEND
+    assert "No HYDROS device key" in asyncio.run(device_name(mcp))["error"]
+
+
+def test_setup_refuses_accounts_not_on_the_list():
+    app = create_server(settings(), transport=httpx.MockTransport(net)).http_app(path="/mcp", stateless_http=True)
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, STRANGER)
+        page = tc.get("/setup").text
+        assert "Sign in with Google" in page  # no session was given
+        assert tc.post("/setup/key", data={"csrf": "x", "device_key": FRIEND_DEVICE}).status_code == 403
+
+
+def test_setup_checks_google_token_claims():
+    app = create_server(settings(), transport=httpx.MockTransport(net)).http_app(path="/mcp", stateless_http=True)
+    with TestClient(app, base_url=BASE) as tc:
+        login = tc.get("/setup/login", follow_redirects=False)
+        state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+        google_codes["c-aud"] = fake_id_token(FRIEND, aud="someone-else")
+        r = tc.get(f"/setup/callback?code=c-aud&state={state}", follow_redirects=False)
+        assert r.status_code == 403
+        google_codes["c-state"] = fake_id_token(FRIEND)
+        assert tc.get("/setup/callback?code=c-state&state=wrong").status_code == 400
+
+
+def test_setup_routes_only_when_signed_in():
+    local = Settings(provider_key=PROVIDER, device_key=DEVICE, transport="http", auth_mode="none",
+                     host="127.0.0.1", storage="memory")
+    app = create_server(local).http_app(path="/mcp", stateless_http=True)
+    with TestClient(app) as tc:
+        assert tc.get("/setup").status_code == 404
+
+
+def test_device_key_format_checks():
+    assert check_device_key_format("") is not None
+    assert check_device_key_format("has space here") is not None
+    assert "provider key" in check_device_key_format("hydros_provider_TESTONLY")
+    assert check_device_key_format(FRIEND_DEVICE) is None
+
+
+async def test_users_get_separate_state_sessions():
+    from hydros_mcp.auth import build_storage
+    from hydros_mcp.tenants import Tenants
+
+    st = settings()
+    store = build_storage(st)
+    tenants = Tenants(st, None, store, transport=httpx.MockTransport(net))
+    calls.clear()
+    owner, friend = tenants.client_for_key(DEVICE), tenants.client_for_key(FRIEND_DEVICE)
+    assert owner is not friend and tenants.client_for_key(DEVICE) is owner
+    await owner.get_state()
+    await friend.get_state()
+    # Each device opens its own session; neither reuses the other's.
+    assert len([x for x in calls if x[1] == "/api/v1/device/state/session"]) == 2
+    assert owner._session_key == "current" and friend._session_key.startswith("k-")

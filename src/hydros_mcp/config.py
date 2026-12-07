@@ -34,6 +34,10 @@ def _load_dotenv(path: str = ".env") -> None:
             os.environ.setdefault(key, value)
 
 
+def _email_list(raw: str | None) -> list[str]:
+    return [e.strip().lower() for e in (raw or "").split(",") if e.strip()]
+
+
 @dataclass
 class Settings:
     # HYDROS API credentials (secrets)
@@ -54,6 +58,9 @@ class Settings:
     google_client_id: str | None = None
     google_client_secret: str | None = None
     allowed_emails: list[str] = field(default_factory=list)
+    # Accounts that fall back to HYDROS_DEVICE_KEY when they haven't saved a key
+    # of their own on the setup page. Default: the first address in ALLOWED_EMAILS.
+    owner_emails: list[str] | None = None
 
     # Random secret used to sign tokens and encrypt stored OAuth state
     server_secret: str | None = None
@@ -68,7 +75,8 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         _load_dotenv()
-        emails = [e.strip().lower() for e in (_env("ALLOWED_EMAILS", "") or "").split(",") if e.strip()]
+        emails = _email_list(_env("ALLOWED_EMAILS", ""))
+        owners = _email_list(_env("OWNER_EMAILS", "")) or None
         return cls(
             provider_key=_env("HYDROS_PROVIDER_KEY"),
             device_key=_env("HYDROS_DEVICE_KEY"),
@@ -81,11 +89,19 @@ class Settings:
             google_client_id=_env("GOOGLE_CLIENT_ID"),
             google_client_secret=_env("GOOGLE_CLIENT_SECRET"),
             allowed_emails=emails,
+            owner_emails=owners,
             server_secret=_env("SERVER_SECRET"),
             storage=(_env("OAUTH_STORAGE", "firestore") or "firestore").lower(),
             firestore_database=_env("FIRESTORE_DATABASE"),
             display_tz=_env("DISPLAY_TZ", "UTC") or "UTC",
         )
+
+    @property
+    def owners(self) -> set[str]:
+        """Accounts that may use the server's own HYDROS_DEVICE_KEY."""
+        if self.owner_emails is not None:
+            return {e.lower() for e in self.owner_emails}
+        return {self.allowed_emails[0].lower()} if self.allowed_emails else set()
 
     def validate_for_remote(self) -> None:
         """Refuse to start a public server without sign-in configured."""

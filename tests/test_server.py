@@ -16,6 +16,8 @@ from hydros_mcp.server import create_server
 
 PROVIDER = "hydros_provider_TESTONLY"
 DEVICE = "device_TESTONLY"
+FRIEND_DEVICE = "device_FRIEND_TESTONLY"
+DEVICE_NAMES = {DEVICE: "Test Tank", FRIEND_DEVICE: "Friend Tank"}
 NOW = int(time.time() * 1000)
 MIN = 60_000
 
@@ -71,7 +73,8 @@ def handler(request: httpx.Request) -> httpx.Response:
         if auth != "Bearer polltoken-test" or params.get("id") != "sess-1":
             return httpx.Response(401, json={"error": "bad poll token"})
         return httpx.Response(200, json=STATE)
-    if auth != f"{PROVIDER}:{DEVICE}":
+    provider, _, device = auth.partition(":")
+    if provider != PROVIDER or device not in DEVICE_NAMES:
         return httpx.Response(401, json={"error": "Unauthorized"})
     if path == "/api/v1/device/state/session" and request.method == "POST":
         return httpx.Response(200, json={
@@ -83,7 +86,7 @@ def handler(request: httpx.Request) -> httpx.Response:
     if request.method != "GET":
         return httpx.Response(405, json={"error": "read-only test server"})
     if path == "/api/v1/device":
-        return httpx.Response(200, json=[{"deviceId": "abc123", "friendlyName": "Test Tank", "type": "X4"}])
+        return httpx.Response(200, json=[{"deviceId": "abc123", "friendlyName": DEVICE_NAMES[device], "type": "X4"}])
     if path == "/api/v1/device/logs/series":
         res = params.get("resolution", "10m")
         src = EVENTS if res == "events" else SERIES
