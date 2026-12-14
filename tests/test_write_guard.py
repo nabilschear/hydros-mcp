@@ -270,8 +270,8 @@ def test_each_person_has_their_own_limit_and_their_own_log_id(as_user, caplog): 
     with TestClient(app, base_url=BASE) as tc:
         for email, key in ((OWNER, DEVICE), (FRIEND, FRIEND_DEVICE)):
             sign_in(tc, email)
-            saved = tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": key,
-                                                "allow_changes": "on"}, follow_redirects=False)
+            saved = tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": key},
+                            follow_redirects=False)
             assert saved.status_code == 303
         assert admin_sign_in(tc, OWNER).status_code == 303
         admin_page = tc.get("/admin").text

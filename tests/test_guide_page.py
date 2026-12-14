@@ -90,13 +90,15 @@ def test_guide_names_the_provider_only_when_the_setting_does():
 
 def test_guide_follows_the_write_tools_setting():
     on = page()
-    assert "Letting Claude change things" in on and "Allow changes" in on and "Switch changes off" in on
-    assert "Leave the box about letting Claude change things unticked" in on
-    assert "Changes are switched off for this account" in on
+    assert "Letting Claude change things" in on and "this server has no switch of its own" in on
+    assert "this device key is read-only" in on
+    # The switch is gone: the key's access is the whole choice.
+    for words in ("Allow changes", "Switch changes off", "unticked", "Changes are switched off"):
+        assert words not in on, words
     off = page(write_tools=False)
     assert "This server only reads" in off
-    for words in ("Allow changes", "Switch changes off", "Letting Claude change things", "write access",
-                  "unticked", "Changes are switched off"):
+    for words in ("Letting Claude change things", "write access", "this device key is read-only",
+                  "no switch of its own"):
         assert words not in off, words
     # Either way the first key is a Read only one.
     assert "<b>Read only</b>" in on and "<b>Read only</b>" in off

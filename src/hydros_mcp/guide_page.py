@@ -37,20 +37,18 @@ GUIDE_TITLE = f"{TITLE} setup guide"
 # `test_guide_quotes_what_the_server_really_says` checks each is still in the code.
 SIGN_IN_BUTTON = "Sign in with Google"
 SAVE_BUTTON = "Save key"
-ALLOW_BUTTON = "Allow changes"
-STOP_BUTTON = "Switch changes off"
 DELETE_BUTTON = "Delete my key from this server"
 SAVED_NOTE = "Saved. Claude now reads this controller for your account."
 NOT_ON_LIST = "This Google account isn't on this server's list."
 KEY_REFUSED = "HYDROS didn't accept that key with this server's provider."
 NO_KEY_YET = "No HYDROS device key is saved for this account yet."
-CHANGES_OFF = "Changes are switched off for this account"
+READ_ONLY_KEY = "HYDROS refused the change because this device key is read-only."
 SESSION_EXPIRED = "Your session expired."
 QUOTED = {
-    "setup_page.py": (SIGN_IN_BUTTON, SAVE_BUTTON, ALLOW_BUTTON, STOP_BUTTON, DELETE_BUTTON, SAVED_NOTE,
+    "setup_page.py": (SIGN_IN_BUTTON, SAVE_BUTTON, DELETE_BUTTON, SAVED_NOTE,
                       NOT_ON_LIST, KEY_REFUSED, SESSION_EXPIRED),
     "tenants.py": (NO_KEY_YET,),
-    "server.py": (CHANGES_OFF,),
+    "hydros.py": (READ_ONLY_KEY,),
 }
 
 
@@ -78,9 +76,11 @@ def _changes_section(settings: Settings) -> str:
     """Reading versus changing, as the setup page and the write tools work today.
 
     Today: a device key is made Read only or with write access in the HYDROS
-    app, and with sign-in on a person must also switch changes on for their
-    controller on the setup page. If that changes, this is the one part of the
-    guide to rewrite (with the setup page note and the home and privacy pages).
+    app, and that is the whole choice. The server has no switch of its own; it
+    learns which kind a key is from HYDROS's answer to the first change the
+    person asks for, and the setup page shows it from then on. If that changes,
+    this is the one part of the guide to rewrite (with the setup page note and
+    the home and privacy pages).
     """
     if not settings.write_tools:
         return (
@@ -91,23 +91,29 @@ def _changes_section(settings: Settings) -> str:
         )
     return (
         "<h2>Letting Claude change things</h2>"
-        "<p>To begin with Claude can only read your controller, and that is all this guide "
-        "sets up. Reading is enough for every question about what your tank has been doing.</p>"
-        "<p>Claude can change something on your controller only when all three of these are "
-        "true:</p><ol>"
-        "<li>You made your device key with write access in the HYDROS app (<b>Read &amp; "
+        "<p>The key you made in this guide is <b>Read only</b>, so Claude can only read your "
+        "controller. Reading is enough for every question about what your tank has been "
+        "doing.</p>"
+        "<p>The access you pick for the device key is the whole choice; this server has no "
+        "switch of its own. Claude can change something on your controller only when both of "
+        "these are true:</p><ol>"
+        "<li>The key you saved was made with write access in the HYDROS app (<b>Read &amp; "
         "write</b> rather than <b>Read only</b>). With a Read only key HYDROS itself refuses "
-        "every change.</li>"
-        "<li>You switched changes on for your controller on the <a href='/setup'>setup page</a>: "
-        f"tick the box when you save the key, or press <b>{ALLOW_BUTTON}</b> later. "
-        f"<b>{STOP_BUTTON}</b> on the same page turns them off again at any time.</li>"
+        "every change. A key's access can't be changed later, so this means making a new key "
+        "and saving it on the <a href='/setup'>setup page</a> in place of the old one.</li>"
         "<li>You ask Claude for that change in your conversation.</li>"
         "</ol>"
-        f"<p>Then Claude can {_CAN_CHANGE}. It can't change schedules or settings.</p>"
-        "<p>Think before you switch this on. An override stays until it is cleared, and HYDROS "
-        "applies it without the controller's usual safety checks, so a wrong one can harm "
-        "livestock or equipment (a heater forced on, a return pump forced off). Claude's apps "
-        "can ask you before each change: leave that on.</p>"
+        f"<p>Then Claude can {_CAN_CHANGE}. It can't change schedules or settings. The server "
+        "keeps a record of each change and limits how many can be sent in a short time.</p>"
+        "<p>HYDROS doesn't tell this server which kind a key is until a change is asked for. "
+        "After the first one, the setup page shows whether your key is read only or can make "
+        "changes.</p>"
+        "<p>To go back to reading only, make a Read only key, save it in place of the write "
+        "one, and revoke the write key in the HYDROS app.</p>"
+        "<p>Think before you save a key with write access. An override stays until it is "
+        "cleared, and HYDROS applies it without the controller's usual safety checks, so a "
+        "wrong one can harm livestock or equipment (a heater forced on, a return pump forced "
+        "off). Claude's apps can ask you before each change: leave that on.</p>"
     )
 
 
@@ -119,14 +125,13 @@ def guide_body(settings: Settings) -> str:
             "choose <b>Read only</b>. That is all you need to ask questions, and it means "
             "nothing on your controller can be changed with this key"
         )
-        box = " Leave the box about letting Claude change things unticked for now."
         changes_row = (
-            f"<tr><td>Claude says &ldquo;{CHANGES_OFF}&rdquo;</td><td>That is how every account "
-            "starts. See <a href='#changes'>Letting Claude change things</a>.</td></tr>"
+            f"<tr><td>Claude says &ldquo;{READ_ONLY_KEY}&rdquo;</td><td>You asked for a change "
+            "and your key is a Read only one, so nothing was changed. See "
+            "<a href='#changes'>Letting Claude change things</a>.</td></tr>"
         )
     else:
         access = "choose <b>Read only</b>, which is all this server uses"
-        box = ""
         changes_row = ""
     return (
         "<p>This guide is for people invited to this server. It takes you from an invitation "
@@ -161,7 +166,7 @@ def guide_body(settings: Settings) -> str:
         "One key covers a whole collective.</li>"
         f"<li><b>Save the key on the setup page.</b> Open the <a href='/setup'>setup page</a>, "
         f"press <b>{SIGN_IN_BUTTON}</b>, sign in with the address from step 1, paste the key "
-        f"and press <b>{SAVE_BUTTON}</b>.{box} The server checks the key with one read and stores it "
+        f"and press <b>{SAVE_BUTTON}</b>. The server checks the key with one read and stores it "
         f"encrypted. You should see &ldquo;{SAVED_NOTE}&rdquo;</li>"
         "<li><b>Add the connector in Claude.</b> In Claude open <b>Customize</b>, then "
         "<b>Connectors</b>, then <b>Add custom connector</b>. Name it Hydros, paste the "

@@ -27,8 +27,7 @@ only needed once.
 - **Read-only unless you choose otherwise:** HYDROS fixes each device key as
   read or write when you create it. With a **Read only** key the API itself
   refuses every change, whatever the code or Claude does. Changes are possible
-  only for a person who made their key with write access and also switched
-  changes on for their controller on the setup page, and you can remove
+  only for a person who made their key with write access, and you can remove
   the write tools from the server altogether with `WRITE_TOOLS=off`.
 - **Official API:** it uses CoralVue's public HYDROS API
   (`api.coralvuehydros.com`). It does not use your HYDROS app password.
@@ -543,15 +542,17 @@ nothing changes; the tool says so and explains the fix. To move from reading
 to writing, make a new device key with write access in the HYDROS app, save
 it in place of the old one on the setup page, and revoke the old key.
 
-**And only once you switch changes on.** On a server with sign-in, every
-account starts read-only, whatever access its key has. Each person, the owner
-included, switches changes on for their own controller on the setup page: tick
-the box when saving the key, or press **Allow changes** afterwards. Until
-then the write tools refuse without calling HYDROS and say where the switch
-is. **Switch changes off** on the same page stops them again, and saving a
-replacement key leaves them off unless the box is ticked. The admin page shows
-who has changes on. (Running locally without sign-in there is no setup page;
-`WRITE_TOOLS` alone decides.)
+**The key is the whole choice.** The server has no second switch: each
+person picks read or write when they make their key in the HYDROS app, and
+that is what Claude gets. HYDROS's API has no read call that says which kind
+a key is, and the server never sends a change to find out. It learns it from
+HYDROS's answer the first time that person asks for a change: accepted means
+a write key, "this device key is read-only" means a read key. From then on
+the setup page shows which it is, the admin page shows it beside each
+person, and a key known to be read-only is refused by the server itself
+without another call to HYDROS. Saving a replacement key starts over. To go
+back to reading only, replace a write key with a Read only one and revoke the
+old key in the app.
 
 **Read this before you make a write key.** CoralVue's API reference says
 overrides are applied *without the controller's own safety checks*, and that
@@ -819,7 +820,8 @@ filter on it and an alert can watch for errors:
   `not_confirmed` (HYDROS took it, the controller didn't answer in time),
   `refused` (HYDROS said no, with its status code), `unknown` (sent, no
   answer came back), `not_sent` (it failed the server's own checks),
-  `rate_limited` or `crash`. In the Logs page, the filter
+  `rate_limited`, `read_only_key` (the server already knew the key was
+  read-only, so it called nobody) or `crash`. In the Logs page, the filter
   `jsonPayload.message="write"` lists them all.
 
 A person appears in a `write` line as a log ID, the first 12 characters of a

@@ -29,6 +29,7 @@ mode. See README.md for setup.
 - `tests/test_guide_page.py`: setup guide tests (addresses from BASE_URL, and that the words it quotes are still in the code)
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
+- `tests/test_key_access.py`: the key decides read or write; what the server learns about it and shows
 - `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
 - `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
 - `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
@@ -67,11 +68,13 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     `test_no_write_endpoints_called` must keep passing.
   - Nothing outside a write tool writes: not the setup page, the admin page,
     key checks or startup.
-  - Read-only is the default for each person: with sign-in on, `change`
-    refuses unless the caller's saved key record has `allowChanges` set, which
-    only that person can set, on the setup page (`/setup/changes`, or the box
-    on the save form). A record without the field counts as off. Nothing else
-    may switch it on: not the admin page, a tool, or an environment variable.
+  - The device key decides read or write; the server has no switch of its
+    own. No HYDROS read call reports a key's access, so the server learns it
+    only from HYDROS's answer to a change the person asked for (`change`
+    calls `DeviceKeyStore.note_access`: accepted is "write", the read-only
+    403 is "read") and never sends a change, not even an empty one, to find
+    out. A key known to be read-only is refused in `change` without a call;
+    saving a new key forgets what was learned.
   - Every write tool goes through `change`, which counts the attempt against
     the person's limit before anything is sent and logs a `write` line however
     it ends. `hydros_clear_override` is recorded but never limited. A new write

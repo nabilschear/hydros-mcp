@@ -34,7 +34,7 @@ from starlette.responses import RedirectResponse, Response
 from .access import AccessList, check_provider_key_format
 from .hydros import HydrosError
 from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, origin_ok, read_form, render
-from .tenants import Tenants
+from .tenants import Tenants, known_access
 
 log = logging.getLogger(__name__)
 
@@ -101,10 +101,9 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         saved = await tenants.keys.get(email) if tenants.keys else None
         if saved and saved.get("deviceKey"):
             name = html.escape(str(saved.get("deviceName") or "a controller"))
-            changes = ""
-            if settings.write_tools:
-                changes = ", changes on" if saved.get("allowChanges") is True else ", read only"
-            return f"Saved for {name}, {_when(saved.get('savedAt'), tz)}{changes}"
+            # Which kind of key it is, once HYDROS has shown it (see DeviceKeyStore.note_access).
+            kind = {"write": ", can make changes", "read": ", read only"}.get(known_access(saved), "")
+            return f"Saved for {name}, {_when(saved.get('savedAt'), tz)}{kind}"
         return "<span class=err>None yet</span>"
 
     messages = {
