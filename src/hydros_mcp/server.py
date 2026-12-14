@@ -81,7 +81,9 @@ This server is read-only: nothing here can change outputs, modes or settings.
 
 WRITE_INSTRUCTIONS = """
 Changing the controller (works only with a device key created with write access; a
-read-only key gets a clear refusal and nothing changes):
+read-only key gets a clear refusal and nothing changes. On a shared server the person
+must also have switched changes on for their controller on the setup page; if a tool
+says changes are switched off, tell them, and do not look for another way):
 - hydros_set_override: force one output on, off or to a level. It stays that way,
   ignoring its schedule and automatic control, until the override is cleared.
 - hydros_clear_override: hand an output back to its schedule and automatic control.
@@ -585,8 +587,25 @@ def create_server(
             email = caller_email()
             return keys.log_id(email) if email and keys else "unknown"
 
+        async def switched_off() -> str | None:
+            """Why this caller may not change anything, or None when they may.
+
+            With sign-in on, each person switches changes on for their own
+            controller on the setup page; until then the server only reads."""
+            if hydros is not None or not signed_in or keys is None:
+                return None
+            email = caller_email()
+            if not email or await keys.allows_changes(email) is not False:
+                return None  # no account or no key yet: the usual message says what to do
+            where = f" at {tenants.setup_url}" if tenants.setup_url else " on the server's setup page"
+            return (
+                "Changes are switched off for this account, so nothing was sent. To let Claude change "
+                f"things on this controller, the person opens the setup page{where}, signs in and chooses "
+                "'Allow changes'. Tell them that; do not try another way."
+            )
+
         limiter = WriteLimiter(settings.write_limit_per_minute, settings.write_limit_per_hour)
-        _add_write_tools(mcp, client, call, limiter, actor)
+        _add_write_tools(mcp, client, call, limiter, actor, switched_off)
 
     # ------------------------------------------------------- health check
 
@@ -718,7 +737,7 @@ def _receipt_summary(result: dict[str, Any]) -> dict[str, Any]:
 _OUTCOMES = {"hydros_refused": "refused", "hydros_error": "refused", "not_sent": "not_sent"}
 
 
-def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor) -> None:
+def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, switched_off) -> None:
     """The tools that change something. Registered only when WRITE_TOOLS is on.
 
     Each one checks the request against the controller's own metadata before
@@ -740,6 +759,12 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor) -
         def record() -> None:
             logs.event(log, logs.NOTICE, "write", tool=tool, user=who, **asked, outcome=seen["outcome"],
                        status=seen["status"], ms=int((time.monotonic() - started) * 1000))
+
+        refusal = await switched_off()
+        if refusal:
+            seen["outcome"] = "not_allowed"
+            record()
+            return {"error": refusal, "status": None}
 
         if limited:
             wait = limiter.take(who)

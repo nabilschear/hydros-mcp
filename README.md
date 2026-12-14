@@ -23,7 +23,8 @@ only needed once.
 - **Read-only unless you choose otherwise:** HYDROS fixes each device key as
   read or write when you create it. With a **Read only** key the API itself
   refuses every change, whatever the code or Claude does. Changes are possible
-  only for a person who made their key with write access, and you can remove
+  only for a person who made their key with write access and also switched
+  changes on for their controller on the setup page, and you can remove
   the write tools from the server altogether with `WRITE_TOOLS=off`.
 - **Official API:** it uses CoralVue's public HYDROS API
   (`api.coralvuehydros.com`). It does not use your HYDROS app password.
@@ -502,6 +503,16 @@ moment it's created. A **Read only** key gets a refusal from HYDROS and
 nothing changes; the tool says so and explains the fix. To move from reading
 to writing, make a new device key with write access in the HYDROS app, save
 it in place of the old one on the setup page, and revoke the old key.
+
+**And only once you switch changes on.** On a server with sign-in, every
+account starts read-only, whatever access its key has. Each person, the owner
+included, switches changes on for their own controller on the setup page: tick
+the box when saving the key, or press **Allow changes** afterwards. Until
+then the write tools refuse without calling HYDROS and say where the switch
+is. **Switch changes off** on the same page stops them again, and saving a
+replacement key leaves them off unless the box is ticked. The admin page shows
+who has changes on. (Running locally without sign-in there is no setup page;
+`WRITE_TOOLS` alone decides.)
 
 **Read this before you make a write key.** CoralVue's API reference says
 overrides are applied *without the controller's own safety checks*, and that

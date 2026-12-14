@@ -69,9 +69,29 @@ class DeviceKeyStore:
     async def get(self, email: str) -> dict[str, Any] | None:
         return await self._store.get(key=self.user_id(email), collection=_KEYS_COLLECTION)
 
-    async def put(self, email: str, device_key: str, device_name: str | None) -> None:
-        record = {"deviceKey": device_key, "deviceName": device_name or "", "savedAt": int(time.time())}
+    async def put(self, email: str, device_key: str, device_name: str | None, allow_changes: bool = False) -> None:
+        """Save (or replace) a person's key. Changes are off unless they ask for them here."""
+        record = {"deviceKey": device_key, "deviceName": device_name or "", "savedAt": int(time.time()),
+                  "allowChanges": bool(allow_changes)}
         await self._store.put(key=self.user_id(email), value=record, collection=_KEYS_COLLECTION)
+
+    async def allows_changes(self, email: str) -> bool | None:
+        """Whether this person switched changes on for their controller. None: no key saved.
+
+        A record with no answer (saved before the switch existed) counts as off."""
+        saved = await self.get(email)
+        if not saved or not saved.get("deviceKey"):
+            return None
+        return saved.get("allowChanges") is True
+
+    async def set_allow_changes(self, email: str, allow: bool) -> bool:
+        """Switch changes on or off for a saved key. False when there is no key to switch."""
+        saved = await self.get(email)
+        if not saved or not saved.get("deviceKey"):
+            return False
+        await self._store.put(key=self.user_id(email), value={**saved, "allowChanges": bool(allow)},
+                              collection=_KEYS_COLLECTION)
+        return True
 
     async def delete(self, email: str) -> bool:
         return bool(await self._store.delete(key=self.user_id(email), collection=_KEYS_COLLECTION))

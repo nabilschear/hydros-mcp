@@ -62,6 +62,11 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     `test_no_write_endpoints_called` must keep passing.
   - Nothing outside a write tool writes: not the setup page, the admin page,
     key checks or startup.
+  - Read-only is the default for each person: with sign-in on, `change`
+    refuses unless the caller's saved key record has `allowChanges` set, which
+    only that person can set, on the setup page (`/setup/changes`, or the box
+    on the save form). A record without the field counts as off. Nothing else
+    may switch it on: not the admin page, a tool, or an environment variable.
   - Every write tool goes through `change`, which counts the attempt against
     the person's limit before anything is sent and logs a `write` line however
     it ends. `hydros_clear_override` is recorded but never limited. A new write
