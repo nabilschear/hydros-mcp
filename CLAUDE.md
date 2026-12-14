@@ -13,6 +13,7 @@ mode. See README.md for setup.
 - `src/hydros_mcp/tenants.py`: which device key each signed-in user gets (only the one they saved); per-user encrypted key store
 - `src/hydros_mcp/setup_page.py`: the /setup page where each user, the owner included, saves or deletes their own device key
 - `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
+- `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
@@ -25,10 +26,12 @@ mode. See README.md for setup.
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
 - `tests/test_public_pages.py`: home and privacy page tests
+- `tests/test_guide_page.py`: setup guide tests (addresses from BASE_URL, and that the words it quotes are still in the code)
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
 - `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
-- `cloudbuild.yaml`: test, build and deploy on push to main
+- `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
+- `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
 - `.github/workflows/tests.yml`: tests and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
 
@@ -75,7 +78,8 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     tool must do the same.
   - If what the server can change on a controller changes, update the README
     section "Changing things on the controller", the home and privacy pages
-    (`public_pages.py`, with `POLICY_UPDATED`) and the setup page note.
+    (`public_pages.py`, with `POLICY_UPDATED`), the setup page note and the
+    setup guide (`_changes_section` in `guide_page.py`).
 - **Public repo.** Never commit keys, project IDs, project numbers, email
   addresses, Cloud Run URLs or real tank data. Config comes only from
   environment variables (Secret Manager on Cloud Run, `.env` locally, which is

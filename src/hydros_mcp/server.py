@@ -34,7 +34,8 @@ from .access import AccessList, ProviderKeyStore, UsageLog
 from .admin_page import add_admin_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
 from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
-from .config import Settings
+from .config import MCP_PATH, Settings
+from .guide_page import add_guide_routes
 from .hydros import MODE_KEY, HydrosClient, HydrosError, check_command, now_ms
 from .public_pages import add_public_routes
 from .setup_page import add_setup_routes
@@ -265,7 +266,7 @@ def create_server(
     name = "HYDROS reef controller" if settings.write_tools else "HYDROS reef controller (read-only)"
     # With sign-in on, the server has a public address, so it can tell clients
     # where its own logo and home page are.
-    site = (settings.base_url or "").rstrip("/") if signed_in else ""
+    site = settings.site if signed_in else ""
     icons = [
         Icon(src=f"{site}{SVG_PATH}", mimeType="image/svg+xml", sizes=["any"]),
         Icon(src=f"{site}{PNG_PATH}", mimeType="image/png", sizes=[PNG_SIZE]),
@@ -277,6 +278,7 @@ def create_server(
         add_setup_routes(mcp, tenants, access, transport=transport)
         add_admin_routes(mcp, tenants, access)
         add_public_routes(mcp, settings)
+        add_guide_routes(mcp, settings)
 
     async def call(fn, *args, **kwargs) -> Any:
         """Run one tool's work, log how it went and turn any failure into a plain answer.
@@ -973,7 +975,7 @@ def main() -> None:
         # The start-up banner is a box of plain text, which would land in the
         # log as dozens of unlabelled lines.
         extra["show_banner"] = False
-    mcp.run(transport="http", host=settings.host, port=settings.port, path="/mcp", stateless_http=True, **extra)
+    mcp.run(transport="http", host=settings.host, port=settings.port, path=MCP_PATH, stateless_http=True, **extra)
 
 
 if __name__ == "__main__":

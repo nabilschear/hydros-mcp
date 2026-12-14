@@ -119,7 +119,7 @@ class Tenants:
 
     @property
     def setup_url(self) -> str | None:
-        return f"{self.settings.base_url.rstrip('/')}/setup" if self.settings.base_url else None
+        return f"{self.settings.site}/setup" if self.settings.site else None
 
     async def device_key_for(self, email: str | None) -> tuple[str | None, str]:
         """(device key, where it came from: 'saved', 'local' or 'none').

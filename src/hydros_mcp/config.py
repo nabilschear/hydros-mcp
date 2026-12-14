@@ -13,6 +13,9 @@ from urllib.parse import urlparse
 
 DEFAULT_SOURCE_URL = "https://github.com/nabilschear/hydros-mcp"
 
+# The path of the MCP endpoint, the one address people paste into Claude.
+MCP_PATH = "/mcp"
+
 
 def _env(name: str, default: str | None = None) -> str | None:
     value = os.environ.get(name, default)
@@ -120,6 +123,11 @@ class Settings:
     # through its issues page). Point it at your fork if you run your own copy.
     source_url: str = DEFAULT_SOURCE_URL
 
+    # The provider name people see in the HYDROS app when they make a device
+    # key for this server. Only shown on the setup guide; empty means the guide
+    # says "this server's provider" instead.
+    provider_name: str = ""
+
     @classmethod
     def from_env(cls) -> "Settings":
         _load_dotenv()
@@ -150,7 +158,17 @@ class Settings:
             firestore_database=_env("FIRESTORE_DATABASE"),
             display_tz=_env("DISPLAY_TZ", "UTC") or "UTC",
             source_url=_env("SOURCE_URL", DEFAULT_SOURCE_URL) or DEFAULT_SOURCE_URL,
+            provider_name=(_env("PROVIDER_NAME", "") or "").strip(),
         )
+
+    @property
+    def site(self) -> str:
+        """The server's public address with no trailing slash, or "" when none is set.
+
+        Every address the server shows or hands out (the setup page, the
+        connector address, the logo) is built from this, so moving to another
+        domain is one change: the BASE_URL setting."""
+        return (self.base_url or "").strip().rstrip("/")
 
     @property
     def signed_in(self) -> bool:
