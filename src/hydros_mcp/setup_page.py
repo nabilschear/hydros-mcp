@@ -52,7 +52,9 @@ _HEADERS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' "
                                "https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
+    # Not "no-referrer": with that policy browsers send `Origin: null` with these
+    # pages' own forms. "same-origin" still gives other sites no referrer at all.
+    "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }
 
@@ -115,6 +117,17 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector") -> HTM
     return HTMLResponse(doc, status_code=status, headers=_HEADERS)
 
 
+def origin_ok(request: Request, origin: str) -> bool:
+    """False only when the browser names another site as the place a form came from.
+
+    A missing Origin header, or `null` (what a browser sends when a referrer policy
+    or a privacy setting hides it), says nothing either way, so it is not refused
+    here. The form's token and the SameSite session cookie must still match.
+    """
+    sent = request.headers.get("origin")
+    return not sent or sent == "null" or sent == origin
+
+
 async def read_form(request: Request) -> dict[str, str] | None:
     body = await request.body()
     if len(body) > MAX_BODY:
@@ -168,8 +181,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         return session
 
     def csrf_ok(request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
-        sent_origin = request.headers.get("origin")
-        if sent_origin and sent_origin != origin:
+        if not origin_ok(request, origin):
             return False
         expected = sessions.token("csrf", session["sid"])
         return hmac.compare_digest(form.get("csrf", ""), expected)

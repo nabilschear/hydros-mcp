@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import time
@@ -202,6 +203,56 @@ def test_setup_page_full_flow(as_user):
 
     as_user["email"] = FRIEND
     assert "No HYDROS device key" in asyncio.run(device_name(mcp))["error"]
+
+
+def browser_origin(page) -> str:
+    """The Origin header a browser sends with a form POST from this page to its own site.
+
+    Fetch standard: `null` when the page was served with Referrer-Policy: no-referrer,
+    the site's own origin under the other policies these pages could use.
+    """
+    return "null" if page.headers["referrer-policy"] == "no-referrer" else BASE
+
+
+def test_saving_a_key_works_the_way_a_browser_posts_the_form(as_user):
+    # The setup page used to be served with Referrer-Policy: no-referrer. Browsers then
+    # send `Origin: null` with its form, the page took that for another site, and every
+    # real save ended in "Your session expired. Start again", in a loop.
+    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    app = mcp.http_app(path="/mcp", stateless_http=True)
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, OWNER)
+        page = tc.get("/setup")
+        saved = tc.post("/setup/key", data={"csrf": csrf_of(page.text), "device_key": DEVICE},
+                        headers={"Origin": browser_origin(page)}, follow_redirects=False)
+        assert saved.status_code == 303, saved.text
+        assert "Test Tank" in tc.get("/setup").text
+    as_user["email"] = OWNER
+    assert asyncio.run(device_name(mcp))[0]["friendlyName"] == "Test Tank"
+
+
+def test_hidden_origin_still_needs_the_form_token(as_user):
+    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    app = mcp.http_app(path="/mcp", stateless_http=True)
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        page = tc.get("/setup")
+        # The page lets the browser name its own site as the origin, and no other site
+        # gets a referrer.
+        assert page.headers["referrer-policy"] == "same-origin"
+        token = csrf_of(page.text)
+        hidden = {"Origin": "null"}  # a browser or privacy setting that hides the origin
+        assert tc.post("/setup/key", data={"device_key": FRIEND_DEVICE}, headers=hidden).status_code == 403
+        assert tc.post("/setup/key", data={"csrf": "x", "device_key": FRIEND_DEVICE},
+                       headers=hidden).status_code == 403
+        assert tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE},
+                       headers={"Origin": "https://evil.example.com"}).status_code == 403
+        saved = tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE},
+                        headers=hidden, follow_redirects=False)
+        assert saved.status_code == 303
+    with TestClient(app, base_url=BASE) as tc:  # signed out: the token alone is not enough
+        assert tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE},
+                       headers=hidden).status_code == 403
 
 
 def test_setup_refuses_accounts_not_on_the_list():
