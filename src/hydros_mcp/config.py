@@ -36,6 +36,18 @@ def _load_dotenv(path: str = ".env") -> None:
             os.environ.setdefault(key, value)
 
 
+def _flag(name: str, default: bool) -> bool:
+    """An on/off setting. A value that is neither stops the server rather than guessing."""
+    raw = (_env(name) or "").lower()
+    if not raw:
+        return default
+    if raw in ("on", "true", "yes", "1"):
+        return True
+    if raw in ("off", "false", "no", "0"):
+        return False
+    raise SystemExit(f"{name} must be 'on' or 'off'")
+
+
 def _email_list(raw: str | None) -> list[str]:
     return [e.strip().lower() for e in (raw or "").split(",") if e.strip()]
 
@@ -52,6 +64,11 @@ class Settings:
     host: str = "0.0.0.0"
     port: int = 8080
     auth_mode: str = "google"  # "google" or "none" (none is only for local testing)
+
+    # Offer the tools that change the controller (overrides, commands, mode).
+    # HYDROS still refuses them for a device key created as Read only.
+    # WRITE_TOOLS=off removes them, so the server can only read.
+    write_tools: bool = True
 
     # Public URL of the deployed service, e.g. https://hydros-mcp-123.us-west1.run.app
     base_url: str | None = None
@@ -96,6 +113,7 @@ class Settings:
             host=_env("HOST", "0.0.0.0") or "0.0.0.0",
             port=int(_env("PORT", "8080") or "8080"),
             auth_mode=(_env("AUTH_MODE", "google") or "google").lower(),
+            write_tools=_flag("WRITE_TOOLS", True),
             base_url=(_env("BASE_URL") or None),
             google_client_id=_env("GOOGLE_CLIENT_ID"),
             google_client_secret=_env("GOOGLE_CLIENT_SECRET"),

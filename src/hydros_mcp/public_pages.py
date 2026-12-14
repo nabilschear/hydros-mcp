@@ -6,8 +6,9 @@ policy link"). They have to be on an authorized domain, so the server serves
 them itself on its own Cloud Run address.
 
 Both pages are static: no sign-in, no cookies, nothing read from the request.
-Keep the privacy policy in step with what the code stores; if you change
-what's kept (auth.py, tenants.py, access.py), update it and POLICY_UPDATED.
+Keep the privacy policy in step with what the code stores and does; if you
+change what's kept (auth.py, tenants.py, access.py) or what the server can do
+on a controller (the write tools in server.py), update it and POLICY_UPDATED.
 """
 
 from __future__ import annotations
@@ -22,7 +23,12 @@ from .config import DEFAULT_SOURCE_URL, Settings
 from .setup_page import render
 
 TITLE = "Hydros MCP"
-POLICY_UPDATED = "December 7, 2026"
+POLICY_UPDATED = "December 14, 2026"
+
+_CAN_CHANGE = (
+    "override an output (force it on, off or to a level), clear an override, send an "
+    "output's one-off command, or switch the operating mode"
+)
 
 
 def _source_links(settings: Settings) -> tuple[str, str]:
@@ -38,19 +44,36 @@ def _source_links(settings: Settings) -> tuple[str, str]:
 
 def home_body(settings: Settings) -> str:
     source, _ = _source_links(settings)
+    if settings.write_tools:
+        what = (
+            "<p>Hydros MCP is a connector between a CoralVue HYDROS reef aquarium controller "
+            "and Claude. It lets Claude look at a tank's live readings, logged history, output "
+            "run times and event log through CoralVue's official HYDROS API, so you can ask "
+            "questions like &ldquo;why is my water change taking so long?&rdquo;</p>"
+            "<p>With a <b>Read only</b> HYDROS device key it is read-only: it can't change "
+            "anything on the controller. If you choose to make your device key with write "
+            f"access, Claude can also, when you ask it to, {_CAN_CHANGE}. It can't change "
+            "schedules or settings.</p>"
+        )
+        key = "HYDROS device key (read-only unless they choose write access)"
+    else:
+        what = (
+            "<p>Hydros MCP is a <b>read-only</b> connector between a CoralVue HYDROS reef "
+            "aquarium controller and Claude. It lets Claude look at a tank's live readings, "
+            "logged history, output run times and event log through CoralVue's official "
+            "HYDROS API, so you can ask questions like &ldquo;why is my water change taking so "
+            "long?&rdquo; It can't change outputs, modes or settings on the controller.</p>"
+        )
+        key = "read-only HYDROS device key"
     return (
-        "<p>Hydros MCP is a <b>read-only</b> connector between a CoralVue HYDROS reef "
-        "aquarium controller and Claude. It lets Claude look at a tank's live readings, "
-        "logged history, output run times and event log through CoralVue's official "
-        "HYDROS API, so you can ask questions like &ldquo;why is my water change taking so "
-        "long?&rdquo; It can't change outputs, modes or settings on the controller.</p>"
+        what +
         "<p>This copy is run by an individual reef keeper for their own tank and a few people "
         "they invite. Only Google accounts on its allow-list can use it. It isn't made or run "
         "by CoralVue, Google or Anthropic.</p>"
         "<h2>Links</h2><ul>"
         "<li><a href='/privacy'>Privacy policy</a></li>"
         "<li><a href='/setup'>Setup page</a>: invited people sign in here to save their own "
-        "read-only HYDROS device key.</li>"
+        f"{key}.</li>"
         f"<li><a href='{source}'>Source code</a>: the whole server is open source.</li>"
         "</ul>"
         "<p class=note>HYDROS is a trademark of CoralVue. Claude is made by Anthropic.</p>"
@@ -59,9 +82,34 @@ def home_body(settings: Settings) -> str:
 
 def privacy_body(settings: Settings) -> str:
     source, contact = _source_links(settings)
+    if settings.write_tools:
+        does_title = "What the server reads and changes"
+        changes = (
+            "</p><p><b>Changes.</b> With a device key you created as <b>Read only</b>, the server "
+            "can't change anything on your controller; HYDROS itself refuses. If you saved a key "
+            f"with write access, then when you ask Claude to, the server can {_CAN_CHANGE} on "
+            "your controller, through the same API. It sends CoralVue the change you asked for "
+            "(which output, and the value, command or mode) and stores none of it. It can't "
+            "change schedules or settings, and it never makes a change on its own."
+        )
+        limit = (
+            "A <b>Read only</b> device key limits that to reading your tank's data; a key with "
+            "write access would also allow the changes described above. You can revoke either "
+            "in the HYDROS app at any time."
+        )
+        sent = "request"
+    else:
+        does_title = "What the server reads"
+        changes = " The server never changes anything on your controller."
+        limit = (
+            "A <b>Read only</b> device key limits that to reading your tank's data, and you "
+            "can revoke it in the HYDROS app at any time."
+        )
+        sent = "read"
+    kind = "connector" if settings.write_tools else "read-only connector"
     return (
         f"<p class=note>Last updated {POLICY_UPDATED}.</p>"
-        "<p>This policy covers this Hydros MCP server, the read-only connector between a HYDROS "
+        f"<p>This policy covers this Hydros MCP server, the {kind} between a HYDROS "
         "reef controller and Claude at this address. It's run by an individual for their own "
         "tank and a few people they invite (the &ldquo;operator&rdquo; below), not by CoralVue, "
         "Google or Anthropic.</p>"
@@ -89,24 +137,24 @@ def privacy_body(settings: Settings) -> str:
         "address, and events like &ldquo;a user saved a device key&rdquo;, without email "
         "addresses or keys.</p>"
 
-        "<h2>What the server reads</h2>"
+        f"<h2>{does_title}</h2>"
         "<p>When you ask Claude something that needs your tank's data, the server reads it from "
-        "CoralVue's official HYDROS API with your read-only device key: live readings, output "
-        "levels, logged history and the event log. It passes the answer to Claude and doesn't "
-        "store it; the latest state is held in memory for up to 30 seconds to avoid repeat "
-        "calls. The server never changes anything on your controller.</p>"
+        "CoralVue's official HYDROS API with your device key: live readings, output "
+        "levels, logged history, the event log and the list of what can be controlled. It "
+        "passes the answer to Claude and doesn't store it; the latest state is held in memory "
+        "for up to 30 seconds, and the list of what can be controlled for up to 5 minutes, to "
+        f"avoid repeat calls.{changes}</p>"
 
         "<h2>Who else sees it</h2><ul>"
         "<li><b>Google</b> handles sign-in and hosts the server and its storage.</li>"
         "<li><b>CoralVue</b> receives your device key and the server's provider key with each "
-        "read, as its API requires.</li>"
+        f"{sent}, as its API requires.</li>"
         "<li><b>Anthropic</b> receives the answers the server gives Claude in your conversations, "
         "under the terms of your own Claude account.</li>"
         "</ul>"
         "<p>Nothing is sold, used for advertising, or shared with anyone else.</p>"
         "<p>The operator holds the server's secret, so in principle could decrypt the keys it "
-        "stores. A <b>Read only</b> device key limits that to reading your tank's data, and you "
-        "can revoke it in the HYDROS app at any time.</p>"
+        f"stores. {limit}</p>"
 
         "<h2>Deleting your data</h2><ul>"
         "<li>Delete your saved device key yourself on the <a href='/setup'>setup page</a>.</li>"

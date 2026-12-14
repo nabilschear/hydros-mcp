@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from urllib.parse import unquote
 
 import httpx2 as httpx
 import pytest
@@ -63,7 +64,104 @@ EVENTS = {"Events": {"type": "Evt", "sensorType": "event", "points": [
     [NOW - 3 * MIN, 0, "AWC drain timeout"],
 ]}}
 
+# What can be controlled, in the shape of GET /api/v1/device/overrides/metadata.
+RETURN_KEY = "00000000-0000-4000-8000-000000000001"
+AWC_KEY = "00000000-0000-4000-8000-000000000002"
+AWC_DRAIN_KEY = "00000000-0000-4000-8000-000000000003"
+GYRE_KEY = "00000000-0000-4000-8000-000000000004"
+FLAG_KEY = "00000000-0000-4000-8000-000000000005"
+TESTER_KEY = "00000000-0000-4000-8000-000000000006"
+DOSER_KEY = "00000000-0000-4000-8000-000000000007"
+ODD_KEY = "00000000-0000-4000-8000-000000000008"
+LIGHT_A_KEY = "00000000-0000-4000-8000-000000000009"
+LIGHT_B_KEY = "00000000-0000-4000-8000-00000000000a"
+METADATA = [
+    {"key": RETURN_KEY, "name": "Return", "type": "level", "min": 0, "max": 10000},
+    {"key": AWC_KEY, "name": "AWC", "type": "bool"},
+    {"key": AWC_DRAIN_KEY, "name": "AWC / drain", "type": "bool", "parent": AWC_KEY},
+    {"key": GYRE_KEY, "name": "Left Gyre", "type": "level", "min": -10000, "max": 10000},
+    {"key": FLAG_KEY, "name": "Vacation", "type": "flag"},
+    {"key": TESTER_KEY, "name": "Alk Tester", "type": "bool",
+     "commands": {"abort": {"label": "Abort Test"}, "start_kh": {"label": "Start KH Test"}}},
+    {"key": DOSER_KEY, "name": "Doser", "type": "bool",
+     "commands": {"dose": {"label": "Manual Dose", "arg": {"min": 1, "max": 500, "unit": "mL"}}}},
+    {"key": ODD_KEY, "name": "Mystery", "type": "widget"},
+    {"key": LIGHT_A_KEY, "name": "Light", "type": "bool"},
+    {"key": LIGHT_B_KEY, "name": "Light", "type": "bool"},
+    {"key": "mode", "name": "Mode", "type": "mode", "commands": {"Feeding": {}, "Normal": {}, "Water Change": {}}},
+]
+# Only this device key was "created with write access"; the friend's is read-only.
+WRITE_DEVICES = {DEVICE}
+# The fake controller: overrides in place, whether it is connected, and a forced error for writes.
+OVERRIDES: dict[str, dict] = {}
+FAKE = {"offline": False, "write_error": None}
+
 calls: list[tuple[str, str, dict]] = []
+# Every write request that reached the fake API: (method, raw path, JSON body or None, device key).
+writes: list[tuple[str, str, object, str]] = []
+
+
+def reset_fake() -> None:
+    calls.clear()
+    writes.clear()
+    OVERRIDES.clear()
+    FAKE.update(offline=False, write_error=None)
+
+
+def _fake_write(request: httpx.Request, device: str) -> httpx.Response:
+    """The three write endpoints, as the HYDROS docs describe them."""
+    body = json.loads(request.content) if request.content else None
+    writes.append((request.method, request.url.raw_path.decode().split("?")[0], body, device))
+    if device not in WRITE_DEVICES:
+        return httpx.Response(403, json={"error": "Forbidden: this device key is read-only"})
+    if FAKE["write_error"]:
+        return httpx.Response(FAKE["write_error"], json={"error": "try later"})
+    by_key = {e["key"]: e for e in METADATA}
+    wants_receipt = request.url.params.get("receipt") == "1"
+    connected = not FAKE["offline"]
+    applied = wants_receipt and connected
+
+    def receipt() -> dict:
+        if not wants_receipt:
+            return {}
+        r: dict = {"applied": applied, "waitedMs": 120 if applied else 5000, "deviceConnected": connected}
+        if not applied:
+            r["reason"] = "timeout"
+        return {"receipt": r}
+
+    def document() -> httpx.Response:
+        return httpx.Response(200 if applied else 202, json={
+            "status": "delivered" if connected else "pending", "updatedAt": NOW,
+            "overrides": dict(OVERRIDES), **receipt()})
+
+    path = request.url.raw_path.decode().split("?")[0]
+    if request.method == "PUT" and path == "/api/v1/device/overrides":
+        if not isinstance(body, dict) or "mode" in body or any(k not in by_key for k in body):
+            return httpx.Response(400, json={"error": "invalid override"})
+        for key, value in body.items():
+            if value is None:
+                OVERRIDES.pop(key, None)
+            else:
+                OVERRIDES[key] = {"name": by_key[key]["name"], "desired": value,
+                                  "reported": value if connected else None}
+        return document()
+    rest = path.removeprefix("/api/v1/device/overrides/")
+    if request.method == "DELETE" and "/" not in rest:
+        key = unquote(rest)
+        if key == "mode":
+            return httpx.Response(400, json={"error": "mode is not an override"})
+        OVERRIDES.pop(key, None)
+        return document()
+    if request.method == "POST" and rest.endswith("/command") and rest.count("/") == 1:
+        entry = by_key.get(unquote(rest.removesuffix("/command")))
+        command = (body or {}).get("command")
+        if entry is None or command not in (entry.get("commands") or {}):
+            return httpx.Response(400, json={"error": "unknown command"})
+        out = {"command": command, "published": True, "deviceConnected": connected, **receipt()}
+        if "value" in body:
+            out["value"] = body["value"]
+        return httpx.Response(200 if applied else 202, json=out)
+    return httpx.Response(405, json={"error": "no such write endpoint"})
 
 
 def handler(request: httpx.Request) -> httpx.Response:
@@ -86,7 +184,9 @@ def handler(request: httpx.Request) -> httpx.Response:
             "expiresAt": "2099-01-01T00:00:00Z",
         })
     if request.method != "GET":
-        return httpx.Response(405, json={"error": "read-only test server"})
+        if path.startswith("/api/v1/device/overrides"):
+            return _fake_write(request, device)
+        return httpx.Response(405, json={"error": "no such write endpoint"})
     if path == "/api/v1/device":
         return httpx.Response(200, json=[{"deviceId": "abc123", "friendlyName": DEVICE_NAMES[device], "type": "X4"}])
     if path == "/api/v1/device/logs/series":
@@ -105,14 +205,16 @@ def handler(request: httpx.Request) -> httpx.Response:
             "resolutionMs": None if res == "events" else 600_000, "retentionDays": 33,
             "points": sum(len(s["points"]) for s in chosen.values()), "series": chosen})
     if path == "/api/v1/device/overrides":
-        return httpx.Response(200, json={"overrides": []})
+        return httpx.Response(200, json={"status": "delivered", "updatedAt": NOW, "overrides": dict(OVERRIDES)})
+    if path == "/api/v1/device/overrides/metadata":
+        return httpx.Response(200, json=METADATA)
     return httpx.Response(404, json={"error": "not found"})
 
 
-def make_server():
-    settings = Settings(provider_key=PROVIDER, device_key=DEVICE, transport="http", auth_mode="none",
-                        host="127.0.0.1", storage="memory")
-    hc = HydrosClient(PROVIDER, DEVICE, transport=httpx.MockTransport(handler))
+def make_server(device: str = DEVICE, **over):
+    settings = Settings(provider_key=PROVIDER, device_key=device, transport="http", auth_mode="none",
+                        host="127.0.0.1", storage="memory", **over)
+    hc = HydrosClient(PROVIDER, device, transport=httpx.MockTransport(handler))
     return create_server(settings, hydros=hc)
 
 
@@ -122,12 +224,28 @@ async def call_tool(name: str, args: dict | None = None):
         return json.loads(res.content[0].text)
 
 
-async def test_tools_are_all_read_only():
+READ_TOOLS = {"hydros_device_info", "hydros_current_state", "hydros_list_series", "hydros_history",
+              "hydros_on_periods", "hydros_sensor_flapping", "hydros_events", "hydros_overrides",
+              "hydros_controls"}
+WRITE_TOOLS = {"hydros_set_override", "hydros_clear_override", "hydros_send_command", "hydros_set_mode"}
+
+
+async def test_read_tools_are_marked_read_only_and_write_tools_are_not():
     async with Client(make_server()) as c:
         tools = await c.list_tools()
-    names = {t.name for t in tools}
-    assert names == {"hydros_device_info", "hydros_current_state", "hydros_list_series", "hydros_history",
-                     "hydros_on_periods", "hydros_sensor_flapping", "hydros_events", "hydros_overrides"}
+    assert {t.name for t in tools} == READ_TOOLS | WRITE_TOOLS
+    for t in tools:
+        if t.name in READ_TOOLS:
+            assert t.annotations.read_only_hint is True
+        else:
+            assert t.annotations.read_only_hint is False
+            assert t.annotations.destructive_hint is True
+
+
+async def test_write_tools_off_leaves_only_read_only_tools():
+    async with Client(make_server(write_tools=False)) as c:
+        tools = await c.list_tools()
+    assert {t.name for t in tools} == READ_TOOLS
     for t in tools:
         assert t.annotations.read_only_hint is True
 
@@ -193,12 +311,16 @@ async def test_client_never_sends_poll_token_off_domain():
 
 
 async def test_no_write_endpoints_called():
-    calls.clear()
-    for tool, args in [("hydros_current_state", {}), ("hydros_list_series", {}), ("hydros_events", {}),
-                       ("hydros_overrides", {}), ("hydros_on_periods", {"names": ["AWC drain"]})]:
+    """The read tools never reach a write endpoint, whatever key they run with."""
+    reset_fake()
+    for tool, args in [("hydros_device_info", {}), ("hydros_current_state", {}), ("hydros_list_series", {}),
+                       ("hydros_history", {"names": ["Temperature 1"]}), ("hydros_sensor_flapping", {}),
+                       ("hydros_events", {}), ("hydros_overrides", {}), ("hydros_controls", {}),
+                       ("hydros_on_periods", {"names": ["AWC drain"]})]:
         await call_tool(tool, args)
     methods = {(m, p) for m, p, _ in calls if m != "GET"}
     assert methods <= {("POST", "/api/v1/device/state/session")}
+    assert writes == []
 
 
 def test_auth_none_refused_on_public_host():

@@ -98,10 +98,12 @@ GOOGLE_CLIENT_ID="$(ask 'OAuth Client ID (ends in .apps.googleusercontent.com)')
 secret_prompt hydros-mcp-google-client-secret "OAuth Client secret"
 ALLOWED_EMAILS="$(ask 'Google account(s) allowed to use the connector (comma-separated, yours first; add more later on the admin page)' "$(gcloud config get-value account 2>/dev/null)")"
 DISPLAY_TZ="$(ask 'Time zone for timestamps, e.g. America/New_York' "${DISPLAY_TZ:-UTC}")"
+WRITE_TOOLS="$(ask 'Offer the tools that change a controller? They only work with a device key that has write access (on/off)' "${WRITE_TOOLS:-on}")"
+case "$WRITE_TOOLS" in on|off) ;; *) echo "Answer on or off."; exit 1 ;; esac
 
 say "6/7 HYDROS API keys and server secret"
 secret_prompt hydros-provider-key "HYDROS provider key (starts with hydros_provider_)"
-secret_prompt hydros-device-key "HYDROS device key (create it as Read only in the HYDROS app)"
+secret_prompt hydros-device-key "HYDROS device key (Read only is the safe choice; write access only if you want Claude to change things on the controller)"
 if ! gcloud secrets describe hydros-mcp-server-secret >/dev/null 2>&1; then
   put_secret hydros-mcp-server-secret "$(openssl rand -base64 48 | tr -d '\n')"
 fi
@@ -112,7 +114,7 @@ gcloud run deploy "$SERVICE" --source . --region="$REGION" \
   --build-service-account="projects/${PROJECT_ID}/serviceAccounts/${BUILD_SA}" \
   --allow-unauthenticated \
   --min-instances=0 --max-instances=1 --memory=512Mi --cpu=1 --timeout=300 \
-  --set-env-vars="^|^BASE_URL=${BASE_URL}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|ALLOWED_EMAILS=${ALLOWED_EMAILS}|OAUTH_STORAGE=firestore|AUTH_MODE=google|DISPLAY_TZ=${DISPLAY_TZ}|GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
+  --set-env-vars="^|^BASE_URL=${BASE_URL}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|ALLOWED_EMAILS=${ALLOWED_EMAILS}|OAUTH_STORAGE=firestore|AUTH_MODE=google|DISPLAY_TZ=${DISPLAY_TZ}|WRITE_TOOLS=${WRITE_TOOLS}|GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
   --set-secrets="HYDROS_PROVIDER_KEY=hydros-provider-key:latest,HYDROS_DEVICE_KEY=hydros-device-key:latest,GOOGLE_CLIENT_SECRET=hydros-mcp-google-client-secret:latest,SERVER_SECRET=hydros-mcp-server-secret:latest"
 
 ACTUAL_URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"

@@ -1,24 +1,28 @@
 # hydros-mcp
 
-A **read-only** [MCP](https://modelcontextprotocol.io) server for CoralVue HYDROS
-reef controllers. It lets Claude read your controller's live state, sensor
+An [MCP](https://modelcontextprotocol.io) server for CoralVue HYDROS reef
+controllers. It lets Claude read your controller's live state, sensor
 history, and event log, so you can ask things like *"which level sensors have
 been flapping this month?"* or *"how long did each water change drain run last
-week?"*.
+week?"*. With a device key that has write access it can also change a few
+things when you ask: override an output, clear an override, send an output's
+one-off command, or switch the operating mode
+(see [Changing things on the controller](#changing-things-on-the-controller)).
 
 It runs on Google Cloud Run behind Google sign-in that only lets in the Google
 accounts you list, and you add it to Claude as a custom connector (web, phone,
 desktop). One server can also serve a few friends: each signs in with Google
-and saves their own read-only device key, so each reads only their own tank
+and saves their own device key, so each reaches only their own tank
 (see [Sharing with other reef keepers](#7-sharing-with-other-reef-keepers)).
 After the first deploy, an [admin page](#8-the-admin-page) in the browser
 (phone included) handles who's allowed in and key changes, so Cloud Shell is
 only needed once.
 
-- **Read-only, three ways:** the code has no write calls (only `GET`s plus the
-  one `POST` that opens a state session), every tool is marked read-only, and
-  you create the HYDROS device key as **Read only**, so the API itself refuses
-  writes.
+- **Read-only unless you choose otherwise:** HYDROS fixes each device key as
+  read or write when you create it. With a **Read only** key the API itself
+  refuses every change, whatever the code or Claude does. Changes are possible
+  only for a person who made their key with write access, and you can remove
+  the write tools from the server altogether with `WRITE_TOOLS=off`.
 - **Official API:** it uses CoralVue's public HYDROS API
   (`api.coralvuehydros.com`). It does not use your HYDROS app password.
 - **Only Google Cloud:** hosting, sign-in, secrets, builds and the dev
@@ -53,7 +57,7 @@ The API needs two keys, sent together on every call.
 | Key | What it is | Where to get it |
 |---|---|---|
 | **Provider key** (`hydros_provider_…`) | Identifies the app calling the API | Request one through the access form on CoralVue's developer site, <https://developers.api.coralvuehydros.com>. CoralVue reviews requests, so approval isn't guaranteed and may take a while. |
-| **Device key** | Grants access to one controller | HYDROS app → your controller → **Device Properties** → **Manage API Keys** → create a key with **Read only** access. |
+| **Device key** | Grants access to one controller | HYDROS app → your controller → **Device Properties** → **Manage API Keys** → create a key. You pick its access there, read or write, and it can't be changed later. **Read only** is the safe choice. Pick write access only if you want Claude to be able to change things on this controller ([what that allows](#changing-things-on-the-controller)). |
 
 Keep both keys somewhere safe (a password manager). You'll paste them into
 Cloud Shell in step 3, where they go straight into Google Secret Manager.
@@ -122,6 +126,8 @@ even when usage stays in the free tier.
      read only its own secrets; `hydros-mcp-build` deploys it.
    - **Pauses so you can make a Google sign-in client** (see the next step), then
      asks for its Client ID and Client secret.
+   - Asks whether to offer the tools that change a controller (`on` or
+     `off`; see [Changing things on the controller](#changing-things-on-the-controller)).
    - Asks for your HYDROS provider key and device key. What you type is
      hidden and goes straight into Secret Manager.
    - Generates a random server secret, which signs sign-in tokens and encrypts
@@ -284,9 +290,11 @@ containers, and nothing needs it.
 ## 7. Sharing with other reef keepers
 
 One server can serve a few people. Each person signs in with their own Google
-account and saves their own **Read only** device key on the server's setup
-page. Every tool call then uses the caller's own key, so nobody can read
+account and saves their own device key on the server's setup page. Every
+tool call then uses the caller's own key, so nobody can read or change
 anyone else's tank, and each controller keeps its own HYDROS rate limits.
+Each person decides for their own tank whether the key is **Read only** or
+has write access.
 
 **How keys are chosen**
 
@@ -325,7 +333,8 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    `https://…run.app/setup`, and the connector URL, `https://…run.app/mcp`.
 4. **They make a device key** in the HYDROS app: their controller →
    **Device Properties → Manage API Keys** → add a key, pick **your provider**,
-   choose **Read only**.
+   choose **Read only** (or write access, if they want Claude to be able to
+   change things on their controller).
 5. **They open the setup page**, sign in with the Google account you added,
    and paste the key. The server checks it with one read call, then stores it
    encrypted. They can replace or delete it there any time, and can revoke it
@@ -339,7 +348,9 @@ Ask them to revoke the key in the HYDROS app too.
 
 **What your friends should know:** you run the server and hold its secret, so
 in principle you could decrypt the keys it stores. A **Read only** key limits
-that to reading their tank's data, and they can revoke it whenever they like.
+that to reading their tank's data; a key with write access would also let its
+holder override outputs and switch modes on their controller. They can revoke
+either kind whenever they like.
 
 **About publishing the Google sign-in app.** *In production* lets anyone on
 the server's allow-list sign in without being a listed test user; the
@@ -403,7 +414,7 @@ friends' device keys already have.
 
 ## Tools
 
-All tools are read-only.
+These tools only read, and work with any device key.
 
 | Tool | What it answers |
 |---|---|
@@ -415,6 +426,17 @@ All tools are read-only.
 | `hydros_sensor_flapping` | Ranks switches and level sensors by how often they change state quickly. Good for spotting a failing float or optical sensor |
 | `hydros_events` | The event log (alarms, mode changes, water change steps), filterable by text |
 | `hydros_overrides` | Manual overrides currently in effect |
+| `hydros_controls` | Everything that can be controlled: each output and channel with its type and range, the one-off commands it offers, the operating modes, and any override in place |
+
+These tools change the controller. They need a device key created with write
+access, and are left out entirely when `WRITE_TOOLS=off`.
+
+| Tool | What it does |
+|---|---|
+| `hydros_set_override` | Forces one output on, off or to a level. It stays that way until the override is cleared |
+| `hydros_clear_override` | Removes the override on one output, so it follows its schedule again |
+| `hydros_send_command` | Sends one of the one-off commands an output offers (for example starting a test) |
+| `hydros_set_mode` | Switches the operating mode (for example Feeding, Water Change, Normal) |
 
 Example questions:
 
@@ -423,6 +445,61 @@ Example questions:
   weeks? Which ones were slowest?"
 - "Show the event log for the last water change."
 - "What's alarming right now?"
+- "Put the tank in Feeding mode." (write access)
+- "Turn the skimmer off until I say, then tell me what you changed." (write access)
+
+## Changing things on the controller
+
+HYDROS's API has three write calls, and the write tools use exactly those:
+set an override on an output, clear one override, and send an output a one-off
+command (which is also how the operating mode is switched). Nothing here can
+change schedules, settings, alert limits or how an output is configured, and
+nothing can clear every override at once; the API reference lists no calls for
+those.
+
+**It only works with a write key.** A device key is read or write from the
+moment it's created. A **Read only** key gets a refusal from HYDROS and
+nothing changes; the tool says so and explains the fix. To move from reading
+to writing, make a new device key with write access in the HYDROS app, save
+it in place of the old one (the setup page, or the `hydros-device-key` secret
+for the owner's default key), and revoke the old key.
+
+**Read this before you make a write key.** CoralVue's API reference says
+overrides are applied *without the controller's own safety checks*, and that
+an incorrect override may damage equipment or harm livestock. An override
+also has no end time: the output ignores its schedule and automatic control
+until the override is cleared, here or in the HYDROS app. A heater forced on,
+or a return pump forced off and forgotten, is a real risk to a tank.
+
+What the server does about that:
+
+- Every write tool is marked as one that changes things, so Claude's apps
+  can ask you before each call. If the app offers to always allow these
+  tools, leaving it on "ask each time" is strongly recommended.
+- Before anything is sent, the request is checked against what the controller
+  itself reports can be controlled: the output must exist (by its exact name
+  or key), an on/off output only takes true or false, a level must be inside
+  the output's range, and a command must be one the output lists. Anything
+  else is refused without calling HYDROS.
+- A write is sent once and never retried. The tool waits about five seconds
+  for the controller to confirm and reports whether it did. An override sent
+  while the controller is offline is held by HYDROS and applied when it
+  reconnects; a command or mode change sent while it's offline is dropped.
+- One output per call, and a person's write key only ever reaches that
+  person's own controller.
+- The server's instructions tell Claude to change something only when you ask
+  for that change, never because of text it read in a log or an event.
+
+**To run the server strictly read-only**, set `WRITE_TOOLS=off`. The four
+write tools then aren't offered at all, even to people with a write key:
+
+```bash
+gcloud run services update hydros-mcp --region=us-west1 --update-env-vars=WRITE_TOOLS=off
+```
+
+(`deploy/setup.sh` also asks, so a later rerun keeps your choice.) Level
+values use HYDROS's own scale, which the API reference doesn't name; where an
+output's range is 0 to 10000 it appears to be hundredths of a percent.
 
 **HYDROS API limits** (per device, shared by every key for that device, set
 by CoralVue): history 20 calls a minute, live state 10 a minute, state
@@ -500,8 +577,11 @@ No paid services outside Google Cloud are used.
   encrypted with their own key derived from the server secret. Last-used times
   are stored under the same keyed hash as device keys, not the address. Logs
   record that an admin did something, never which address or key.
-- **Read-only:** use a **Read only** device key even though the code never
-  writes. Then a bug can't change your tank.
+- **Read or write:** use a **Read only** device key unless you want Claude to
+  change things. Then nothing, including a bug or a mistaken request, can
+  change your tank, because HYDROS itself refuses. With a write key, see
+  [Changing things on the controller](#changing-things-on-the-controller);
+  `WRITE_TOOLS=off` removes the write tools for everyone on the server.
 - The server only talks to `*.coralvuehydros.com` over https and never follows
   redirects, so a bad API response can't send your keys elsewhere.
 
@@ -550,6 +630,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `MCP_TRANSPORT` | `http` | `http` or `stdio` |
 | `HOST`, `PORT` | `0.0.0.0`, `8080` | Where to listen |
 | `AUTH_MODE` | `google` | `google`, or `none` (only on 127.0.0.1) |
+| `WRITE_TOOLS` | `on` | `on` offers the tools that change the controller (they still need a device key with write access); `off` leaves only the read tools |
 | `BASE_URL` | | The public https URL, used for sign-in redirects |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
@@ -569,6 +650,14 @@ the repo except an optional, git-ignored `.env` for local runs.
   slightly in practice, above all the exact layout of log points and how
   water change steps show up in the event log. The parser accepts several
   shapes, but expect a small fix after the first real run.
+- **The write tools have never changed a real controller.** They were built
+  from CoralVue's API reference and tested against a fake API that follows it.
+  Unproven in practice: the exact wording HYDROS uses when it refuses a
+  read-only key (the tool recognises the wording in the reference and
+  otherwise passes HYDROS's own message through), how the controller's
+  confirmation ("receipt") looks, what the control list contains on a real
+  system, and what scale level values use. Try the first write on something
+  harmless, such as a light, and check it in the HYDROS app.
 - The Cloud Run deploy, Firestore storage, Secret Manager wiring, Cloud Build
   trigger and `setup.sh` were written to Google's documented commands but
   haven't been run in a real project.

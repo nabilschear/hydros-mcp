@@ -6,7 +6,8 @@ more redirect URI on that client: {BASE_URL}/setup/callback. The admin page
 (admin_page.py) signs in through the same callback, so it needs no other URI.
 
 The page never shows a saved key back, never logs one, and only accepts a key
-after one read-only call to HYDROS succeeds with it.
+after one read-only call to HYDROS succeeds with it. The page itself never
+changes anything on a controller, whatever access the key has.
 """
 
 from __future__ import annotations
@@ -133,6 +134,19 @@ def _decode_id_token(id_token: str) -> dict[str, Any]:
         raise ValueError("unreadable id_token") from exc
 
 
+# What to tell people about a key's access, by whether this server offers write tools.
+_ACCESS_NOTE = {
+    False: "<b>Read only</b> is all this server uses: it can't change anything on a controller.",
+    True: (
+        "<b>Read only</b> is the safe choice: Claude can then look but never change anything. "
+        "Pick write access only if you want Claude to be able to override outputs, send "
+        "commands and switch modes on your controller when you ask; HYDROS applies an override "
+        "without the controller's usual safety checks, and it stays until it's cleared. "
+        "A key's access can't be changed later, only replaced by a new key."
+    ),
+}
+
+
 def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                      transport: httpx.AsyncBaseTransport | None = None) -> None:
     settings = tenants.settings
@@ -167,7 +181,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         if user is None:
             return page(
                 "<p>Sign in with the Google account the server's owner added, then paste a "
-                "<b>Read only</b> device key from the HYDROS app.</p>"
+                "device key from the HYDROS app.</p>"
                 "<p><a class=btn href='/setup/login'>Sign in with Google</a></p>"
             )
         email = str(user["email"])
@@ -195,8 +209,9 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             f"<label for=k>{'Replace with a new' if saved else 'Your'} device key</label><br>"
             "<input id=k type=password name=device_key autocomplete=off required minlength=8 maxlength=512>"
             "<p class=note>In the HYDROS app: your controller, Device Properties, Manage API Keys, "
-            "add a key, pick this server's provider, and choose <b>Read only</b>. "
-            "The key is checked with one read, then stored encrypted.</p>"
+            "add a key, pick this server's provider, and choose its access. "
+            + _ACCESS_NOTE[bool(settings.write_tools)] +
+            " The key is checked with one read, then stored encrypted.</p>"
             "<button type=submit>Save key</button></form>"
         )
         if saved:
