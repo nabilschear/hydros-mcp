@@ -118,6 +118,10 @@ def test_guide_says_how_to_add_a_key_and_where_permissions_start():
         assert "<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>" in text
 
 
+def _steps(text: str) -> str:
+    return text.split("<h2>Set it up</h2><ol class=steps>")[1].split("</ol>")[0]
+
+
 def _pictures(text: str) -> list[str]:
     """The address of each picture in the device key step, in page order."""
     return [part.split("'")[0] for part in text.split("<figure class=shot><img src='")[1:]]
@@ -180,8 +184,7 @@ def test_guide_shows_a_picture_of_each_app_screen_in_order():
         for other in ("http://", "https://", "//"):
             assert f"src='{other}" not in text and f'src="{other}' not in text
     # The step is still one list item of five, so the numbering holds.
-    steps = page().split("<h2>Set it up</h2><ol>")[1].split("</ol>")[0]
-    assert steps.count("<li>") == 5 and steps.count("</li>") == 5
+    assert _steps(page()).count("<li>") == 5 and _steps(page()).count("</li>") == 5
 
 
 def test_pictures_naming_this_projects_provider_are_left_out_for_another_one():
@@ -197,6 +200,57 @@ def test_pictures_naming_this_projects_provider_are_left_out_for_another_one():
     # Only those two name a provider at all.
     for key, shot in shots.items():
         assert ("HYDROS MCP" in shot.alt + shot.caption) == (key in ("provider", "form")), key
+
+
+def test_every_step_after_the_first_has_a_picture():
+    for over in ({}, {"write_tools": False}, {"provider_name": "Reef Helper"}):
+        text = page(**over)
+        per_step = [step.count("<figure class=shot>") for step in _steps(text).split("</li>")[:5]]
+        # Step 1 is a message to the person who invited you: nothing to show.
+        assert per_step[0] == 0
+        assert per_step[1] == (3 if over.get("provider_name") else 5)
+        assert per_step[2:] == [3, 1, 1], over
+        # Every picture or sketch has words for someone who can't see it, and a caption.
+        assert text.count("<figure class=shot>") == text.count("<figcaption>") == sum(per_step)
+        assert text.count("<div class=sketch role=img aria-label='") == sum(per_step[2:])
+
+
+def test_sketches_are_drawings_and_nothing_in_them_works():
+    text = page()
+    # The guide has no form, box or button of its own, and no link inside a sketch.
+    for tag in ("<form", "<input", "<button", "<select", "<textarea"):
+        assert tag not in text, tag
+    for sketch in text.split("<div class=sketch")[1:]:
+        inside = sketch.split("</div>")[0]
+        assert "<a " not in inside and "href" not in inside
+        # The only image a sketch may hold is the server's own logo.
+        for src in inside.split("<img src='")[1:]:
+            assert src.startswith("/logo.svg'"), src[:40]
+
+
+def test_setup_page_sketches_use_the_setup_pages_own_words():
+    step = _steps(page()).split("</li>")[2]
+    for words in (guide_page.SETUP_TITLE, guide_page.SIGN_IN_BUTTON, guide_page.NO_KEY_SAVED,
+                  guide_page.SAVE_BUTTON, guide_page.SAVED_NOTE):
+        assert f">{words}</span>" in step, words
+    # No key, and nothing that looks like one, is drawn: only dots.
+    assert "hydros_" not in step and "&bull;" in step
+    # In order: sign in, the key box, the saved line.
+    places = [step.index(words) for words in (
+        f"mark'>{guide_page.SIGN_IN_BUTTON}</span>", f"mark'>{guide_page.SAVE_BUTTON}</span>",
+        f"ok'>{guide_page.SAVED_NOTE}</span>")]
+    assert places == sorted(places)
+
+
+def test_claude_sketch_shows_this_servers_connector_address():
+    step = _steps(page()).split("</li>")[3]
+    assert f"<span class='box mono'>{BASE}/mcp</span>" in step
+    assert "<span class=box>Hydros</span>" in step
+    moved = _steps(page(base_url="https://reef.example.org/")).split("</li>")[3]
+    assert "<span class='box mono'>https://reef.example.org/mcp</span>" in moved
+    assert BASE not in moved
+    # It says it is not a copy of Claude's screen.
+    assert "Claude's own box looks different" in step
 
 
 def test_guide_follows_the_write_tools_setting():
