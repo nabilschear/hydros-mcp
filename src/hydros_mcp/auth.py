@@ -9,11 +9,19 @@ but every tool call is rejected.
 
 OAuth state (client registrations, token mappings) is stored encrypted in
 Firestore so it survives Cloud Run scaling to zero.
+
+Record names are made safe for Firestore first (firestore_id below). Claude's
+published identity is a web address, which the sign-in code uses as a record
+name as it is; with its slashes Firestore refuses it, and the sign-in page
+answers "Internal Server Error".
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import re
+from typing import Any
 
 from key_value.aio.protocols import AsyncKeyValue
 from key_value.aio.stores.memory import MemoryStore
@@ -53,14 +61,66 @@ class AllowListGoogleProvider(GoogleProvider):
         return None
 
 
+_HASHED_ID_PREFIX = "sha256~"
+_MAX_FIRESTORE_ID_BYTES = 1500
+_RESERVED_FIRESTORE_ID = re.compile(r"__.*__", re.DOTALL)
+
+
+def firestore_id(value: str) -> str:
+    """Turn any record or collection name into one Firestore accepts.
+
+    Firestore refuses a name that is empty, holds a "/", is "." or "..", looks
+    like __this__, or is longer than 1500 bytes. Such a name is stored under
+    "sha256~" plus its SHA-256 instead. Every other name is kept as it is, so
+    records written before this existed are still found. A name that already
+    starts with "sha256~" is hashed too, so two names can never share a record.
+    """
+    raw = value.encode("utf-8", "surrogatepass")
+    safe = (
+        value != ""
+        and "/" not in value
+        and value not in (".", "..")
+        and _RESERVED_FIRESTORE_ID.fullmatch(value) is None
+        and len(raw) <= _MAX_FIRESTORE_ID_BYTES
+        and not value.startswith(_HASHED_ID_PREFIX)
+        and value.isprintable()
+    )
+    return value if safe else _HASHED_ID_PREFIX + hashlib.sha256(raw).hexdigest()
+
+
+def firestore_store(*, database: str | None = None, client: Any = None) -> AsyncKeyValue:
+    """The Firestore store, with every name made safe. `client` is for tests."""
+    from key_value.aio.stores.firestore import FirestoreStore, FirestoreV1KeySanitizationStrategy
+
+    class SafeNames(FirestoreV1KeySanitizationStrategy):
+        """firestore_id for every key and collection, in place of the library's own rules.
+
+        The library's version refuses names that start with "S_" or "H_". The
+        sign-in code makes up random names, so now and then one would start
+        that way and the sign-in page would fail. This one never refuses."""
+
+        def sanitize(self, value: str) -> str:
+            return firestore_id(value)
+
+        def validate(self, value: str) -> None:
+            return None
+
+    options: dict[str, Any] = dict(
+        default_collection="hydros_mcp",
+        key_sanitization_strategy=SafeNames(),
+        collection_sanitization_strategy=SafeNames(),
+    )
+    if client is not None:
+        return FirestoreStore(client, **options)
+    return FirestoreStore(database=database, **options)
+
+
 def build_base_store(settings: Settings) -> AsyncKeyValue:
     """The raw (unencrypted) store. Always wrap it before use."""
     if settings.storage == "memory":
         return MemoryStore()
     if settings.storage == "firestore":
-        from key_value.aio.stores.firestore import FirestoreStore
-
-        return FirestoreStore(database=settings.firestore_database, default_collection="hydros_mcp")
+        return firestore_store(database=settings.firestore_database)
     raise SystemExit("OAUTH_STORAGE must be 'firestore' or 'memory'")
 
 

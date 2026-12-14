@@ -376,3 +376,108 @@ async def test_state_session_is_reused_from_encrypted_store():
     await second.get_state()
     sessions = [c for c in calls if c[1] == "/api/v1/device/state/session"]
     assert len(sessions) == 1
+
+
+# ------------------------------------------------------- Firestore record names
+
+class FakeFirestore:
+    """Just enough of Firestore's client to store documents, refusing the same names it does."""
+
+    def __init__(self):
+        self.docs: dict[tuple[str, str], dict] = {}
+
+    @staticmethod
+    def check(name: str) -> str:
+        bad = (name == "" or "/" in name or name in (".", "..") or len(name.encode()) > 1500
+               or (name.startswith("__") and name.endswith("__") and len(name) >= 4))
+        if bad:
+            raise ValueError(f"Firestore would refuse this name: {name[:60]!r}")
+        return name
+
+    def collection(self, name: str):
+        fake, coll = self, self.check(name)
+
+        class Collection:
+            def document(self, doc_id: str):
+                key = (coll, fake.check(doc_id))
+
+                class Snapshot:
+                    exists = key in fake.docs
+                    id = doc_id
+
+                    def to_dict(self):
+                        return fake.docs.get(key)
+
+                class Document:
+                    async def get(self):
+                        return Snapshot()
+
+                    async def set(self, item):
+                        fake.docs[key] = dict(item)
+
+                    async def delete(self):
+                        fake.docs.pop(key, None)
+
+                return Document()
+
+        return Collection()
+
+
+CLAUDE_CLIENT_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+
+
+# The fake stands in for Google's client class, which the store library notes with a warning.
+fake_client = pytest.mark.filterwarnings("ignore:Method key_value")
+
+
+@fake_client
+async def test_web_address_client_id_is_stored_in_firestore():
+    # Claude's published identity is a web address. Used as a Firestore record
+    # name as it is, its slashes made the sign-in page fail.
+    from hydros_mcp.auth import build_storage, firestore_store
+
+    fake = FakeFirestore()
+    st = Settings(provider_key=None, device_key=None, storage="firestore", server_secret="k" * 48)
+    store = build_storage(st, firestore_store(client=fake))
+    clients = "mcp-oauth-proxy-clients"
+    assert await store.get(key=CLAUDE_CLIENT_ID, collection=clients) is None
+    await store.put(key=CLAUDE_CLIENT_ID, value={"client_id": CLAUDE_CLIENT_ID}, collection=clients)
+    assert (await store.get(key=CLAUDE_CLIENT_ID, collection=clients)) == {"client_id": CLAUDE_CLIENT_ID}
+    # Stored under a hashed name, encrypted, with the address nowhere in the record's name.
+    [(coll, doc_id)] = fake.docs
+    assert coll == clients and doc_id.startswith("sha256~") and "claude.ai" not in doc_id
+    assert CLAUDE_CLIENT_ID not in str(fake.docs)
+    # A different address gets a different record.
+    other = CLAUDE_CLIENT_ID + "/v2"
+    await store.put(key=other, value={"client_id": other}, collection=clients)
+    assert len(fake.docs) == 2
+    assert await store.delete(key=CLAUDE_CLIENT_ID, collection=clients)
+    assert await store.get(key=CLAUDE_CLIENT_ID, collection=clients) is None
+    assert (await store.get(key=other, collection=clients)) == {"client_id": other}
+
+
+@fake_client
+async def test_ordinary_record_names_are_unchanged_in_firestore():
+    # Records written before names were made safe must still be found.
+    from hydros_mcp.auth import firestore_store
+
+    fake = FakeFirestore()
+    store = firestore_store(client=fake)
+    for key in ("allowlist", "provider_key", "current", "k-0123abcd", "S_looks-reserved", "H_too",
+                "9b2f6c1e-1111-4222-8333-444455556666"):
+        await store.put(key=key, value={"v": key}, collection="hydros_admin")
+        assert ("hydros_admin", key) in fake.docs
+
+
+def test_every_name_becomes_one_firestore_accepts():
+    from hydros_mcp.auth import firestore_id
+
+    awkward = ["", ".", "..", "__name__", "a/b", "/", CLAUDE_CLIENT_ID, "x" * 1501, "é" * 800,
+               "sha256~" + "0" * 64, "line\nbreak", "\ud800"]
+    made = [firestore_id(v) for v in awkward]
+    for doc_id in made:
+        assert doc_id.startswith("sha256~") and len(doc_id) == 71
+        FakeFirestore.check(doc_id)
+    assert len(set(made)) == len(awkward)
+    # Making a safe name safe again changes it, so a hashed name can't be claimed by another key.
+    assert firestore_id(made[0]) != made[0]
