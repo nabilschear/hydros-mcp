@@ -255,7 +255,8 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             f"<input type=hidden name=csrf value='{csrf}'>"
             f"<label for=k>{'Replace with a new' if saved else 'Your'} device key</label><br>"
             "<input id=k type=password name=device_key autocomplete=off required minlength=8 maxlength=512>"
-            "<p class=note>In the HYDROS app: your controller, Device Properties, Manage API Keys, "
+            "<p class=note>In the HYDROS app: the menu at the top right, Device Properties, Manage "
+            "Device Keys at the bottom, "
             "add a key, pick this server's provider, and choose its access. "
             + _ACCESS_NOTE[bool(settings.write_tools)] +
             " The key is checked with one read, then stored encrypted.</p>"

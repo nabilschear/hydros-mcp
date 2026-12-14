@@ -81,11 +81,34 @@ def test_addresses_are_built_in_one_place():
     assert Settings(provider_key=PROVIDER, device_key=None).site == ""
 
 
-def test_guide_names_the_provider_only_when_the_setting_does():
-    assert "pick this server's provider" in page()
+def test_guide_names_the_provider_the_app_lists(monkeypatch):
+    # This project's own listing is the default, as the HYDROS app shows it.
+    assert "pick <b>HYDROS MCP</b> from the list of providers" in page()
+    assert "pick this server's provider" not in page()
+    # A copy with its own provider key names its own.
     named = page(provider_name="  Reef   Helper <b>  ")
-    assert "pick <b>Reef Helper &lt;b&gt;</b> as the provider" in named
-    assert "pick this server's provider" not in named
+    assert "pick <b>Reef Helper &lt;b&gt;</b> from the list of providers" in named
+    assert "HYDROS MCP</b>" not in named and "pick this server's provider" not in named
+    # Set to nothing, the guide names none.
+    unnamed = page(provider_name="")
+    assert "pick this server's provider from the list of providers" in unnamed
+    assert "HYDROS MCP</b>" not in unnamed
+
+    monkeypatch.setenv("HYDROS_PROVIDER_KEY", PROVIDER)
+    monkeypatch.delenv("PROVIDER_NAME", raising=False)
+    assert Settings.from_env().provider_name == "HYDROS MCP"
+    monkeypatch.setenv("PROVIDER_NAME", "  Reef Helper ")
+    assert Settings.from_env().provider_name == "Reef Helper"
+    monkeypatch.setenv("PROVIDER_NAME", "")
+    assert Settings.from_env().provider_name == ""
+
+
+def test_guide_walks_the_app_screens_as_they_are_labelled():
+    for text in (page(), page(write_tools=False)):
+        for words in ("<b>Device Properties</b>", "<b>Manage Device Keys</b>", "Manage API Keys",
+                      "<b>Issue Device Key</b>", "<b>Key Name</b>", "<b>Permissions</b>",
+                      "<b>Read only</b>", "<b>Issue Key</b>", "Read &amp; write"):
+            assert words in text, words
 
 
 def test_guide_follows_the_write_tools_setting():

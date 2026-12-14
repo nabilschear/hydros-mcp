@@ -45,11 +45,17 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
 3. **Send them the setup guide,** `https://…run.app/guide`. The server serves
    it itself; it walks them through the steps below and shows the two
    addresses they need, the setup page (`/setup`) and the connector URL
-   (`/mcp`). Set `PROVIDER_NAME` if you want it to name your provider.
-4. **They make a device key** in the HYDROS app: their controller →
-   **Device Properties → Manage API Keys** → add a key, pick **your provider**,
-   choose **Read only** (or write access, if they want Claude to be able to
-   change things on their controller).
+   (`/mcp`). It names the provider to pick as **HYDROS MCP**, this project's
+   own listing in the app. With your own provider key, set `PROVIDER_NAME` to
+   the name your provider has in the HYDROS app, or the guide sends people to
+   the wrong one.
+4. **They make a device key** in the HYDROS app: the menu at the top right →
+   **Device Properties** → **Manage Device Keys** at the bottom of that screen
+   → add a key. On the **Issue Device Key** screen they pick **your provider**
+   from the list, type a **Key Name**, set **Permissions** to **Read only**
+   (or **Read & write**, if they want Claude to be able to change things on
+   their controller) and press **Issue Key**. Permissions may already show
+   Read & write, so it is worth a look before pressing.
 5. **They open the setup page**, sign in with the Google account you added,
    and paste the key. The server checks it with one read call, then stores it
    encrypted. They can replace or delete it there any time, and can revoke it

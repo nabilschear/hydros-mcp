@@ -87,7 +87,8 @@ _PACE_WORDS = {
 READ_ONLY_KEY_MESSAGE = (
     "HYDROS refused the change because this device key is read-only. Nothing was changed. "
     "A key's access can't be widened: create a new device key with write access in the HYDROS "
-    "app (your controller, Device Properties, Manage API Keys), save it on this server's setup "
+    "app (the menu at the top right, Device Properties, Manage Device Keys), save it on this "
+    "server's setup "
     "page in place of the old one, then revoke the old key in the app."
 )
 

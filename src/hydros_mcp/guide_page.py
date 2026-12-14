@@ -68,8 +68,9 @@ def _provider(settings: Settings) -> str:
     """How the guide names the provider to pick in the HYDROS app."""
     name = " ".join((settings.provider_name or "").split())[:60]
     if name:
-        return f"pick <b>{html.escape(name)}</b> as the provider"
-    return "pick this server's provider (the person who invited you can tell you its name)"
+        return f"pick <b>{html.escape(name)}</b> from the list of providers, which is in alphabetical order"
+    return ("pick this server's provider from the list of providers (the person who invited you "
+            "can tell you its name)")
 
 
 def _changes_section(settings: Settings) -> str:
@@ -122,8 +123,9 @@ def guide_body(settings: Settings) -> str:
     _, contact = _source_links(settings)
     if settings.write_tools:
         access = (
-            "choose <b>Read only</b>. That is all you need to ask questions, and it means "
-            "nothing on your controller can be changed with this key"
+            "set <b>Permissions</b> to <b>Read only</b>. It may already show Read &amp; write, so "
+            "check it. Read only is all you need to ask questions, and it means nothing on your "
+            "controller can be changed with this key"
         )
         changes_row = (
             f"<tr><td>Claude says &ldquo;{READ_ONLY_KEY}&rdquo;</td><td>You asked for a change "
@@ -131,7 +133,8 @@ def guide_body(settings: Settings) -> str:
             "<a href='#changes'>Letting Claude change things</a>.</td></tr>"
         )
     else:
-        access = "choose <b>Read only</b>, which is all this server uses"
+        access = ("set <b>Permissions</b> to <b>Read only</b>, which is all this server uses. It may "
+                  "already show Read &amp; write, so check it")
         changes_row = ""
     return (
         "<p>This guide is for people invited to this server. It takes you from an invitation "
@@ -159,10 +162,12 @@ def guide_body(settings: Settings) -> str:
         "<h2>Set it up</h2><ol>"
         "<li><b>Get on the list.</b> Tell the person who invited you which Google address you "
         "will sign in with, and wait until they say it is added.</li>"
-        "<li><b>Make a device key in the HYDROS app.</b> On the Status screen tap the three "
-        "dots at the top right, then <b>Device Properties</b>, then <b>Manage API Keys</b> "
-        "(some versions of the app call it Manage Device Keys). Add a key, "
-        f"{_provider(settings)}, give it a label such as Claude, and {access}. Copy the key. "
+        "<li><b>Make a device key in the HYDROS app.</b> On the app's main screen open the "
+        "menu at the top right and tap <b>Device Properties</b>. Scroll to the bottom of that "
+        "screen and tap <b>Manage Device Keys</b> (some versions of the app call it Manage API "
+        "Keys), then add a key. On the "
+        f"<b>Issue Device Key</b> screen, {_provider(settings)}. Type a <b>Key Name</b> such as "
+        f"Claude, and {access}. Then press <b>Issue Key</b> and copy the key. "
         "One key covers a whole collective.</li>"
         f"<li><b>Save the key on the setup page.</b> Open the <a href='/setup'>setup page</a>, "
         f"press <b>{SIGN_IN_BUTTON}</b>, sign in with the address from step 1, paste the key "

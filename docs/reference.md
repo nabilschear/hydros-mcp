@@ -67,7 +67,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |
 | `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |
 | `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
-| `PROVIDER_NAME` | | The provider name people see in the HYDROS app when they make a device key for this server. Only shown on the setup guide (`/guide`); without it the guide says "this server's provider" |
+| `PROVIDER_NAME` | `HYDROS MCP` | The provider name people see in the HYDROS app when they make a device key for this server. Only shown on the setup guide (`/guide`). The default is this project's own listing, so with your own provider key set it to your provider's name; set to nothing, the guide says "this server's provider" |
 
 ## HYDROS API limits
 
