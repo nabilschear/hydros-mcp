@@ -42,6 +42,16 @@ _SESSION_KEY = "current"
 
 # The reserved key of the operating-mode entry in the override metadata.
 MODE_KEY = "mode"
+# The API answers 413, with no paging, to a log query that would return more
+# than roughly 10,000 points (or 5 MiB). A bigger query is cut into shorter
+# time ranges here, each aimed well under that.
+_LOG_TARGET_POINTS = 6000
+# Most requests one log query may make. The API allows 20 log requests a
+# minute per device, shared by every key for that device.
+_LOG_MAX_REQUESTS = 12
+# A range this short is not cut further.
+_LOG_MIN_SPAN_MS = 3_600_000
+_LOG_RATE_MEMORY = 64
 # How long the override metadata is reused. The API asks callers to keep it
 # rather than poll (10 requests/minute per device).
 _METADATA_TTL = 300.0
@@ -114,6 +124,9 @@ class HydrosClient:
         self._session: dict[str, Any] | None = None
         self._state_cache: tuple[float, dict[str, Any]] | None = None
         self._metadata_cache: tuple[float, list[dict[str, Any]]] | None = None
+        self._spellings_cache: tuple[float, dict[str, list[str]]] | None = None
+        # Points per millisecond seen for a set of series, to cut the next query for them.
+        self._log_rates: dict[tuple[str, tuple[str, ...]], float] = {}
         self._lock = asyncio.Lock()
 
     async def aclose(self) -> None:
@@ -179,18 +192,104 @@ class HydrosClient:
         resolution: str = "10m",
         names: list[str] | None = None,
     ) -> Any:
-        """GET /api/v1/device/logs"""
+        """GET /api/v1/device/logs, in as many requests as the range needs.
+
+        The API rejects a result of more than roughly 10,000 points with 413
+        and has no paging, so a range that is too big is cut into shorter ones
+        and the answers are joined. How busy the series were is remembered, so
+        the next query for the same series is cut right the first time.
+        """
         _check_resolution(resolution)
         if end_ms <= start_ms:
             raise HydrosError(None, "end must be after start")
         if end_ms - start_ms > 366 * 86_400_000:
             raise HydrosError(None, "A single query can cover at most 366 days")
+        if names and len(names) > 100:
+            raise HydrosError(None, "At most 100 series names per query")
+
+        memo = (resolution, tuple(sorted(names or ())))
+        rate = self._log_rates.get(memo, 0.0)  # points per millisecond, last time
+        todo = _cut([(start_ms, end_ms)], rate)
+        pieces: list[dict[str, Any]] = []
+        seen_rate = 0.0
+        requests = 0
+        while todo:
+            if requests >= _LOG_MAX_REQUESTS:
+                raise HydrosError(413, "That is more log data than this server fetches for one question "
+                                       f"({_LOG_MAX_REQUESTS} requests were not enough). Ask for fewer days "
+                                       "or fewer series.")
+            s, e = todo.pop(0)
+            requests += 1
+            try:
+                data = await self._query_logs_once(s, e, resolution, names)
+            except HydrosError as exc:
+                if exc.status != 413:
+                    raise
+                if e - s <= _LOG_MIN_SPAN_MS:
+                    raise HydrosError(413, "HYDROS holds too much data for these series to fetch even one "
+                                           "hour at a time. Ask for fewer series.", exc.detail) from exc
+                if seen_rate:
+                    # Busier here than where the rate was measured: halve it.
+                    mid = s + (e - s) // 2
+                else:
+                    # Nothing measured yet: fetch a short first part, then cut the rest by what it shows.
+                    mid = s + max(_LOG_MIN_SPAN_MS, (e - s) // 8)
+                todo[:0] = [(s, mid), (mid, e)]
+                continue
+            if not isinstance(data, dict):
+                raise HydrosError(None, "Unexpected log data from HYDROS")
+            pieces.append(data)
+            seen_rate = max(seen_rate, _point_count(data) / (e - s))
+            todo = _cut(todo, seen_rate)
+        if len(self._log_rates) >= _LOG_RATE_MEMORY and memo not in self._log_rates:
+            self._log_rates.pop(next(iter(self._log_rates)))
+        self._log_rates[memo] = seen_rate
+        return _join_log_pieces(pieces, start_ms, end_ms)
+
+    async def _query_logs_once(self, start_ms: int, end_ms: int, resolution: str, names: list[str] | None) -> Any:
         params: dict[str, Any] = {"start": start_ms, "end": end_ms, "resolution": resolution}
         if names:
-            if len(names) > 100:
-                raise HydrosError(None, "At most 100 series names per query")
             params["name"] = ",".join(names)
         return await self._get("/api/v1/device/logs", params)
+
+    async def series_spellings(self, max_age_seconds: float = _METADATA_TTL) -> dict[str, list[str]]:
+        """Every spelling HYDROS has for each series name, keyed by the name in lower case.
+
+        When an input or output is renamed with only its capitals changed, the
+        series list keeps the old spelling, new log points are filed under the
+        new one, and the log query's name filter matches the exact spelling
+        only. So the spellings come from two places: the series list and the
+        names in the live state. Either may fail (the controller may be
+        offline); what could be read is used. Cached like the metadata.
+        """
+        now = time.time()
+        if self._spellings_cache and now - self._spellings_cache[0] < max_age_seconds:
+            return self._spellings_cache[1]
+        found: dict[str, list[str]] = {}
+
+        def add(name: Any) -> None:
+            if isinstance(name, str) and name:
+                known = found.setdefault(name.casefold(), [])
+                if name not in known:
+                    known.append(name)
+
+        complete = True
+        try:
+            listing = await self.list_series("10m")
+            for row in (listing or {}).get("series") or []:
+                add(row.get("name") if isinstance(row, dict) else None)
+        except HydrosError:
+            complete = False
+        try:
+            doc = await self.get_state()
+            for block in (doc.get("Input"), doc.get("Output")):
+                for name in block if isinstance(block, dict) else ():
+                    add(name)
+        except HydrosError:
+            complete = False
+        if complete:
+            self._spellings_cache = (time.time(), found)
+        return found
 
     async def get_overrides(self) -> Any:
         """GET /api/v1/device/overrides (read only: which outputs are overridden)."""
@@ -433,6 +532,45 @@ def check_command(entry: dict[str, Any], command: str, value: Any) -> str:
 def _path_key(entry: dict[str, Any]) -> str:
     """The entry's key, safe to place in a URL path."""
     return quote(str(entry["key"]), safe="")
+
+
+def _cut(ranges: list[tuple[int, int]], rate: float) -> list[tuple[int, int]]:
+    """Cut time ranges into equal parts that should each hold about _LOG_TARGET_POINTS."""
+    if rate <= 0:
+        return list(ranges)
+    step = max(_LOG_MIN_SPAN_MS, int(_LOG_TARGET_POINTS / rate))
+    out: list[tuple[int, int]] = []
+    for start, end in ranges:
+        parts = max(1, -(-(end - start) // step))
+        size = (end - start) / parts
+        edges = [start + round(i * size) for i in range(parts)] + [end]
+        out.extend((a, b) for a, b in zip(edges, edges[1:]) if b > a)
+    return out
+
+
+def _point_count(data: dict[str, Any]) -> int:
+    series = data.get("series")
+    if not isinstance(series, dict):
+        return 0
+    return sum(len(s.get("points") or []) for s in series.values() if isinstance(s, dict))
+
+
+def _join_log_pieces(pieces: list[dict[str, Any]], start_ms: int, end_ms: int) -> dict[str, Any]:
+    """One log answer from several consecutive ones (ranges are [start, end), so nothing repeats)."""
+    if len(pieces) == 1:
+        return pieces[0]
+    joined: dict[str, dict[str, Any]] = {}
+    for piece in pieces:
+        series = piece.get("series")
+        for name, entry in (series.items() if isinstance(series, dict) else ()):
+            if not isinstance(entry, dict):
+                continue
+            if name not in joined:
+                joined[name] = {**entry, "points": []}
+            joined[name]["points"].extend(entry.get("points") or [])
+    head = pieces[0] if pieces else {}
+    return {**head, "start": start_ms, "end": end_ms, "series": joined,
+            "points": sum(len(s["points"]) for s in joined.values())}
 
 
 def _check_resolution(resolution: str) -> None:

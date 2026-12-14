@@ -20,6 +20,7 @@ mode. See README.md for setup.
 - `src/hydros_mcp/logs.py`: log lines (JSON with a severity on Cloud Run); `call` in `server.py` logs one line per tool call
 - `src/hydros_mcp/write_guard.py`: the per-person limit on changes (in memory); `change` in `_add_write_tools` applies it and logs the record of each change
 - `tests/test_server.py`: offline tests against a fake HYDROS API (the fake lives here)
+- `tests/test_history_data.py`: history tool tests (big queries cut up, hourly repeats, renamed series, the event log)
 - `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
@@ -75,6 +76,20 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
 - Only send credentials to https hosts under `coralvuehydros.com`; keep
   `follow_redirects=False`.
 - Respect the API's rate limits (README). Cache instead of polling.
+- **HYDROS history, as a real controller returns it** (the API reference doesn't
+  say these; keep the fake in `tests/test_server.py` behaving the same):
+  - A history point is not a change. Inputs also log their unchanged value about
+    hourly; outputs log changes only. Count changes with
+    `analysis.real_changes`, never with `len(points)`, and fetch on/off data
+    from `_look_back(start)` so the first point in a window has one before it.
+  - More than roughly 10,000 points in one answer is a 413 with no paging.
+    `HydrosClient.query_logs` cuts the range up (at most 12 requests); don't
+    call `_query_logs_once` from a tool.
+  - Names are filed with the capitals they had at the time and the name
+    filter is exact, while the series list shows one spelling. Tools fetch
+    through `_fetch` in `server.py`, which asks for every known spelling.
+  - The event log holds schedule steps, boots and resets. Alerts are not
+    logged anywhere; only the live state has them.
 - **Users' device keys** are never returned by a tool or the setup page, never
   logged, and only stored through `DeviceKeyStore` (encrypted, keyed by a hash
   of the email). A tool must only ever use the signed-in caller's own key, so
