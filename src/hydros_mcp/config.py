@@ -16,6 +16,10 @@ DEFAULT_SOURCE_URL = "https://github.com/nabilschear/hydros-mcp"
 # The path of the MCP endpoint, the one address people paste into Claude.
 MCP_PATH = "/mcp"
 
+# This project's own entry in the HYDROS app's list of providers, as the app
+# shows it. A copy run with another provider key sets PROVIDER_NAME to its own.
+DEFAULT_PROVIDER_NAME = "HYDROS MCP"
+
 
 def _env(name: str, default: str | None = None) -> str | None:
     value = os.environ.get(name, default)
@@ -124,9 +128,10 @@ class Settings:
     source_url: str = DEFAULT_SOURCE_URL
 
     # The provider name people see in the HYDROS app when they make a device
-    # key for this server. Only shown on the setup guide; empty means the guide
+    # key for this server. Only shown on the setup guide. A copy of this server
+    # with its own provider key sets PROVIDER_NAME; set to nothing, the guide
     # says "this server's provider" instead.
-    provider_name: str = ""
+    provider_name: str = DEFAULT_PROVIDER_NAME
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -158,7 +163,8 @@ class Settings:
             firestore_database=_env("FIRESTORE_DATABASE"),
             display_tz=_env("DISPLAY_TZ", "UTC") or "UTC",
             source_url=_env("SOURCE_URL", DEFAULT_SOURCE_URL) or DEFAULT_SOURCE_URL,
-            provider_name=(_env("PROVIDER_NAME", "") or "").strip(),
+            # Unset means this project's own listing; set but empty means "don't name one".
+            provider_name=os.environ.get("PROVIDER_NAME", DEFAULT_PROVIDER_NAME).strip(),
         )
 
     @property
