@@ -100,8 +100,6 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         if saved and saved.get("deviceKey"):
             name = html.escape(str(saved.get("deviceName") or "a controller"))
             return f"Saved for {name}, {_when(saved.get('savedAt'), tz)}"
-        if tenants.is_owner(email) and settings.device_key:
-            return "Uses the server's key (Secret Manager)"
         return "<span class=err>None yet</span>"
 
     messages = {

@@ -354,6 +354,8 @@ async def test_google_mode_publishes_oauth_metadata():
         r = tc.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                     headers={"Accept": "application/json, text/event-stream"})
         assert r.status_code == 401
+        # /health is the one Cloud Run lets through; /healthz still answers locally.
+        assert tc.get("/health").json() == {"ok": True}
         assert tc.get("/healthz").json() == {"ok": True}
 
 

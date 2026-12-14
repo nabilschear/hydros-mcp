@@ -147,8 +147,11 @@ def create_server(
     access = None
     provider = None
     usage = None
-    signed_in = settings.transport == "http" and settings.auth_mode == "google"
+    signed_in = settings.signed_in
     if signed_in:
+        if settings.device_key:
+            log.warning("HYDROS_DEVICE_KEY is set but is not used when Google sign-in is on: every "
+                        "account saves its own device key on the setup page. Remove it from the service.")
         base = build_base_store(settings)
         storage = build_storage(settings, base)
         keys = DeviceKeyStore(build_device_key_storage(settings, base), settings.server_secret or "")
@@ -439,9 +442,14 @@ def create_server(
 
     # ------------------------------------------------------- health check
 
-    @mcp.custom_route("/healthz", methods=["GET"])
-    async def healthz(_: Request) -> JSONResponse:
+    # Cloud Run keeps some paths ending in "z" for itself and answers /healthz
+    # with its own 404 page, so /health is the one to use there. /healthz stays
+    # for local runs and anything that already checks it.
+    async def health(_: Request) -> JSONResponse:
         return JSONResponse({"ok": True})
+
+    for path in ("/health", "/healthz"):
+        mcp.custom_route(path, methods=["GET"])(health)
 
     return mcp
 

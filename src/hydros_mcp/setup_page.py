@@ -180,8 +180,9 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         user = await current_user(request)
         if user is None:
             return page(
-                "<p>Sign in with the Google account the server's owner added, then paste a "
-                "device key from the HYDROS app.</p>"
+                "<p>Sign in with a Google account that is allowed on this server, then paste a "
+                "device key from the HYDROS app. Everyone, the server's owner included, saves "
+                "their own key here.</p>"
                 "<p><a class=btn href='/setup/login'>Sign in with Google</a></p>"
             )
         email = str(user["email"])
@@ -198,9 +199,6 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             name = html.escape(str(saved.get("deviceName") or "your controller"))
             parts.append(f"<p>A device key is saved for <b>{name}</b> (since {when}). "
                          "It isn't shown here, by design.</p>")
-        elif tenants.is_owner(email) and settings.device_key:
-            parts.append("<p>No key of your own is saved, so the server's default device key "
-                         "(set in Secret Manager) is used for your account.</p>")
         else:
             parts.append("<p>No device key is saved for your account yet.</p>")
         parts.append(
