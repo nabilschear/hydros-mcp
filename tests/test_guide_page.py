@@ -111,6 +111,94 @@ def test_guide_walks_the_app_screens_as_they_are_labelled():
             assert words in text, words
 
 
+def test_guide_says_how_to_add_a_key_and_where_permissions_start():
+    for text in (page(), page(write_tools=False)):
+        assert "<b>Device Keys</b> screen" in text
+        assert "Tap the round <b>+</b> at the bottom right" in text
+        assert "<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>" in text
+
+
+def _pictures(text: str) -> list[str]:
+    """The address of each picture in the device key step, in page order."""
+    return [part.split("'")[0] for part in text.split("<figure class=shot><img src='")[1:]]
+
+
+def test_guide_pictures_are_served_by_the_app_itself():
+    static = files("hydros_mcp").joinpath("static")
+    shots = guide_page.SHOTS
+    # Every picture file in the package is one the guide knows about, and the other way round.
+    on_disk = {f.name for f in static.iterdir() if f.name.startswith("guide-")}
+    assert on_disk == {shot.file for shot in shots.values()}
+    assert len({shot.path for shot in shots.values()}) == len(shots)
+    with TestClient(app_for(), base_url=BASE) as tc:
+        for shot in shots.values():
+            body = static.joinpath(shot.file).read_bytes()
+            assert body.startswith(b"\x89PNG\r\n\x1a\n"), shot.file
+            # The size the page states is the file's own, and the file is small.
+            assert (int.from_bytes(body[16:20], "big"), int.from_bytes(body[20:24], "big")) == (
+                shot.width, shot.height), shot.file
+            assert len(body) < 100_000, shot.file
+            # No text or camera details travel inside the file.
+            for chunk in (b"tEXt", b"iTXt", b"zTXt", b"eXIf"):
+                assert chunk not in body, (shot.file, chunk)
+            assert shot.path.startswith("/guide/app-") and shot.path.endswith(".png")
+            resp = tc.get(shot.path, headers={"cookie": "hydros_setup=anything"}, follow_redirects=False)
+            assert resp.status_code == 200, shot.path
+            assert resp.headers["content-type"].startswith("image/png"), shot.path
+            assert resp.content == body, shot.path
+            assert resp.headers["x-content-type-options"] == "nosniff"
+            assert "default-src 'none'" in resp.headers["content-security-policy"]
+            assert "set-cookie" not in resp.headers
+        # Only the fixed addresses answer: no other file is reachable under /guide/.
+        for path in ("/guide/app-menu", "/guide/logo.png", "/guide/guide-app-menu.png",
+                     "/guide/app-other.png", "/guide/app-menu.png/x"):
+            assert tc.get(path, follow_redirects=False).status_code == 404, path
+
+
+def test_guide_shows_a_picture_of_each_app_screen_in_order():
+    shots = guide_page.SHOTS
+    for over in ({}, {"write_tools": False}):
+        text = page(**over)
+        assert _pictures(text) == [shots[k].path for k in ("menu", "manage", "add", "provider", "form")]
+        for shot in shots.values():
+            tag = text.split(f"<img src='{shot.path}'")[1].split(">")[0]
+            height = round(shot.height * guide_page.SHOT_WIDTH / shot.width)
+            assert f"width={guide_page.SHOT_WIDTH} height={height} " in tag, shot.file
+            assert "loading=lazy" in tag
+            # Words for someone who can't see the picture, and a caption under it.
+            alt = tag.split("alt='")[1].split("'")[0]
+            assert len(alt) > 20 and "<" not in alt, shot.file
+            assert f"<figcaption>{shot.caption}</figcaption>" in text, shot.file
+        # Each picture sits after the words for its screen and before the next screen's.
+        order = ["tap <b>Device Properties</b>", shots["menu"].path, "tap <b>Manage Device Keys</b>",
+                 shots["manage"].path, "Tap the round <b>+</b>", shots["add"].path,
+                 "<b>Issue Device Key</b> screen", shots["provider"].path, "<b>Key Name</b>",
+                 shots["form"].path, "press <b>Issue Key</b>"]
+        places = [text.index(words) for words in order]
+        assert places == sorted(places), order
+        # Pictures come only from the server's own address.
+        for other in ("http://", "https://", "//"):
+            assert f"src='{other}" not in text and f'src="{other}' not in text
+    # The step is still one list item of five, so the numbering holds.
+    steps = page().split("<h2>Set it up</h2><ol>")[1].split("</ol>")[0]
+    assert steps.count("<li>") == 5 and steps.count("</li>") == 5
+
+
+def test_pictures_naming_this_projects_provider_are_left_out_for_another_one():
+    shots = guide_page.SHOTS
+    ours = [shots[k].path for k in ("provider", "form")]
+    app_only = [shots[k].path for k in ("menu", "manage", "add")]
+    assert _pictures(page(provider_name="  HYDROS   MCP ")) == app_only + ours
+    for name in ("Reef Helper", ""):
+        text = page(provider_name=name)
+        assert _pictures(text) == app_only, name
+        # The words for those screens stay.
+        assert "<b>Issue Device Key</b> screen" in text and "<b>Key Name</b>" in text
+    # Only those two name a provider at all.
+    for key, shot in shots.items():
+        assert ("HYDROS MCP" in shot.alt + shot.caption) == (key in ("provider", "form")), key
+
+
 def test_guide_follows_the_write_tools_setting():
     on = page()
     assert "Letting Claude change things" in on and "this server has no switch of its own" in on
@@ -158,3 +246,6 @@ def test_guide_only_on_the_signed_in_server():
                      host="127.0.0.1", storage="memory")
     with TestClient(create_server(local).http_app(path=MCP_PATH, stateless_http=True)) as tc:
         assert tc.get("/guide").status_code == 404
+        # No guide, so none of its pictures either.
+        for shot in guide_page.SHOTS.values():
+            assert tc.get(shot.path).status_code == 404, shot.path

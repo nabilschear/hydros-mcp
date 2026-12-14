@@ -17,16 +17,27 @@ Three things keep it easy to keep right:
 - Reading versus changing has its own function, `_changes_section`, because
   it is the part most likely to change. It must match what the setup page and
   the write tools do today.
+
+The device key step shows pictures of the HYDROS app (`SHOTS`). They are small
+PNG files in the package (static/guide-app-*.png), served from fixed addresses
+under /guide/ like the logo: no sign-in, no cookies, nothing read from the
+request, and never a file name taken from the address. Each was cut from a
+screenshot of the app so that it shows only the app's own labels. This is a
+public repo: a picture must never show a device or collective name, a serial
+number, a reading, a key or its name, or an account. Look at every pixel of a
+new one before it is committed.
 """
 
 from __future__ import annotations
 
 import html
+from typing import NamedTuple
 
 from starlette.requests import Request
 from starlette.responses import Response
 
-from .config import MCP_PATH, Settings
+from .brand import _HEADERS as _PICTURE_HEADERS, _asset
+from .config import DEFAULT_PROVIDER_NAME, MCP_PATH, Settings
 from .public_pages import TITLE, UNOFFICIAL, _CAN_CHANGE, _source_links
 from .setup_page import render
 
@@ -52,6 +63,61 @@ QUOTED = {
 }
 
 
+class Shot(NamedTuple):
+    """One picture of the HYDROS app: its file in static/, its size, and its words."""
+
+    file: str
+    width: int
+    height: int
+    alt: str
+    caption: str
+
+    @property
+    def path(self) -> str:
+        return f"{GUIDE_PATH}/{self.file.removeprefix('guide-')}"
+
+
+# The pictures in the device key step, in the order the app shows the screens.
+# The last two show this project's own provider name, so `guide_body` leaves
+# them out when PROVIDER_NAME names another one.
+SHOTS = {
+    "menu": Shot(
+        "guide-app-menu.png", 762, 390,
+        "The HYDROS app's main screen with the menu at the top right open. Device Properties, "
+        "the second entry under Account, is outlined.",
+        "The menu at the top right of the main screen."),
+    "manage": Shot(
+        "guide-app-manage-keys.png", 744, 508,
+        "The buttons at the bottom of the Device Properties screen. Manage Device Keys, the "
+        "last one on the right, is outlined.",
+        "The bottom of the Device Properties screen."),
+    "add": Shot(
+        "guide-app-add-key.png", 593, 196,
+        "The bottom right corner of the Device Keys screen, with the round plus button outlined.",
+        "The bottom right corner of the Device Keys screen."),
+    "provider": Shot(
+        "guide-app-provider.png", 762, 138,
+        "HYDROS MCP as it appears in the list of providers.",
+        "This server's entry in the list of providers."),
+    "form": Shot(
+        "guide-app-issue-key.png", 762, 740,
+        "The Issue Device Key screen: the provider HYDROS MCP at the top, then Key Name, then "
+        "Permissions showing Read and write, which is outlined, then the Issue Key button.",
+        "The form as it opens. Permissions shows Read &amp; write until you change it."),
+}
+SHOT_WIDTH = 360  # shown this wide (CSS pixels) or narrower; the files are about twice that
+
+
+def _shot(key: str) -> str:
+    shot = SHOTS[key]
+    height = round(shot.height * SHOT_WIDTH / shot.width)
+    return (
+        f"<figure class=shot><img src='{shot.path}' width={SHOT_WIDTH} height={height} "
+        f"loading=lazy alt='{html.escape(shot.alt, quote=True)}'>"
+        f"<figcaption>{shot.caption}</figcaption></figure>"
+    )
+
+
 def addresses(settings: Settings) -> dict[str, str]:
     """Every address the guide shows, escaped, built from the one BASE_URL setting."""
     site = html.escape(settings.site, quote=True)
@@ -64,9 +130,13 @@ def addresses(settings: Settings) -> dict[str, str]:
     }
 
 
+def _provider_name(settings: Settings) -> str:
+    return " ".join((settings.provider_name or "").split())[:60]
+
+
 def _provider(settings: Settings) -> str:
     """How the guide names the provider to pick in the HYDROS app."""
-    name = " ".join((settings.provider_name or "").split())[:60]
+    name = _provider_name(settings)
     if name:
         return f"pick <b>{html.escape(name)}</b> from the list of providers, which is in alphabetical order"
     return ("pick this server's provider from the list of providers (the person who invited you "
@@ -123,8 +193,8 @@ def guide_body(settings: Settings) -> str:
     _, contact = _source_links(settings)
     if settings.write_tools:
         access = (
-            "set <b>Permissions</b> to <b>Read only</b>. It may already show Read &amp; write, so "
-            "check it. Read only is all you need to ask questions, and it means nothing on your "
+            "<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>. "
+            "Read only is all you need to ask questions, and it means nothing on your "
             "controller can be changed with this key"
         )
         changes_row = (
@@ -133,9 +203,13 @@ def guide_body(settings: Settings) -> str:
             "<a href='#changes'>Letting Claude change things</a>.</td></tr>"
         )
     else:
-        access = ("set <b>Permissions</b> to <b>Read only</b>, which is all this server uses. It may "
-                  "already show Read &amp; write, so check it")
+        access = ("<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>, "
+                  "which is all this server uses")
         changes_row = ""
+    # The last two pictures show this project's own provider name.
+    ours = _provider_name(settings) == DEFAULT_PROVIDER_NAME
+    provider_shot = _shot("provider") if ours else ""
+    form_shot = _shot("form") if ours else ""
     return (
         "<p>This guide is for people invited to this server. It takes you from an invitation "
         "to asking Claude about your tank.</p>"
@@ -162,13 +236,21 @@ def guide_body(settings: Settings) -> str:
         "<h2>Set it up</h2><ol>"
         "<li><b>Get on the list.</b> Tell the person who invited you which Google address you "
         "will sign in with, and wait until they say it is added.</li>"
-        "<li><b>Make a device key in the HYDROS app.</b> On the app's main screen open the "
-        "menu at the top right and tap <b>Device Properties</b>. Scroll to the bottom of that "
-        "screen and tap <b>Manage Device Keys</b> (some versions of the app call it Manage API "
-        "Keys), then add a key. On the "
-        f"<b>Issue Device Key</b> screen, {_provider(settings)}. Type a <b>Key Name</b> such as "
-        f"Claude, and {access}. Then press <b>Issue Key</b> and copy the key. "
-        "One key covers a whole collective.</li>"
+        "<li><b>Make a device key in the HYDROS app.</b> One key covers a whole collective."
+        "<p>On the app's main screen open the menu at the top right and tap "
+        "<b>Device Properties</b>.</p>"
+        + _shot("menu") +
+        "<p>Scroll to the bottom of that screen and tap <b>Manage Device Keys</b> (some "
+        "versions of the app call it Manage API Keys).</p>"
+        + _shot("manage") +
+        "<p>The <b>Device Keys</b> screen lists any keys you have already made. Tap the round "
+        "<b>+</b> at the bottom right to add one.</p>"
+        + _shot("add") +
+        f"<p>On the <b>Issue Device Key</b> screen, {_provider(settings)}.</p>"
+        + provider_shot +
+        f"<p>Type a <b>Key Name</b> such as Claude. {access}.</p>"
+        + form_shot +
+        "<p>Then press <b>Issue Key</b> and copy the key.</p></li>"
         f"<li><b>Save the key on the setup page.</b> Open the <a href='/setup'>setup page</a>, "
         f"press <b>{SIGN_IN_BUTTON}</b>, sign in with the address from step 1, paste the key "
         f"and press <b>{SAVE_BUTTON}</b>. The server checks the key with one read and stores it "
@@ -238,3 +320,12 @@ def add_guide_routes(mcp, settings: Settings) -> None:
     @mcp.custom_route(GUIDE_PATH, methods=["GET"])
     async def guide_page(_: Request) -> Response:
         return render(guide, title=GUIDE_TITLE)
+
+    def picture(body: bytes):
+        async def guide_picture(_: Request) -> Response:
+            return Response(body, media_type="image/png", headers=_PICTURE_HEADERS)
+        return guide_picture
+
+    # One fixed address for each picture; the file name never comes from the request.
+    for shot in SHOTS.values():
+        mcp.custom_route(shot.path, methods=["GET"])(picture(_asset(shot.file)))
