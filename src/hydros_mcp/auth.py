@@ -22,8 +22,9 @@ import hashlib
 import logging
 import re
 from datetime import timedelta
-from typing import Any
+from typing import Any, Mapping, Sequence, SupportsFloat
 
+from key_value.aio.errors import DecryptionError
 from key_value.aio.protocols import AsyncKeyValue
 from key_value.aio.stores.memory import MemoryStore
 from key_value.aio.wrappers.encryption import FernetEncryptionWrapper
@@ -161,6 +162,86 @@ def build_base_store(settings: Settings) -> AsyncKeyValue:
     raise SystemExit("OAUTH_STORAGE must be 'firestore' or 'memory'")
 
 
+class TwoSecretStore:
+    """An encrypted store for the time the server secret is being replaced.
+
+    Writes use the current secret only. A read tries the current secret first;
+    a record it can't open is tried with the previous secret, and when that
+    opens it the record is saved again under the current one (keeping the time
+    it has left), so the previous secret is needed only until each record has
+    been read once.
+
+    A record neither secret opens is an error when `strict` (device keys, the
+    allow-list: better to stop than to act as if nothing was saved), and
+    counts as missing otherwise (sign-in records: the person signs in again).
+    """
+
+    def __init__(self, current: AsyncKeyValue, previous: AsyncKeyValue | None, *, strict: bool) -> None:
+        self._current = current
+        self._previous = previous
+        self._strict = strict
+
+    async def ttl(self, key: str, *, collection: str | None = None) -> tuple[dict[str, Any] | None, float | None]:
+        try:
+            return await self._current.ttl(key=key, collection=collection)
+        except DecryptionError:
+            pass
+        value, left = (None, None)
+        if self._previous is not None:
+            value, left = await self._previous.ttl(key=key, collection=collection)
+        if value is None:
+            if self._strict:
+                raise DecryptionError("A stored record can't be read with the server secret")
+            return None, None
+        try:
+            await self._current.put(key=key, value=value, collection=collection, ttl=left)
+            log.info("Saved a stored record again under the current server secret")
+        except Exception:  # noqa: BLE001 - the read itself worked; the next read tries again
+            log.warning("Couldn't save a stored record again under the current server secret")
+        return value, left
+
+    async def get(self, key: str, *, collection: str | None = None) -> dict[str, Any] | None:
+        return (await self.ttl(key, collection=collection))[0]
+
+    async def get_many(self, keys: Sequence[str], *, collection: str | None = None) -> list[dict[str, Any] | None]:
+        return [await self.get(key, collection=collection) for key in keys]
+
+    async def ttl_many(
+        self, keys: Sequence[str], *, collection: str | None = None
+    ) -> list[tuple[dict[str, Any] | None, float | None]]:
+        return [await self.ttl(key, collection=collection) for key in keys]
+
+    async def put(self, key: str, value: Mapping[str, Any], *, collection: str | None = None,
+                  ttl: SupportsFloat | None = None) -> None:
+        await self._current.put(key=key, value=value, collection=collection, ttl=ttl)
+
+    async def put_many(self, keys: Sequence[str], values: Sequence[Mapping[str, Any]], *,
+                       collection: str | None = None, ttl: SupportsFloat | None = None) -> None:
+        await self._current.put_many(keys=keys, values=values, collection=collection, ttl=ttl)
+
+    async def delete(self, key: str, *, collection: str | None = None) -> bool:
+        return await self._current.delete(key=key, collection=collection)
+
+    async def delete_many(self, keys: Sequence[str], *, collection: str | None = None) -> int:
+        return await self._current.delete_many(keys=keys, collection=collection)
+
+
+def _encrypted(settings: Settings, base: AsyncKeyValue, salt: str, *, strict: bool) -> AsyncKeyValue:
+    """`base` encrypted with a key derived from SERVER_SECRET and `salt`.
+
+    While SERVER_SECRET_PREVIOUS is set, records saved under that secret are
+    read too and moved to the current one. Sign-in records (`strict=False`)
+    that no secret opens count as missing instead of raising."""
+    current = FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=salt)
+    old = settings.previous_secret
+    if old is None and strict:
+        return current
+    previous = None
+    if old is not None:
+        previous = FernetEncryptionWrapper(base, source_material=old, salt=salt, raise_on_decryption_error=False)
+    return TwoSecretStore(current, previous, strict=strict)
+
+
 def build_storage(settings: Settings, base: AsyncKeyValue | None = None) -> AsyncKeyValue:
     """Encrypted key-value store for OAuth state and the HYDROS session."""
     base = base or build_base_store(settings)
@@ -168,7 +249,7 @@ def build_storage(settings: Settings, base: AsyncKeyValue | None = None) -> Asyn
         if settings.storage == "memory":
             return base
         raise SystemExit("SERVER_SECRET is required to encrypt stored sign-in state")
-    return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_STORAGE_SALT)
+    return _encrypted(settings, base, _STORAGE_SALT, strict=False)
 
 
 def build_auth(settings: Settings, storage: AsyncKeyValue, access: AccessList) -> AllowListGoogleProvider:
@@ -196,11 +277,11 @@ def build_device_key_storage(settings: Settings, base: AsyncKeyValue) -> AsyncKe
     """Store for users' HYDROS device keys, encrypted with its own derived key."""
     if not settings.server_secret:
         raise SystemExit("SERVER_SECRET is required to store users' device keys")
-    return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_DEVICE_KEY_SALT)
+    return _encrypted(settings, base, _DEVICE_KEY_SALT, strict=True)
 
 
 def build_admin_storage(settings: Settings, base: AsyncKeyValue) -> AsyncKeyValue:
     """Store for the allow-list, a replacement provider key and last-used times."""
     if not settings.server_secret:
         raise SystemExit("SERVER_SECRET is required to store admin settings")
-    return FernetEncryptionWrapper(base, source_material=settings.server_secret, salt=_ADMIN_SALT)
+    return _encrypted(settings, base, _ADMIN_SALT, strict=True)

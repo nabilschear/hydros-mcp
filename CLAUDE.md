@@ -33,6 +33,7 @@ mode. See README.md for setup.
 - `tests/test_pacing.py`: reads paced under the HYDROS limits, on a fake clock
 - `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
 - `tests/test_expiry.py`: records that expire carry a timestamp for Firestore's TTL policy; records kept for good never do
+- `tests/test_secret_change.py`: replacing `SERVER_SECRET` with the old one in `SERVER_SECRET_PREVIOUS` loses no saved record
 - `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
 - `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
 - `.github/workflows/tests.yml`: tests and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets
@@ -147,6 +148,15 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   keys, the allow-list and last-used times are stored without a `ttl` and must
   stay that way. A new collection whose records expire goes in
   `EXPIRING_COLLECTIONS` and in the README command (a test compares them).
+- **The previous secret only reads.** `SERVER_SECRET_PREVIOUS` exists for the
+  changeover in the README ("Replacing the server secret"). `TwoSecretStore`
+  in `auth.py` reads with it when the current secret can't and saves the
+  record again under the current one; `DeviceKeyStore` and `UsageLog` look
+  under the old hash of a person's address and move what they find. Never
+  sign, encrypt or file anything new with it. Anything new that is derived
+  from `SERVER_SECRET` and stored must be readable through the same path, and
+  a store whose loss would be silent (device keys, the allow-list) stays
+  `strict`: an unreadable record is an error there, never "nothing saved".
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.

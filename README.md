@@ -247,7 +247,8 @@ your own fork.
 key, and the setup page at `https://…run.app/setup` to replace your own
 device key. Re-running `bash deploy/setup.sh` (answer `y` when it asks to
 replace a secret) still works, and is the way to replace the Google client
-secret or the server secret.
+secret. The server secret has its own steps:
+[Replacing the server secret](#replacing-the-server-secret).
 
 ## 4. Turn on auto-deploy from GitHub
 
@@ -467,9 +468,10 @@ What it can't do, and why:
   Publish the sign-in app once instead ([see here](#publish-the-sign-in-app)), or add test users in the
   console; the page links there.
 - **Replace the Google client secret or the server secret.** The client
-  secret has to be made in the console anyway, and changing the server secret
-  would sign everyone out and make every stored key unreadable. Re-run
-  `setup.sh` for those.
+  secret has to be made in the console anyway (re-run `setup.sh` for it), and
+  the server secret is what protects everything this page saves, so it is
+  changed from Cloud Shell:
+  [Replacing the server secret](#replacing-the-server-secret).
 
 **How the allow-list is stored.** `ALLOWED_EMAILS` seeds it the first time
 the server starts. From then on it lives in Firestore, encrypted like the
@@ -727,6 +729,60 @@ these deletes, about one cent per 100,000 when this was written, so a few per
 sign-in comes to nothing you would notice. Records written before the server
 added the field have none, so the policy leaves them where they are.
 
+### Replacing the server secret
+
+The server secret signs sign-in tokens and page cookies, encrypts everything
+kept in Firestore, and keys the hash each person's records are filed under.
+Replace it if it may have been seen by someone else. Done as below, nobody
+loses a saved device key, and the allow-list, a replaced provider key and
+last-used times all stay. **Everyone does have to sign in again**: each person
+reconnects the connector in Claude with Google, and the setup and admin pages
+ask for a new sign-in. That can't be avoided, because the tokens and cookies
+were signed with the old secret.
+
+1. In Cloud Shell, note which version is in use, add a new one, and start a
+   revision that uses the new one while still knowing the old one:
+
+   ```bash
+   OLD="$(gcloud secrets versions list hydros-mcp-server-secret --filter='state=ENABLED' --sort-by='~createTime' --limit=1 --format='value(name.basename())')"
+   openssl rand -base64 48 | tr -d '\n' | gcloud secrets versions add hydros-mcp-server-secret --data-file=-
+   gcloud run services update hydros-mcp --region=us-west1 \
+     --update-secrets="SERVER_SECRET=hydros-mcp-server-secret:latest,SERVER_SECRET_PREVIOUS=hydros-mcp-server-secret:${OLD}"
+   echo "The old version is ${OLD}"
+   ```
+
+2. Sign in to the admin page and open it once. Listing everyone reads each
+   saved device key, last-used time, the allow-list and the provider key, and
+   every record read this way is saved again under the new secret.
+3. A day or so later, take the old secret away (use the number step 1 printed):
+
+   ```bash
+   gcloud run services update hydros-mcp --region=us-west1 --remove-secrets=SERVER_SECRET_PREVIOUS
+   gcloud secrets versions disable OLD_VERSION_NUMBER --secret=hydros-mcp-server-secret
+   ```
+
+While `SERVER_SECRET_PREVIOUS` is set, the server reads a record with the new
+secret first and falls back to the old one, then saves it again under the new
+one. Nothing new is ever signed or encrypted with the old secret. The server
+logs a warning at start-up for as long as the setting is there.
+
+Things to know:
+
+- **Don't skip `SERVER_SECRET_PREVIOUS`.** With only a new secret, saved device
+  keys are not found (everyone has to save theirs again) and the server stops
+  with an error when it reads the allow-list, rather than quietly resetting it
+  to `ALLOWED_EMAILS`. Putting the old version back fixes it; Secret Manager
+  keeps old versions until you destroy them.
+- Sign-in records that neither secret can read count as missing, so the worst
+  case there is one more sign-in.
+- In the record of changes, each person's ID is a hash keyed with the secret,
+  so everyone's ID changes at the switch. The admin page shows the new ones.
+- Re-running `deploy/setup.sh` sets the service's secrets afresh, which drops
+  `SERVER_SECRET_PREVIOUS`. Don't re-run it between steps 1 and 3.
+- If the secret leaked together with a copy of the Firestore data, the device
+  keys in that copy can be read. Ask people to delete those keys in the HYDROS
+  app and save new ones.
+
 ## Running locally (optional)
 
 For Claude Desktop or Claude Code on a computer, without Cloud Run or sign-in.
@@ -788,6 +844,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `GOOGLE_CLOUD_PROJECT` | | Project ID, only used to link the admin page to the right console page. `setup.sh` sets it |
 | `OWNER_EMAILS` | first of `ALLOWED_EMAILS` | The owner's account(s). Only the default for `ADMIN_EMAILS`; it gives no device key |
 | `SERVER_SECRET` | | 32+ random characters; signs tokens, encrypts stored state |
+| `SERVER_SECRET_PREVIOUS` | | Only while [replacing the server secret](#replacing-the-server-secret): the old one, so records saved under it are still read and moved to the new one |
 | `OAUTH_STORAGE` | `firestore` | `firestore` or `memory` |
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |
 | `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |
@@ -815,6 +872,9 @@ the repo except an optional, git-ignored `.env` for local runs.
 - The Cloud Run deploy, Firestore storage, Secret Manager wiring and
   `setup.sh` were written to Google's documented commands but haven't been
   run in a real project.
+- Replacing the server secret (`SERVER_SECRET_PREVIOUS`) is tested against
+  in-memory and fake Firestore stores only. The Cloud Shell commands for it
+  follow Google's documentation and haven't been run in a real project.
 - Auto-deploy (`deploy/auto-deploy.sh`, the webhook trigger and the build in
   `cloudbuild.yaml`) was written to Google's documented commands but hasn't
   been run in a real project. Only the build's first step, downloading and
