@@ -11,6 +11,10 @@ things when you ask: override an output, clear an override, send an output's
 one-off command, or switch the operating mode
 (see [Changing things on the controller](#changing-things-on-the-controller)).
 
+**Unofficial.** This is an independent open source project. It is not
+affiliated with, made by or endorsed by CoralVue
+(see [Not affiliated](#not-affiliated)).
+
 It runs on Google Cloud Run behind Google sign-in that only lets in the Google
 accounts you list, and you add it to Claude as a custom connector (web, phone,
 desktop). One server can also serve a few friends: each signs in with Google
@@ -370,8 +374,10 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    users**; the admin page links there). Google has no API for this list.
    Publishing the app once ends this step for good (see
    [Publish the sign-in app](#publish-the-sign-in-app)).
-3. **Send them two addresses:** the setup page,
-   `https://…run.app/setup`, and the connector URL, `https://…run.app/mcp`.
+3. **Send them the setup guide,** `https://…run.app/guide`. The server serves
+   it itself; it walks them through the steps below and shows the two
+   addresses they need, the setup page (`/setup`) and the connector URL
+   (`/mcp`). Set `PROVIDER_NAME` if you want it to name your provider.
 4. **They make a device key** in the HYDROS app: their controller →
    **Device Properties → Manage API Keys** → add a key, pick **your provider**,
    choose **Read only** (or write access, if they want Claude to be able to
@@ -625,7 +631,7 @@ No paid services outside Google Cloud are used.
   shows a saved key back, keys are never logged, and a tool only ever uses the
   signed-in caller's own key. Each device key also gets its own cached state
   session.
-- **Home and privacy pages** (`/`, `/privacy`): static, public, no cookies,
+- **Home, guide and privacy pages** (`/`, `/guide`, `/privacy`): static, public, no cookies,
   nothing read from the request, same security headers as the other pages.
   They show no addresses, keys or project details.
 - **Logo** (`/logo.svg`, `/logo.png`, `/favicon.ico`): the two image files in
@@ -705,7 +711,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `WRITE_TOOLS` | `on` | `on` offers the tools that change the controller (they still need a device key with write access); `off` leaves only the read tools |
 | `WRITE_LIMIT_PER_MINUTE` | `6` | The most changes one person can send in a minute (clearing an override is never limited); `0` for no limit |
 | `WRITE_LIMIT_PER_HOUR` | `30` | The same, per hour |
-| `BASE_URL` | | The public https URL, used for sign-in redirects |
+| `BASE_URL` | | The public https URL, used for sign-in redirects and for every address the server shows (the setup guide's included). Moving to another domain means changing this and the redirect URIs on the Google OAuth client |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
 | `ADMIN_EMAILS` | `OWNER_EMAILS` | Accounts that may open `/admin`. Always allowed in, and can't be removed from the page |
@@ -716,6 +722,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |
 | `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |
 | `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
+| `PROVIDER_NAME` | | The provider name people see in the HYDROS app when they make a device key for this server. Only shown on the setup guide (`/guide`); without it the guide says "this server's provider" |
 
 ## What's untested
 
