@@ -13,6 +13,7 @@ mode. See README.md for setup.
 - `src/hydros_mcp/tenants.py`: which device key each signed-in user gets (only the one they saved); per-user encrypted key store
 - `src/hydros_mcp/setup_page.py`: the /setup page where each user, the owner included, saves or deletes their own device key
 - `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
+- `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables

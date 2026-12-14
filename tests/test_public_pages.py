@@ -100,3 +100,70 @@ def test_public_pages_only_on_the_signed_in_server():
                      host="127.0.0.1", storage="memory")
     with TestClient(create_server(local).http_app(path="/mcp", stateless_http=True)) as tc:
         assert tc.get("/privacy").status_code == 404
+
+
+# ------------------------------------------------------------------- logo
+
+
+def test_logo_files_are_served_by_the_app_itself():
+    from importlib.resources import files
+
+    static = files("hydros_mcp").joinpath("static")
+    svg, png = static.joinpath("logo.svg").read_bytes(), static.joinpath("logo.png").read_bytes()
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and svg.lstrip().startswith(b"<svg")
+    # Nothing in the drawing may load from, or link to, another host.
+    assert b"href" not in svg and b"<script" not in svg and b"<image" not in svg
+    with TestClient(app_for(), base_url=BASE) as tc:
+        for path, kind, body in (("/logo.svg", "image/svg+xml", svg), ("/logo.png", "image/png", png),
+                                 ("/favicon.ico", "image/png", png),
+                                 ("/apple-touch-icon.png", "image/png", png)):
+            resp = tc.get(path, follow_redirects=False)
+            assert resp.status_code == 200, path
+            assert resp.headers["content-type"].startswith(kind), path
+            assert resp.content == body, path
+            assert resp.headers["x-content-type-options"] == "nosniff"
+            assert "default-src 'none'" in resp.headers["content-security-policy"]
+            assert "set-cookie" not in resp.headers
+
+
+def test_every_page_shows_the_logo_and_a_tab_icon():
+    from test_admin import admin_sign_in
+    from test_multiuser import FRIEND, sign_in
+
+    def check(resp, path):
+        assert resp.status_code == 200, path
+        page = resp.text
+        assert "<img src='/logo.svg'" in page, path
+        assert "<link rel=icon type='image/svg+xml' href='/logo.svg'>" in page, path
+        assert "<link rel=icon type='image/png' sizes='512x512' href='/logo.png'>" in page, path
+        assert "<link rel=apple-touch-icon href='/logo.png'>" in page, path
+        # Images come only from the server's own address; nothing else is loosened.
+        csp = resp.headers["content-security-policy"]
+        assert "default-src 'none'" in csp and "img-src 'self'" in csp, path
+        for other in ("http://", "https://", "//"):
+            assert f"src='{other}" not in page and f'src="{other}' not in page, path
+
+    with TestClient(app_for(), base_url=BASE) as tc:
+        for path in ("/", "/privacy", "/setup"):
+            check(tc.get(path, follow_redirects=False), path)
+        sign_in(tc, FRIEND)
+        check(tc.get("/setup"), "/setup signed in")
+    with TestClient(app_for(), base_url=BASE) as tc:
+        admin_sign_in(tc, OWNER)
+        check(tc.get("/admin"), "/admin")
+
+
+async def test_server_tells_clients_its_icon_only_when_it_has_a_public_address():
+    from fastmcp import Client
+
+    from test_server import make_server
+
+    signed_in = create_server(settings(), transport=httpx.MockTransport(net))
+    async with Client(signed_in) as c:
+        info = c.server_info
+    assert [(i.src, i.mime_type) for i in info.icons] == [
+        (f"{BASE}/logo.svg", "image/svg+xml"), (f"{BASE}/logo.png", "image/png")]
+    assert info.website_url == BASE
+    async with Client(make_server()) as c:
+        info = c.server_info
+    assert not info.icons and not info.website_url

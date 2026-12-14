@@ -19,6 +19,7 @@ from typing import Annotated, Any, Literal
 import httpx2 as httpx
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_access_token
+from mcp.types import Icon
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -27,6 +28,7 @@ from . import analysis
 from .access import AccessList, ProviderKeyStore, UsageLog
 from .admin_page import add_admin_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
+from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
 from .config import Settings
 from .hydros import MODE_KEY, HydrosClient, HydrosError, now_ms
 from .public_pages import add_public_routes
@@ -179,8 +181,17 @@ def create_server(
         return await tenants.client_for(email)
 
     name = "HYDROS reef controller" if settings.write_tools else "HYDROS reef controller (read-only)"
-    mcp = FastMCP(name, instructions=instructions_for(settings.write_tools), auth=auth)
+    # With sign-in on, the server has a public address, so it can tell clients
+    # where its own logo and home page are.
+    site = (settings.base_url or "").rstrip("/") if signed_in else ""
+    icons = [
+        Icon(src=f"{site}{SVG_PATH}", mimeType="image/svg+xml", sizes=["any"]),
+        Icon(src=f"{site}{PNG_PATH}", mimeType="image/png", sizes=[PNG_SIZE]),
+    ] if site else None
+    mcp = FastMCP(name, instructions=instructions_for(settings.write_tools), auth=auth,
+                  icons=icons, website_url=site or None)
     if signed_in:
+        add_brand_routes(mcp)
         add_setup_routes(mcp, tenants, access, transport=transport)
         add_admin_routes(mcp, tenants, access)
         add_public_routes(mcp, settings)

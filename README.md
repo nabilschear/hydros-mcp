@@ -1,3 +1,5 @@
+<p align="center"><img src="src/hydros_mcp/static/logo.png" alt="Hydros MCP logo" width="128" height="128"></p>
+
 # hydros-mcp
 
 An [MCP](https://modelcontextprotocol.io) server for CoralVue HYDROS reef
@@ -603,6 +605,12 @@ No paid services outside Google Cloud are used.
 - **Home and privacy pages** (`/`, `/privacy`): static, public, no cookies,
   nothing read from the request, same security headers as the other pages.
   They show no addresses, keys or project details.
+- **Logo** (`/logo.svg`, `/logo.png`, `/favicon.ico`): the two image files in
+  `src/hydros_mcp/static/`, served by the server itself, so every page shows
+  the logo and a browser tab icon without loading anything from another
+  host. The pages' content security policy allows images from the server's
+  own address only. The server also gives MCP clients these two addresses as
+  its icon.
 - **Setup and admin pages:** signed, HttpOnly, Secure cookies scoped to
   `/setup` or `/admin` (separate cookies, so a setup session never opens the
   admin page), a per-session CSRF token and an Origin check on every form,
