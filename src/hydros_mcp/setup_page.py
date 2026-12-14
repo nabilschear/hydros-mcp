@@ -29,6 +29,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from .access import AccessList
+from .brand import HEAD_LINKS, HEADER_IMG
 from .hydros import HydrosError
 from .tenants import Tenants, check_device_key_format
 
@@ -48,7 +49,7 @@ MAX_BODY = 4096
 
 _HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' "
                                "https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
@@ -99,15 +100,17 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector") -> HTM
     doc = (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
-        f"<title>{html.escape(title)}</title><style>"
+        f"<title>{html.escape(title)}</title>{HEAD_LINKS}<style>"
         "body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}"
         "input[type=password],input[type=email]{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}"
         "button,.btn{font:inherit;padding:.45rem 1rem;margin:.25rem 0;cursor:pointer}"
         ".note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}"
         "form{margin:1rem 0}form.inline{display:inline;margin:0}"
         "table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem .3rem;"
-        "border-bottom:1px solid #ddd;vertical-align:top}h2{margin-top:2rem}</style></head><body>"
-        f"<h1>{html.escape(title)}</h1>{body}</body></html>"
+        "border-bottom:1px solid #ddd;vertical-align:top}h2{margin-top:2rem}"
+        ".brand{display:flex;align-items:center;gap:.75rem}.brand img{flex:none}"
+        ".brand h1{margin:.5rem 0}</style></head><body>"
+        f"<header class=brand>{HEADER_IMG}<h1>{html.escape(title)}</h1></header>{body}</body></html>"
     )
     return HTMLResponse(doc, status_code=status, headers=_HEADERS)
 
