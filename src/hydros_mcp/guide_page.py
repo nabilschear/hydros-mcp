@@ -26,6 +26,14 @@ screenshot of the app so that it shows only the app's own labels. This is a
 public repo: a picture must never show a device or collective name, a serial
 number, a reading, a key or its name, or an account. Look at every pixel of a
 new one before it is committed.
+
+The other steps show sketches (`_sketch`) drawn by the page itself, with no
+image file: the setup page before and after sign-in, what to type in Claude,
+and a first question. A sketch is plain text in a frame, never a real link,
+button or box, so nothing in it can be pressed or typed in. The setup page
+sketches use the quoted constants below, so they change with the setup page.
+The Claude sketch is deliberately not a copy of Claude's own screen, which
+differs between accounts and changes.
 """
 
 from __future__ import annotations
@@ -36,7 +44,7 @@ from typing import NamedTuple
 from starlette.requests import Request
 from starlette.responses import Response
 
-from .brand import _HEADERS as _PICTURE_HEADERS, _asset
+from .brand import _HEADERS as _PICTURE_HEADERS, SVG_PATH, _asset
 from .config import DEFAULT_PROVIDER_NAME, MCP_PATH, Settings
 from .public_pages import TITLE, UNOFFICIAL, _CAN_CHANGE, _source_links
 from .setup_page import render
@@ -55,9 +63,11 @@ KEY_REFUSED = "HYDROS didn't accept that key with this server's provider."
 NO_KEY_YET = "No HYDROS device key is saved for this account yet."
 READ_ONLY_KEY = "HYDROS refused the change because this device key is read-only."
 SESSION_EXPIRED = "Your session expired."
+SETUP_TITLE = "HYDROS connector"
+NO_KEY_SAVED = "No device key is saved for your account yet."
 QUOTED = {
     "setup_page.py": (SIGN_IN_BUTTON, SAVE_BUTTON, DELETE_BUTTON, SAVED_NOTE,
-                      NOT_ON_LIST, KEY_REFUSED, SESSION_EXPIRED),
+                      NOT_ON_LIST, KEY_REFUSED, SESSION_EXPIRED, SETUP_TITLE, NO_KEY_SAVED),
     "tenants.py": (NO_KEY_YET,),
     "hydros.py": (READ_ONLY_KEY,),
 }
@@ -116,6 +126,59 @@ def _shot(key: str) -> str:
         f"loading=lazy alt='{html.escape(shot.alt, quote=True)}'>"
         f"<figcaption>{shot.caption}</figcaption></figure>"
     )
+
+
+def _sketch(label: str, body: str, caption: str) -> str:
+    """A drawing made of page markup: read aloud as one picture, nothing in it works."""
+    return (
+        f"<figure class=shot><div class=sketch role=img aria-label='{html.escape(label, quote=True)}'>"
+        f"{body}</div><figcaption>{caption}</figcaption></figure>"
+    )
+
+
+# The setup page's heading, as `render` draws it, at sketch size.
+_SETUP_HEAD = f"<span class=head><img src='{SVG_PATH}' width=24 height=24 alt=''>{SETUP_TITLE}</span>"
+
+
+def _setup_sketches() -> tuple[str, str, str]:
+    """The setup page before sign-in, with the key box, and after saving."""
+    before = _sketch(
+        f"The setup page before you sign in, with the {SIGN_IN_BUTTON} link outlined.",
+        _SETUP_HEAD + f"<span class='line link mark'>{SIGN_IN_BUTTON}</span>",
+        "The setup page before you sign in.")
+    box = _sketch(
+        f"The setup page after you sign in: a box for your device key and the {SAVE_BUTTON} "
+        "button, which is outlined.",
+        _SETUP_HEAD + f"<span class=line>{NO_KEY_SAVED}</span>"
+        "<span class=line>Your device key</span>"
+        "<span class=box>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;"
+        "&bull;&bull;&bull;&bull;</span>"
+        f"<span class='press mark'>{SAVE_BUTTON}</span>",
+        "After you sign in. The key shows as dots when you paste it.")
+    saved = _sketch(
+        "The setup page after saving, with a green line that says the key is saved.",
+        _SETUP_HEAD + f"<span class='line ok'>{SAVED_NOTE}</span>",
+        "After you save.")
+    return before, box, saved
+
+
+def _claude_sketch(connector: str) -> str:
+    return _sketch(
+        "A sketch of what to type in Claude: the name Hydros and this server's connector "
+        "address, then Add.",
+        "<span class=head>Add custom connector</span>"
+        "<span class=line>Name</span><span class=box>Hydros</span>"
+        f"<span class=line>Server address</span><span class='box mono'>{connector}</span>"
+        "<span class='press mark'>Add</span>",
+        "What to type. Claude's own box looks different, and it may ask for the address first.")
+
+
+_TRY_SKETCH = _sketch(
+    "A chat with Claude. The question asks for the tank's temperature right now, and Claude "
+    "answers with a reading.",
+    "<span class='bubble me'>What is my tank's temperature right now?</span>"
+    "<span class=bubble>Your tank is at 25.5 &deg;C right now.</span>",
+    "An example. Your answer has your own controller's reading.")
 
 
 def addresses(settings: Settings) -> dict[str, str]:
@@ -210,6 +273,7 @@ def guide_body(settings: Settings) -> str:
     ours = _provider_name(settings) == DEFAULT_PROVIDER_NAME
     provider_shot = _shot("provider") if ours else ""
     form_shot = _shot("form") if ours else ""
+    before, box, saved = _setup_sketches()
     return (
         "<p>This guide is for people invited to this server. It takes you from an invitation "
         "to asking Claude about your tank.</p>"
@@ -233,7 +297,7 @@ def guide_body(settings: Settings) -> str:
         "<li>A Claude account that can add a custom connector.</li>"
         "</ul>"
 
-        "<h2>Set it up</h2><ol>"
+        "<h2>Set it up</h2><ol class=steps>"
         "<li><b>Get on the list.</b> Tell the person who invited you which Google address you "
         "will sign in with, and wait until they say it is added.</li>"
         "<li><b>Make a device key in the HYDROS app.</b> One key covers a whole collective."
@@ -251,17 +315,28 @@ def guide_body(settings: Settings) -> str:
         f"<p>Type a <b>Key Name</b> such as Claude. {access}.</p>"
         + form_shot +
         "<p>Then press <b>Issue Key</b> and copy the key.</p></li>"
-        f"<li><b>Save the key on the setup page.</b> Open the <a href='/setup'>setup page</a>, "
-        f"press <b>{SIGN_IN_BUTTON}</b>, sign in with the address from step 1, paste the key "
-        f"and press <b>{SAVE_BUTTON}</b>. The server checks the key with one read and stores it "
-        f"encrypted. You should see &ldquo;{SAVED_NOTE}&rdquo;</li>"
-        "<li><b>Add the connector in Claude.</b> In Claude open <b>Customize</b>, then "
-        "<b>Connectors</b>, then <b>Add custom connector</b>. Name it Hydros, paste the "
-        "connector address from the table above, and add it. Then press <b>Connect</b> and "
-        "sign in with the same Google account. Claude moves these menus now and then; look "
-        "for Connectors in its settings if yours differ.</li>"
-        "<li><b>Try it.</b> In a new chat, ask &ldquo;What is my tank's temperature right "
-        "now?&rdquo; Claude should answer with your controller's own reading.</li>"
+        "<li><b>Save the key on the setup page.</b>"
+        f"<p>Open the <a href='/setup'>setup page</a>, press <b>{SIGN_IN_BUTTON}</b> and sign "
+        "in with the address from step 1.</p>"
+        + before +
+        f"<p>Paste the key and press <b>{SAVE_BUTTON}</b>. The server checks the key with one "
+        "read and stores it encrypted.</p>"
+        + box +
+        f"<p>You should see &ldquo;{SAVED_NOTE}&rdquo;</p>"
+        + saved +
+        "</li>"
+        "<li><b>Add the connector in Claude.</b>"
+        "<p>In Claude open <b>Customize</b>, then <b>Connectors</b>, then <b>Add custom "
+        "connector</b>. Name it Hydros, paste the connector address from the table above, and "
+        "add it. If Claude shows a choice of how to sign in, keep the one it picked.</p>"
+        + _claude_sketch(a["connector"]) +
+        "<p>Then press <b>Connect</b> and sign in with the same Google account. Claude moves "
+        "these menus now and then; look for Connectors in its settings if yours differ.</p></li>"
+        "<li><b>Try it.</b>"
+        "<p>In a new chat, ask &ldquo;What is my tank's temperature right now?&rdquo; Claude "
+        "should answer with your controller's own reading.</p>"
+        + _TRY_SKETCH +
+        "</li>"
         "</ol>"
 
         "<h2>Things to ask</h2><ul>"
