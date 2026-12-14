@@ -31,8 +31,9 @@ only needed once.
   environment all run in Google Cloud. Expected cost is about $0 a month (see
   [Costs](#costs)).
 
-> **Untested against a real controller.** The server was built from CoralVue's
-> API reference and tested against a fake API. See [What's untested](#whats-untested).
+> **Barely tested against a real controller.** The server was built from
+> CoralVue's API reference and tested against a fake API; the reading tools
+> have since run on one real system. See [What's untested](#whats-untested).
 
 ---
 
@@ -460,10 +461,10 @@ These tools only read, and work with any device key.
 | `hydros_device_info` | Which controller the key reaches |
 | `hydros_current_state` | Live inputs, outputs, alerts, Wi-Fi and SD card health (`section` = summary, inputs, outputs, health, alerts) |
 | `hydros_list_series` | Every logged sensor and output name, with when each was first and last seen |
-| `hydros_history` | Min, max, average, latest and gaps for up to 20 series over hours or days. Picks 10-minute, 2-hour or daily resolution by range |
+| `hydros_history` | Min, max, average, latest and gaps for up to 20 series over hours or days. Picks 10-minute, 2-hour or daily resolution by range. Names match whatever their capitals, and a renamed series comes back as one |
 | `hydros_on_periods` | Each on/off run of an output or switch (e.g. a water change drain or fill), with shortest, longest, average, median, and runs under a minute |
-| `hydros_sensor_flapping` | Ranks switches and level sensors by how often they change state quickly. Good for spotting a failing float or optical sensor |
-| `hydros_events` | The event log (alarms, mode changes, water change steps), filterable by text |
+| `hydros_sensor_flapping` | Ranks switches and level sensors by how often they really change state, and how quickly. Good for spotting a failing float or optical sensor. Inputs log their unchanged value about hourly; those repeats are not counted |
+| `hydros_events` | The event log: what each schedule did (water change and top-off steps, doses with amounts), boots and resets, filterable by text. HYDROS does not log alerts; `hydros_current_state` shows the ones active now |
 | `hydros_overrides` | Manual overrides currently in effect |
 | `hydros_controls` | Everything that can be controlled: each output and channel with its type and range, the one-off commands it offers, the operating modes, and any override in place |
 
@@ -543,7 +544,10 @@ output's range is 0 to 10000 it appears to be hundredths of a percent.
 by CoralVue): history 20 calls a minute, live state 10 a minute, state
 sessions 5 an hour. The server caches the
 live state for 30 seconds and reuses one state session for up to 6 hours,
-stored encrypted in Firestore so restarts don't burn sessions. Logs are kept
+stored encrypted in Firestore so restarts don't burn sessions. HYDROS refuses
+a history request that would return more than roughly 10,000 points; the
+server then fetches the range in shorter pieces, at most 12 requests for one
+question. Logs are kept
 33 days at 10-minute detail, 93 days at 2-hour detail and for events, and 365
 days at daily detail.
 
@@ -694,11 +698,14 @@ the repo except an optional, git-ignored `.env` for local runs.
 
 ## What's untested
 
-- **Nothing has run against a real controller or real keys.** The tests use a
-  fake HYDROS API built from CoralVue's reference. Field names may differ
-  slightly in practice, above all the exact layout of log points and how
-  water change steps show up in the event log. The parser accepts several
-  shapes, but expect a small fix after the first real run.
+- **The reading tools have run on one real system, and little else has.** The
+  tests use a fake HYDROS API built from CoralVue's reference. That first
+  real run showed what the reference doesn't say: a week of on/off history
+  is too much for one request, inputs log their unchanged value about hourly,
+  a renamed input keeps its old spelling in the series list, and the event
+  log holds schedule steps but no alerts. The handling of each was then
+  written and tested against the fake API only, so expect another small fix
+  or two on other controllers.
 - **The write tools have never changed a real controller.** They were built
   from CoralVue's API reference and tested against a fake API that follows it.
   Unproven in practice: the exact wording HYDROS uses when it refuses a

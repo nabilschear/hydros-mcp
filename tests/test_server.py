@@ -93,8 +93,11 @@ METADATA = [
 # Only this device key was "created with write access"; the friend's is read-only.
 WRITE_DEVICES = {DEVICE}
 # The fake controller: overrides in place, whether it is connected, and a forced error for writes.
+# max_points is the most points one log query may return before the fake answers 413, as the
+# real API does at roughly 10,000; rejected counts those answers. state_down makes the live
+# state fail.
 OVERRIDES: dict[str, dict] = {}
-FAKE = {"offline": False, "write_error": None}
+FAKE = {"offline": False, "write_error": None, "max_points": 10_000, "rejected": 0, "state_down": False}
 
 calls: list[tuple[str, str, dict]] = []
 # Every write request that reached the fake API: (method, raw path, JSON body or None, device key).
@@ -105,7 +108,7 @@ def reset_fake() -> None:
     calls.clear()
     writes.clear()
     OVERRIDES.clear()
-    FAKE.update(offline=False, write_error=None)
+    FAKE.update(offline=False, write_error=None, max_points=10_000, rejected=0, state_down=False)
 
 
 def _fake_write(request: httpx.Request, device: str) -> httpx.Response:
@@ -177,6 +180,8 @@ def handler(request: httpx.Request) -> httpx.Response:
     if provider not in PROVIDERS or device not in DEVICE_NAMES:
         return httpx.Response(401, json={"error": "Unauthorized"})
     if path == "/api/v1/device/state/session" and request.method == "POST":
+        if FAKE["state_down"]:
+            return httpx.Response(503, json={"error": "state unavailable"})
         return httpx.Response(200, json={
             "pollUrl": "https://api.coralvuehydros.com/api/v1/device/state?id=sess-1",
             "streamUrl": "https://state.api.coralvuehydros.com/api/v1/device/state/stream?id=sess-1",
@@ -190,20 +195,44 @@ def handler(request: httpx.Request) -> httpx.Response:
     if path == "/api/v1/device":
         return httpx.Response(200, json=[{"deviceId": "abc123", "friendlyName": DEVICE_NAMES[device], "type": "X4"}])
     if path == "/api/v1/device/logs/series":
+        # Like the real API, the list has one row for names that differ only in
+        # capitals, under the first spelling, and can be narrowed to a time window.
         res = params.get("resolution", "10m")
         src = EVENTS if res == "events" else SERIES
-        return httpx.Response(200, json={"resolution": res, "series": [
-            {"name": n, "type": s["type"], "sensorType": s["sensorType"],
-             "firstSeen": s["points"][0][0], "lastSeen": s["points"][-1][0]} for n, s in src.items()]})
+        lo = int(params["start"]) if params.get("start") else None
+        hi = int(params["end"]) if params.get("end") else None
+        rows: dict[str, dict] = {}
+        for n, s in src.items():
+            row = rows.setdefault(n.casefold(), {"name": n, "type": s["type"], "sensorType": s["sensorType"],
+                                                 "firstSeen": s["points"][0][0], "lastSeen": s["points"][-1][0]})
+            row["firstSeen"] = min(row["firstSeen"], s["points"][0][0])
+            row["lastSeen"] = max(row["lastSeen"], s["points"][-1][0])
+        listed = [r for r in rows.values()
+                  if (lo is None or r["lastSeen"] >= lo) and (hi is None or r["firstSeen"] < hi)]
+        return httpx.Response(200, json={"resolution": res, "series": listed})
     if path == "/api/v1/device/logs":
         res = params.get("resolution", "10m")
         src = EVENTS if res == "events" else SERIES
+        # Like the real API: names match the exact spelling, start is inclusive
+        # and end exclusive, a series with nothing in the range is left out, and
+        # too many points is a 413 with nothing returned.
         names = params.get("name")
-        chosen = {n: s for n, s in src.items() if not names or n in names.split(",")}
+        lo, hi = int(params["start"]), int(params["end"])
+        chosen = {}
+        for n, s in src.items():
+            if names and n not in names.split(","):
+                continue
+            points = [pt for pt in s["points"] if lo <= pt[0] < hi]
+            if points:
+                chosen[n] = {**s, "points": points}
+        total = sum(len(s["points"]) for s in chosen.values())
+        if total > FAKE["max_points"]:
+            FAKE["rejected"] += 1
+            return httpx.Response(413, json={"error": "Too much data: narrow the time range or request fewer series"})
         return httpx.Response(200, json={
-            "thingName": "abc123", "start": int(params["start"]), "end": int(params["end"]), "resolution": res,
+            "thingName": "abc123", "start": lo, "end": hi, "resolution": res,
             "resolutionMs": None if res == "events" else 600_000, "retentionDays": 33,
-            "points": sum(len(s["points"]) for s in chosen.values()), "series": chosen})
+            "points": total, "series": chosen})
     if path == "/api/v1/device/overrides":
         return httpx.Response(200, json={"status": "delivered", "updatedAt": NOW, "overrides": dict(OVERRIDES)})
     if path == "/api/v1/device/overrides/metadata":

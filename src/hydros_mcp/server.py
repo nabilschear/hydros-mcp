@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import secrets
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
@@ -55,14 +56,21 @@ Good starting points:
 - hydros_current_state: live readings, output levels and alerts right now.
 - hydros_list_series: names of every logged sensor/output, with when each last reported.
 - hydros_history: values over time for chosen series (temperature, pH, salinity, levels...).
+  Names match whatever their capitals, and a renamed series comes back as one.
 - hydros_on_periods: how long an output or switch stayed on each time (e.g. auto water
   change drain/fill, ATO pump, a water level sensor), to spot slow or stuck cycles.
 - hydros_sensor_flapping: which on/off sensors (float or optical level sensors) bounce,
-  which have gone quiet, ranked.
-- hydros_events: the controller's event log (schedule changes, alerts and similar).
+  which have gone quiet, ranked. Counts real changes only: inputs also log their unchanged
+  value about hourly, and those repeats are not changes.
+- hydros_events: the controller's event log: what each schedule did (water change and
+  top-off steps, doses with amounts), boots and resets. Alerts are not in it and HYDROS
+  keeps no alert history; hydros_current_state shows the alerts active now.
 - hydros_controls: every output and mode that can be controlled, the values and commands
   each accepts, and which overrides are in place now.
-Units: temperature °C, salinity PSU, ORP mV, flow L/h. Output levels are percent.
+Units: temperature °C, salinity PSU, alkalinity dKH, ORP mV, flow L/h, whatever display
+units the controller is set to. Alert text comes from the controller in its display units
+(for example salinity as SG), so a number in an alert can differ from the reading beside
+it. Output levels are percent.
 """
 
 READ_ONLY_INSTRUCTIONS = """
@@ -126,6 +134,73 @@ def _pick_resolution(span_ms: int) -> str:
     if days <= 60:
         return "2h"
     return "1d"
+
+
+# Inputs log their unchanged value about hourly. This much history before a
+# window tells what each on/off series was showing when the window opened, so
+# its first point inside the window is not mistaken for a change.
+_LOOK_BACK_MS = 3 * 3_600_000
+_TEN_MINUTE_RETENTION_MS = 33 * 86_400_000
+
+_NO_DATA_NOTE = (
+    "No points in this window at this resolution. Names match whatever their capitals, so check "
+    "the spelling against hydros_list_series. A listed series can still be empty here: look at its "
+    "lastSeen, or try a longer window."
+)
+_EVENTS_NOTE = (
+    "The event log holds what each schedule did (water change and top-off steps, doses with "
+    "amounts), boots and resets. HYDROS does not log alerts and has no alert history: "
+    "hydros_current_state(section='alerts') shows the alerts active now."
+)
+_ON_OFF_NOTE = (
+    "changes counts real changes of value. Inputs also log their unchanged value about hourly "
+    "(outputs log changes only); those repeats are in reports, not in changes."
+)
+
+
+def _look_back(start_ms: int) -> int:
+    """Where to start fetching on/off data for a window that opens at start_ms."""
+    oldest = now_ms() - _TEN_MINUTE_RETENTION_MS
+    return start_ms if start_ms <= oldest else max(start_ms - _LOOK_BACK_MS, oldest)
+
+
+def _distinct(names: list[str]) -> list[str]:
+    """The names in order, keeping the first of any that differ only in capitals."""
+    seen: dict[str, str] = {}
+    for name in names:
+        seen.setdefault(name.casefold(), name)
+    return list(seen.values())
+
+
+async def _fetch(hc: HydrosClient, start_ms: int, end_ms: int, resolution: str,
+                 names: list[str]) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Log data for the asked names, whatever capitals HYDROS filed each under.
+
+    HYDROS files points under the exact name the input or output had at the
+    time, and its name filter matches the exact spelling only. So every known
+    spelling of each name is asked for, and the answers are joined under the
+    name as asked. Returns the answer's header and {asked name: series} for the
+    names that have points.
+    """
+    spellings = await hc.series_spellings()
+    asked = _distinct(names)
+    variants = {n: list(dict.fromkeys([n, *spellings.get(n.casefold(), [])])) for n in asked}
+    query = [v for n in asked for v in variants[n]]
+    head: dict[str, Any] = {}
+    raw: dict[str, Any] = {}
+    for i in range(0, len(query), 100):
+        data = await hc.query_logs(start_ms, end_ms, resolution, query[i:i + 100])
+        if isinstance(data, dict):
+            head = head or data
+            raw.update(data.get("series") or {})
+    found: dict[str, dict[str, Any]] = {}
+    for n in asked:
+        parts = [(v, raw[v]) for v in variants[n] if isinstance(raw.get(v), dict) and raw[v].get("points")]
+        if len(parts) == 1 and parts[0][0] == n:
+            found[n] = parts[0][1]
+        elif parts:
+            found[n] = analysis.merge_spellings(parts)
+    return head, found
 
 
 def caller_email() -> str | None:
@@ -249,7 +324,10 @@ def create_server(
         """Live state: operating mode, every input reading (probes, level sensors, floats),
         every output level as percent with overrides/alerts (multi-channel outputs such as
         auto water change show drain/fill channels), and per-unit health (WiFi, bus power).
-        The snapshot can be up to ~20 minutes old if the controller stopped reporting."""
+        The snapshot can be up to ~20 minutes old if the controller stopped reporting.
+        Readings are in HYDROS's fixed units (°C, PSU, dKH, mV, L/h); alert text is the
+        controller's own, in its display units (for example salinity as SG), so the two can
+        show different numbers for the same thing. Past alerts are not kept anywhere."""
 
         async def run():
             doc = await (await client()).get_state()
@@ -276,8 +354,9 @@ def create_server(
         ] = None,
     ) -> Any:
         """Every logged series (sensor, output or input) with its type, unit and when it was
-        first and last seen. Use the names with hydros_history and hydros_on_periods. A series
-        whose 'lastSeen' is old has stopped reporting."""
+        first and last seen. Use the names with hydros_history and hydros_on_periods (capitals
+        do not matter there; a renamed input or output is listed under its first spelling). A
+        series whose 'lastSeen' is old has stopped reporting."""
 
         async def run():
             start = now_ms() - int(active_within_days * 86_400_000) if active_within_days else None
@@ -311,29 +390,36 @@ def create_server(
         max_points_per_series: Annotated[int, Field(ge=5, le=500)] = 60,
     ) -> Any:
         """Values over time for chosen series, with min/max/mean, latest value, gaps in
-        reporting, and an evenly thinned list of points. Retention: 10m data 33 days,
-        2h data 93 days, 1d data 365 days. Default window: last 24 hours."""
+        reporting, and an evenly thinned list of points. For an on/off series: its real
+        changes (inputs also log their unchanged value about hourly; those repeats are
+        counted as reports, not changes). Names match whatever their capitals, and a series
+        that was renamed comes back as one, with 'loggedAs' giving the spellings. Retention:
+        10m data 33 days, 2h data 93 days, 1d data 365 days. Default window: last 24 hours."""
 
         async def run():
             if not names or len(names) > 20:
                 raise HydrosError(None, "Give between 1 and 20 series names")
             s, e = _window(hours, days, start, end, default_hours=24)
             res = _pick_resolution(e - s) if resolution == "auto" else resolution
-            data = await (await client()).query_logs(s, e, res, names)
-            interval = (data or {}).get("resolutionMs")
-            found = (data or {}).get("series") or {}
+            # On/off points are only in the 10m data; fetch a little earlier to know where each stood.
+            fetch_from = _look_back(s) if res == "10m" else s
+            asked = _distinct(names)
+            head, found = await _fetch(await client(), fetch_from, e, res, asked)
+            interval = head.get("resolutionMs")
+            summaries = [
+                analysis.summarize_series(n, found[n], tz, max_points_per_series, interval, since_ms=s)
+                for n in asked if n in found
+            ]
             result = {
                 "window": {"start": analysis.fmt_ts(s, tz), "end": analysis.fmt_ts(e, tz)},
                 "resolution": res,
-                "retentionDays": (data or {}).get("retentionDays"),
-                "series": [
-                    analysis.summarize_series(n, found[n], tz, max_points_per_series, interval)
-                    for n in names if n in found
-                ],
+                "retentionDays": head.get("retentionDays"),
+                "series": [x for x in summaries if x["pointCount"]],
             }
-            missing = [n for n in names if n not in found]
+            missing = [n for n in asked if n not in found] + [x["name"] for x in summaries if not x["pointCount"]]
             if missing:
                 result["noDataFor"] = missing
+                result["noDataNote"] = _NO_DATA_NOTE
             return result
 
         return await call(run)
@@ -347,28 +433,32 @@ def create_server(
         """For outputs and on/off inputs: each period it was on, with start, end and duration,
         plus shortest/longest/average/median on-time. Use it to see how long auto water change
         drain and fill steps, ATO top-offs or a pump actually ran, and whether they are getting
-        longer. Multi-channel outputs may log each channel as its own series; check
-        hydros_list_series for the names."""
+        longer. 'changes' counts real changes of value, the same count hydros_sensor_flapping
+        gives. Multi-channel outputs may log each channel as its own series; check
+        hydros_list_series for the names (capitals do not matter)."""
 
         async def run():
             if not names or len(names) > 10:
                 raise HydrosError(None, "Give between 1 and 10 series names")
             e = now_ms()
             s = e - int(days * 86_400_000)
-            data = await (await client()).query_logs(s, e, "10m", names)
-            found = (data or {}).get("series") or {}
+            asked = _distinct(names)
+            _, found = await _fetch(await client(), _look_back(s), e, "10m", asked)
             reports = [
-                analysis.run_report(n, found[n], e, tz, max_runs=max_periods)
-                for n in names if n in found
+                analysis.run_report(n, found[n], e, tz, max_runs=max_periods, since_ms=s)
+                for n in asked if n in found
             ]
             result: dict[str, Any] = {
                 "window": {"start": analysis.fmt_ts(s, tz), "end": analysis.fmt_ts(e, tz)},
                 "series": reports,
-                "note": "On means a value above 0 (outputs report 0-100%, switches 0/1).",
+                "note": "On means a value above 0 (outputs report 0-100%, switches 0/1). A period marked "
+                        "startedEarlier was already on when the data fetched begins, so its true start "
+                        "is not known and it is left out of the durations.",
             }
-            missing = [n for n in names if n not in found]
+            missing = [n for n in asked if n not in found]
             if missing:
                 result["noDataFor"] = missing
+                result["noDataNote"] = _NO_DATA_NOTE
             return result
 
         return await call(run)
@@ -381,37 +471,46 @@ def create_server(
         ] = 72,
     ) -> Any:
         """Ranks every on/off series (float switches, optical water level sensors, leak
-        sensors and also outputs) by how often it changed and how many changes came within
-        10 minutes of the previous one. Bouncing level sensors rank high; sensors that have
-        not changed in a long time are listed as quiet (possibly stuck or simply stable)."""
+        sensors and also outputs) by how often it really changed and how many changes came
+        within 10 minutes of the previous one. Bouncing level sensors rank high. Series with
+        no change for quiet_after_hours (or in the whole window, when that is shorter) are
+        listed as quiet: possibly stuck, or simply stable. Inputs log their unchanged value
+        about hourly; those repeats are counted as 'reports', never as changes, so a quiet
+        input with 0 reports has stopped reporting altogether."""
 
         async def run():
             e = now_ms()
             s = e - int(days * 86_400_000)
             hc = await client()
             listing = await hc.list_series("10m", start_ms=s)
-            onoff = [x.get("name") for x in (listing or {}).get("series") or []
-                     if x.get("sensorType") in ("bool", "enum") and x.get("name")]
+            onoff = _distinct([x.get("name") for x in (listing or {}).get("series") or []
+                               if x.get("sensorType") in ("bool", "enum") and x.get("name")])
             if not onoff:
                 return {"note": "No on/off series found in this window."}
-            results = []
-            for i in range(0, len(onoff), 100):
-                data = await hc.query_logs(s, e, "10m", onoff[i:i + 100])
-                for name, series in ((data or {}).get("series") or {}).items():
-                    score = analysis.flapping_score(series)
-                    last = score.pop("lastChange")
-                    score["name"] = name
-                    score["lastChange"] = analysis.fmt_ts(last, tz)
-                    score["hoursSinceLastChange"] = round((e - last) / 3_600_000, 1) if last else None
-                    results.append(score)
-            results.sort(key=lambda r: (r["changesWithin10MinOfPrevious"], r["changes"]), reverse=True)
-            quiet = [r["name"] for r in results
-                     if r["hoursSinceLastChange"] is None or r["hoursSinceLastChange"] > quiet_after_hours]
-            seen = {r["name"] for r in results}
+            _, found = await _fetch(hc, _look_back(s), e, "10m", onoff)
+            quiet_ms = min(quiet_after_hours * 3_600_000, e - s)
+            ranked, quiet = [], []
+            for name in onoff:
+                score = analysis.flapping_score(found.get(name) or {}, since_ms=s, tz=tz)
+                last = score.pop("lastChange")
+                if score["changes"]:
+                    ranked.append({
+                        "name": name, **score, "lastChange": analysis.fmt_ts(last, tz),
+                        "hoursSinceLastChange": round((e - last) / 3_600_000, 1),
+                    })
+                if last is None or e - last > quiet_ms:
+                    row = {"name": name, "reports": score["reports"]}
+                    if last is not None:
+                        row["lastChange"] = analysis.fmt_ts(last, tz)
+                    quiet.append(row)
+            ranked.sort(key=lambda r: (r["changesWithin10MinOfPrevious"], r["changes"]), reverse=True)
             return {
                 "window": {"start": analysis.fmt_ts(s, tz), "end": analysis.fmt_ts(e, tz)},
-                "ranked": results,
-                "quiet": quiet + [n for n in onoff if n not in seen],
+                "seriesChecked": len(onoff),
+                "ranked": ranked,
+                "quiet": quiet,
+                "quietMeans": f"no real change in the last {analysis.fmt_duration(quiet_ms / 1000)}",
+                "note": _ON_OFF_NOTE,
             }
 
         return await call(run)
@@ -422,8 +521,11 @@ def create_server(
         contains: Annotated[str | None, Field(description="Only events whose text contains this (case-insensitive)")] = None,
         limit: Annotated[int, Field(ge=1, le=500)] = 100,
     ) -> Any:
-        """The controller's event log (kept 93 days): schedule changes, alerts and similar
-        messages, newest first."""
+        """The controller's event log (kept 93 days), newest first: what each schedule did
+        (water change and top-off steps, doses with amounts), boots and resets. Each event
+        carries the name of the schedule or source it came from. Alerts are NOT in this log,
+        and HYDROS keeps no alert history: an empty search for 'alert' says nothing about
+        alerts. hydros_current_state(section='alerts') shows the alerts active now."""
 
         async def run():
             e = now_ms()
@@ -443,7 +545,8 @@ def create_server(
                 r["time"] = analysis.fmt_ts(r.pop("time_ms"), tz)
                 if r["value"] is None:
                     r.pop("value")
-            return {"count": len(rows), "events": rows[:limit]}
+            sources = dict(Counter(r["series"] for r in rows).most_common())
+            return {"count": len(rows), "sources": sources, "events": rows[:limit], "note": _EVENTS_NOTE}
 
         return await call(run)
 
