@@ -1,0 +1,67 @@
+# Runs the tests and a dependency audit on every pull request, on every push
+# to main, and once a week (so a newly published advisory shows up even when
+# nobody is pushing). It only checks: it never deploys and holds no secrets.
+# Deploys stay in Google Cloud Build (cloudbuild.yaml).
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 15 * * 1"  # Mondays, 15:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Not actions/checkout: this repository uses SHA-256 object names, and
+      # checkout starts a SHA-1 repository, so its fetch of the commit fails
+      # ("couldn't find remote ref"). The repository is public, so a plain
+      # fetch needs no token and leaves no credentials behind.
+      - name: Check out the commit
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install, with the pinned versions the server is built with
+        run: pip install -q -c constraints.txt ".[dev]"
+      - name: Run the tests
+        run: python -m pytest -q
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Not actions/checkout: this repository uses SHA-256 object names, and
+      # checkout starts a SHA-1 repository, so its fetch of the commit fails
+      # ("couldn't find remote ref"). The repository is public, so a plain
+      # fetch needs no token and leaves no credentials behind.
+      - name: Check out the commit
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install the audit tool
+        run: pip install -q pip-audit==2.10.1
+      - name: Check every pinned dependency for known vulnerabilities
+        run: pip-audit -r constraints.txt --no-deps --disable-pip
