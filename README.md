@@ -264,12 +264,16 @@ which this one does, and fails with "couldn't find remote ref".)
    Build trigger named `hydros-mcp-deploy-hook` that holds a copy of
    `cloudbuild.yaml`. If it finds the older trigger `hydros-mcp-deploy` from
    the GitHub connection, it offers to delete it.
-2. The script ends by printing a long address. In the GitHub repo, go to
+2. The script saves a long address in `~/hydros-mcp-webhook-address.txt`
+   and doesn't show it on screen. Show it with
+   `cat ~/hydros-mcp-webhook-address.txt`, then in the GitHub repo go to
    **Settings → Webhooks → Add webhook** and fill in:
    - **Payload URL:** that address
    - **Content type:** `application/json`
    - **Secret:** leave empty
    - **Which events:** Just the push event
+
+   Then delete the file: `rm ~/hydros-mcp-webhook-address.txt && clear`.
 3. Test it: push or merge any small change to `main`, then watch **Cloud
    Build → History**. GitHub's webhook page also shows each delivery and
    Cloud Build's answer under **Recent Deliveries**.

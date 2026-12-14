@@ -4,8 +4,9 @@
 #   bash deploy/auto-deploy.sh
 #
 # It makes a webhook trigger in Cloud Build that holds a copy of
-# cloudbuild.yaml, a secret and an API key for the webhook address, and prints
-# that address for you to paste into the GitHub repo's webhook settings.
+# cloudbuild.yaml, a secret and an API key for the webhook address, and saves
+# that address in a file in your home folder, for you to paste into the GitHub
+# repo's webhook settings. The address is never shown on screen by this script.
 # Safe to re-run: the secret and key are kept, and the trigger is made again
 # from the current cloudbuild.yaml, so re-run it after changing that file.
 #
@@ -92,26 +93,38 @@ say "4/4 An API key that can only call Cloud Build"
 if gcloud services api-keys describe "$KEY_ID" >/dev/null 2>&1; then
   echo "Already exists."
 else
-  gcloud services api-keys create --key-id="$KEY_ID" --display-name="hydros-mcp deploy webhook" \
-    --api-target=service=cloudbuild.googleapis.com
+  # gcloud's own output for this command includes the new key, so it is kept
+  # off the screen unless the command fails.
+  if ! KEY_OUT="$(gcloud services api-keys create --key-id="$KEY_ID" \
+      --display-name="hydros-mcp deploy webhook" \
+      --api-target=service=cloudbuild.googleapis.com 2>&1)"; then
+    printf '%s\n' "$KEY_OUT"
+    exit 1
+  fi
+  echo "Created."
 fi
 API_KEY="$(gcloud services api-keys get-key-string "$KEY_ID" --format='value(keyString)')"
 SECRET_VALUE="$(gcloud secrets versions access "$SECRET_VERSION" --secret="$SECRET")"
 
+ADDRESS_FILE="${HOME}/hydros-mcp-webhook-address.txt"
+( umask 077
+  printf '%s\n' "https://cloudbuild.googleapis.com/v1/projects/${PROJECT_ID}/locations/${REGION}/triggers/${TRIGGER}:webhook?key=${API_KEY}&secret=${SECRET_VALUE}&trigger=${TRIGGER}&projectId=${PROJECT_ID}" > "$ADDRESS_FILE" )
+
 say "Last step, on GitHub"
 cat <<EOF
-Open ${SOURCE}/settings/hooks/new and fill in:
+The webhook address is saved in ${ADDRESS_FILE} (only you can read it).
+It isn't shown here. Treat it like a password and don't paste it anywhere but
+GitHub: whoever has it can start a test-and-deploy of whatever is on main.
 
-  Payload URL:   the address below
-  Content type:  application/json
-  Secret:        leave empty
-  Events:        Just the push event
+1. Show it:   cat ${ADDRESS_FILE}
+2. Open ${SOURCE}/settings/hooks/new and fill in:
 
-https://cloudbuild.googleapis.com/v1/projects/${PROJECT_ID}/locations/${REGION}/triggers/${TRIGGER}:webhook?key=${API_KEY}&secret=${SECRET_VALUE}&trigger=${TRIGGER}&projectId=${PROJECT_ID}
+     Payload URL:   that address
+     Content type:  application/json
+     Secret:        leave empty
+     Events:        Just the push event
 
-Treat that address like a password and don't paste it anywhere else: whoever
-has it can start a test-and-deploy of whatever is on main. Type "clear" when
-you're done so it leaves the screen.
+3. Delete the file and clear the screen:   rm ${ADDRESS_FILE} && clear
 
 To test: merge or push a small change to main, then watch Cloud Build > History.
 EOF
