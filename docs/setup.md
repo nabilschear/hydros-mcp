@@ -200,7 +200,8 @@ your own fork.
 key, and the setup page at `https://…run.app/setup` to replace your own
 device key. Re-running `bash deploy/setup.sh` (answer `y` when it asks to
 replace a secret) still works, and is the way to replace the Google client
-secret or the server secret.
+secret. The server secret has its own steps:
+[Replacing the server secret](security.md#replacing-the-server-secret).
 
 ## 4. Turn on auto-deploy from GitHub
 

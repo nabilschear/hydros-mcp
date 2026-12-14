@@ -237,11 +237,16 @@ def create_server(
                         "account saves its own device key on the setup page. Remove it from the service.")
         base = build_base_store(settings)
         storage = build_storage(settings, base)
-        keys = DeviceKeyStore(build_device_key_storage(settings, base), settings.server_secret or "")
+        if settings.previous_secret:
+            log.warning("SERVER_SECRET_PREVIOUS is set: records saved under the previous server secret are "
+                        "moved to the current one as they are read. Remove it once the admin page has been "
+                        "opened (docs/security.md, 'Replacing the server secret').")
+        keys = DeviceKeyStore(build_device_key_storage(settings, base), settings.server_secret or "",
+                              settings.previous_secret)
         admin_store = build_admin_storage(settings, base)
         access = AccessList(admin_store, settings.allowed_emails, settings.admins)
         provider = ProviderKeyStore(admin_store, settings.provider_key)
-        usage = UsageLog(admin_store, keys.user_id)
+        usage = UsageLog(admin_store, keys.user_id, previous_user_id=keys.previous_user_id)
         auth = build_auth(settings, storage, access)
     elif settings.auth_mode not in ("google", "none"):
         raise SystemExit("AUTH_MODE must be 'google' or 'none'")

@@ -103,9 +103,10 @@ What it can't do, and why:
   Publish the sign-in app once instead ([see here](setup.md#publish-the-sign-in-app)), or add test users in the
   console; the page links there.
 - **Replace the Google client secret or the server secret.** The client
-  secret has to be made in the console anyway, and changing the server secret
-  would sign everyone out and make every stored key unreadable. Re-run
-  `setup.sh` for those.
+  secret has to be made in the console anyway (re-run `setup.sh` for it), and
+  the server secret is what protects everything this page saves, so it is
+  changed from Cloud Shell:
+  [Replacing the server secret](security.md#replacing-the-server-secret).
 
 **How the allow-list is stored.** `ALLOWED_EMAILS` seeds it the first time
 the server starts. From then on it lives in Firestore, encrypted like the

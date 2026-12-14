@@ -62,6 +62,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `GOOGLE_CLOUD_PROJECT` | | Project ID, only used to link the admin page to the right console page. `setup.sh` sets it |
 | `OWNER_EMAILS` | first of `ALLOWED_EMAILS` | The owner's account(s). Only the default for `ADMIN_EMAILS`; it gives no device key |
 | `SERVER_SECRET` | | 32+ random characters; signs tokens, encrypts stored state |
+| `SERVER_SECRET_PREVIOUS` | | Only while [replacing the server secret](security.md#replacing-the-server-secret): the old one, so records saved under it are still read and moved to the new one |
 | `OAUTH_STORAGE` | `firestore` | `firestore` or `memory` |
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |
 | `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |

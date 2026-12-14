@@ -68,6 +68,9 @@ in the `main` ruleset stops a pull request merging while either is red.
   and Secret Manager, Google sign-in through Claude's custom connector, and
   a device key saved on the setup page all work there. `setup.sh` as it
   stands now hasn't been run start to finish in a new project.
+- Replacing the server secret (`SERVER_SECRET_PREVIOUS`) is tested against
+  in-memory and fake Firestore stores only. The Cloud Shell commands for it
+  follow Google's documentation and haven't been run in a real project.
 - Auto-deploy works in that project: `deploy/auto-deploy.sh` created the
   webhook trigger, and a merge to `main` was then tested, built and deployed
   by itself. Not yet seen: a merge whose tests fail in the build, which

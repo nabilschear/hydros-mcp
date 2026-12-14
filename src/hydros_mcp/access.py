@@ -170,11 +170,16 @@ def check_provider_key_format(provider_key: str) -> str | None:
 
 
 class UsageLog:
-    """When each person last used a tool. Keyed by a hash of the email."""
+    """When each person last used a tool. Keyed by a hash of the email.
 
-    def __init__(self, store: AsyncKeyValue | None, user_id: Callable[[str], str], every: float = 600.0) -> None:
+    `previous_user_id` says where a person's time was filed before the server
+    secret was replaced (None when it wasn't); a time found there is moved."""
+
+    def __init__(self, store: AsyncKeyValue | None, user_id: Callable[[str], str], every: float = 600.0,
+                 previous_user_id: Callable[[str], str | None] | None = None) -> None:
         self._store = store
         self._user_id = user_id
+        self._previous_user_id = previous_user_id or (lambda email: None)
         self._every = every
         self._written: dict[str, float] = {}
 
@@ -190,13 +195,23 @@ class UsageLog:
             self._written.clear()
         try:
             await self._store.put(key=uid, collection=_USAGE_COLLECTION, value={"lastUsed": int(now)})
+            old = self._previous_user_id(email)
+            if old is not None:
+                await self._store.delete(key=old, collection=_USAGE_COLLECTION)
         except Exception:  # noqa: BLE001 - usage notes must never break a tool call
             self._written.pop(uid, None)
 
     async def last_used(self, email: str) -> int | None:
         if self._store is None:
             return None
-        record = await self._store.get(key=self._user_id(email), collection=_USAGE_COLLECTION)
+        uid = self._user_id(email)
+        record = await self._store.get(key=uid, collection=_USAGE_COLLECTION)
+        old = self._previous_user_id(email)
+        if record is None and old is not None:
+            record = await self._store.get(key=old, collection=_USAGE_COLLECTION)
+            if record is not None:
+                await self._store.put(key=uid, collection=_USAGE_COLLECTION, value=record)
+                await self._store.delete(key=old, collection=_USAGE_COLLECTION)
         return int(record["lastUsed"]) if record and record.get("lastUsed") else None
 
     async def forget(self, email: str) -> None:
@@ -204,3 +219,6 @@ class UsageLog:
         self._written.pop(uid, None)
         if self._store is not None:
             await self._store.delete(key=uid, collection=_USAGE_COLLECTION)
+            old = self._previous_user_id(email)
+            if old is not None:
+                await self._store.delete(key=old, collection=_USAGE_COLLECTION)

@@ -111,6 +111,11 @@ class Settings:
 
     # Random secret used to sign tokens and encrypt stored OAuth state
     server_secret: str | None = None
+    # The secret that was in use before SERVER_SECRET was replaced. Set only
+    # while changing over: records saved under it are still read, and are
+    # saved again under the new secret as they are read (`docs/security.md`,
+    # "Replacing the server secret"). It never signs or encrypts anything new.
+    server_secret_previous: str | None = None
 
     # Where OAuth state is kept: "firestore" (Cloud Run) or "memory" (local)
     storage: str = "firestore"
@@ -154,6 +159,7 @@ class Settings:
             admin_emails=admins,
             gcp_project=_env("GOOGLE_CLOUD_PROJECT"),
             server_secret=_env("SERVER_SECRET"),
+            server_secret_previous=_env("SERVER_SECRET_PREVIOUS"),
             storage=(_env("OAUTH_STORAGE", "firestore") or "firestore").lower(),
             firestore_database=_env("FIRESTORE_DATABASE"),
             display_tz=_env("DISPLAY_TZ", "UTC") or "UTC",
@@ -169,6 +175,12 @@ class Settings:
         connector address, the logo) is built from this, so moving to another
         domain is one change: the BASE_URL setting."""
         return (self.base_url or "").strip().rstrip("/")
+
+    @property
+    def previous_secret(self) -> str | None:
+        """SERVER_SECRET_PREVIOUS, or None when it is unset or the same as SERVER_SECRET."""
+        old = self.server_secret_previous
+        return old if old and self.server_secret and old != self.server_secret else None
 
     @property
     def signed_in(self) -> bool:

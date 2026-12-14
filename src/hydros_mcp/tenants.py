@@ -63,14 +63,26 @@ def known_access(saved: dict[str, Any] | None) -> str | None:
 
 
 class DeviceKeyStore:
-    """Per-user device keys, encrypted at rest."""
+    """Per-user device keys, encrypted at rest.
 
-    def __init__(self, store: AsyncKeyValue, server_secret: str) -> None:
+    A person's record is filed under a hash of their address keyed with the
+    server secret. While the secret is being replaced (`previous_secret`), a
+    record still filed under the old secret's hash is found there and moved to
+    the new one, so nobody has to save their key again."""
+
+    def __init__(self, store: AsyncKeyValue, server_secret: str, previous_secret: str | None = None) -> None:
         self._store = store
         self._secret = server_secret
+        self._previous = previous_secret if previous_secret and previous_secret != server_secret else None
 
     def user_id(self, email: str) -> str:
         return _digest(self._secret, "hydros-mcp/user-id/v1", email.strip().lower())
+
+    def previous_user_id(self, email: str) -> str | None:
+        """Where this person's records were filed under the previous secret, if one is set."""
+        if self._previous is None:
+            return None
+        return _digest(self._previous, "hydros-mcp/user-id/v1", email.strip().lower())
 
     def log_id(self, email: str) -> str:
         """How a person appears in the record of changes: the start of their
@@ -78,7 +90,15 @@ class DeviceKeyStore:
         return self.user_id(email)[:12]
 
     async def get(self, email: str) -> dict[str, Any] | None:
-        return await self._store.get(key=self.user_id(email), collection=_KEYS_COLLECTION)
+        uid = self.user_id(email)
+        record = await self._store.get(key=uid, collection=_KEYS_COLLECTION)
+        old = self.previous_user_id(email)
+        if record is None and old is not None:
+            record = await self._store.get(key=old, collection=_KEYS_COLLECTION)
+            if record is not None:
+                await self._store.put(key=uid, value=record, collection=_KEYS_COLLECTION)
+                await self._store.delete(key=old, collection=_KEYS_COLLECTION)
+        return record
 
     async def put(self, email: str, device_key: str, device_name: str | None) -> None:
         """Save (or replace) a person's key.
@@ -88,6 +108,7 @@ class DeviceKeyStore:
         therefore starts with it unknown; `note_access` fills it in."""
         record = {"deviceKey": device_key, "deviceName": device_name or "", "savedAt": int(time.time())}
         await self._store.put(key=self.user_id(email), value=record, collection=_KEYS_COLLECTION)
+        await self._delete_previous(email)
 
     async def note_access(self, email: str, device_key: str, level: str) -> None:
         """Remember what HYDROS showed about a key's access: "read" or "write".
@@ -104,7 +125,15 @@ class DeviceKeyStore:
                               collection=_KEYS_COLLECTION)
 
     async def delete(self, email: str) -> bool:
-        return bool(await self._store.delete(key=self.user_id(email), collection=_KEYS_COLLECTION))
+        gone = bool(await self._store.delete(key=self.user_id(email), collection=_KEYS_COLLECTION))
+        return bool(await self._delete_previous(email)) or gone
+
+    async def _delete_previous(self, email: str) -> bool:
+        """Remove a record still filed under the previous secret, so it can't come back."""
+        old = self.previous_user_id(email)
+        if old is None:
+            return False
+        return bool(await self._store.delete(key=old, collection=_KEYS_COLLECTION))
 
 
 class Tenants:
