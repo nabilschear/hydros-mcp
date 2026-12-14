@@ -19,7 +19,7 @@ The API needs two keys, sent together on every call.
 | Key | What it is | Where to get it |
 |---|---|---|
 | **Provider key** (`hydros_provider_…`) | Identifies the app calling the API | Request one through the access form on CoralVue's developer site, <https://developers.api.coralvuehydros.com>. CoralVue reviews requests, so approval isn't guaranteed and may take a while. |
-| **Device key** | Grants access to one controller | HYDROS app → the menu at the top right → **Device Properties** → **Manage Device Keys** at the bottom of that screen (some versions say Manage API Keys) → add a key. On the **Issue Device Key** screen you pick the provider, type a **Key Name** and set **Permissions**. You pick its access there, read or write, and it can't be changed later. **Read only** is the safe choice. Pick write access only if you want Claude to be able to change things on this controller ([what that allows](changing-things.md)). |
+| **Device key** | Grants access to one controller | HYDROS app → the menu at the top right → **Device Properties** → **Manage Device Keys** at the bottom of that screen (some versions say Manage API Keys) → the round **+** to add a key. On the **Issue Device Key** screen you pick the provider, type a **Key Name** and set **Permissions**. You pick its access there, read or write, and it can't be changed later. **Read only** is the safe choice. Pick write access only if you want Claude to be able to change things on this controller ([what that allows](changing-things.md)). |
 
 Keep both keys somewhere safe (a password manager). The provider key goes
 into Cloud Shell in step 3, straight into Google Secret Manager. The device

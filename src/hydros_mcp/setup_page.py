@@ -111,7 +111,10 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector") -> HTM
         "table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.4rem .3rem;"
         "border-bottom:1px solid #ddd;vertical-align:top}h2{margin-top:2rem}"
         ".brand{display:flex;align-items:center;gap:.75rem}.brand img{flex:none}"
-        ".brand h1{margin:.5rem 0}</style></head><body>"
+        ".brand h1{margin:.5rem 0}"
+        ".shot{margin:.5rem 0 1.25rem}.shot img{display:block;max-width:100%;height:auto;"
+        "border:1px solid #ccc;border-radius:.5rem}.shot figcaption{color:#555;font-size:.9rem}"
+        "</style></head><body>"
         f"<header class=brand>{HEADER_IMG}<h1>{html.escape(title)}</h1></header>{body}</body></html>"
     )
     return HTMLResponse(doc, status_code=status, headers=_HEADERS)
@@ -257,7 +260,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             "<input id=k type=password name=device_key autocomplete=off required minlength=8 maxlength=512>"
             "<p class=note>In the HYDROS app: the menu at the top right, Device Properties, Manage "
             "Device Keys at the bottom, "
-            "add a key, pick this server's provider, and choose its access. "
+            "tap + to add a key, pick this server's provider, and choose its access. "
             + _ACCESS_NOTE[bool(settings.write_tools)] +
             " The key is checked with one read, then stored encrypted.</p>"
             "<button type=submit>Save key</button></form>"
