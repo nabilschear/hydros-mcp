@@ -29,9 +29,9 @@ and saves their own device key, so each reaches only their own tank.
   Google Cloud, for about $0 a month ([Costs](docs/reference.md#costs)).
   GitHub's free checks run the tests on each pull request.
 
-> **Barely tested against a real controller.** The server was built from
-> CoralVue's API reference and tested against a fake API; the reading tools
-> have since run on one real system. See
+> **Tested on one real system only.** The server was built from CoralVue's
+> API reference and tested against a fake API; every tool has since run on
+> one real controller. See
 > [What's untested](docs/development.md#whats-untested).
 
 ## What you can ask
