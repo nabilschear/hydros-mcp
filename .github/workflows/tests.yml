@@ -25,9 +25,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
+      # Not actions/checkout: this repository uses SHA-256 object names, and
+      # checkout starts a SHA-1 repository, so its fetch of the commit fails
+      # ("couldn't find remote ref"). The repository is public, so a plain
+      # fetch needs no token and leaves no credentials behind.
+      - name: Check out the commit
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -41,9 +48,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
+      # Not actions/checkout: this repository uses SHA-256 object names, and
+      # checkout starts a SHA-1 repository, so its fetch of the commit fails
+      # ("couldn't find remote ref"). The repository is public, so a plain
+      # fetch needs no token and leaves no credentials behind.
+      - name: Check out the commit
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
