@@ -134,8 +134,9 @@ def privacy_body(settings: Settings) -> str:
         "</ul>"
         "<p>Stored data lives in Google Cloud (Firestore), encrypted with a key only this server "
         "holds. The logs (kept by Google Cloud) record each request's time, page and IP "
-        "address, and events like &ldquo;a user saved a device key&rdquo;, without email "
-        "addresses or keys.</p>"
+        "address, which tool ran, how long it took and whether it failed, and events like "
+        "&ldquo;a user saved a device key&rdquo;. They hold no email addresses, keys, "
+        "readings or sensor names.</p>"
 
         f"<h2>{does_title}</h2>"
         "<p>When you ask Claude something that needs your tank's data, the server reads it from "
