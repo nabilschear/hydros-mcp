@@ -30,7 +30,9 @@ only needed once.
   (`api.coralvuehydros.com`). It does not use your HYDROS app password.
 - **Only Google Cloud:** hosting, sign-in, secrets, builds and the dev
   environment all run in Google Cloud. Expected cost is about $0 a month (see
-  [Costs](#costs)).
+  [Costs](#costs)). The one thing outside it is free: GitHub runs the tests
+  and a dependency audit on each pull request (see
+  [Checks on pull requests](#checks-on-pull-requests)).
 
 > **Barely tested against a real controller.** The server was built from
 > CoralVue's API reference and tested against a fake API; the reading tools
@@ -279,6 +281,22 @@ public repo.
 The build (`cloudbuild.yaml`) only swaps the container image. Keys, allowed
 emails and other settings stay on the Cloud Run service, so the build never
 sees them.
+
+### Checks on pull requests
+
+Separately from the deploy, GitHub Actions (`.github/workflows/tests.yml`)
+runs the tests and a dependency audit (`pip-audit` over the pinned versions
+in `constraints.txt`) on every pull request and every push to `main`, and
+once a week so a newly published advisory shows up even when nothing is
+pushed. The result appears as a green tick or red cross on the pull request.
+It is free for a public repository, only checks, never deploys, and holds no
+secrets: a pull request from a fork runs with a read-only token and can't
+reach your Google Cloud project.
+
+Two optional switches in the repository's **Settings** make it stronger:
+**Advanced Security → Dependabot alerts** emails you when a dependency gets
+an advisory, and adding the `Tests` and `Dependency audit` checks as required
+in the `main` ruleset stops a pull request merging while either is red.
 
 ## 5. Add it to Claude
 
