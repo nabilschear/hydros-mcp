@@ -3,7 +3,7 @@
 MCP server for CoralVue HYDROS reef controllers, deployed to Google Cloud Run.
 It reads, and for a device key created with write access it can also set and
 clear output overrides, send an output's commands and switch the operating
-mode. See README.md for setup.
+mode. README.md is the short front page; setup and everything else is in `docs/`.
 
 ## Layout
 - `src/hydros_mcp/server.py`: FastMCP server and the tools (read tools, then the write tools in `_add_write_tools`)
@@ -33,6 +33,13 @@ mode. See README.md for setup.
 - `tests/test_pacing.py`: reads paced under the HYDROS limits, on a fake clock
 - `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
 - `tests/test_expiry.py`: records that expire carry a timestamp for Firestore's TTL policy; records kept for good never do
+- `README.md`: the front page only. Keep it short: what the server is, example questions, the five setup steps as links, and the table of docs. Detail goes in a `docs/` file, not here
+- `docs/setup.md`: running your own server (keys, GitHub, Cloud Run, auto-deploy, adding it to Claude, running locally)
+- `docs/sharing.md`: inviting people, and the admin page
+- `docs/changing-things.md`: what the write tools do and the checks around them
+- `docs/security.md`: security notes, the one-time command that lets Firestore delete expired sign-in records, and what the logs hold
+- `docs/reference.md`: the tools, the settings (environment variables), the HYDROS API limits and costs
+- `docs/development.md`: editing from anywhere, checks on pull requests, what's untested
 - `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
 - `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
 - `.github/workflows/tests.yml`: tests and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets
@@ -81,8 +88,8 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     the person's limit before anything is sent and logs a `write` line however
     it ends. `hydros_clear_override` is recorded but never limited. A new write
     tool must do the same.
-  - If what the server can change on a controller changes, update the README
-    section "Changing things on the controller", the home and privacy pages
+  - If what the server can change on a controller changes, update
+    `docs/changing-things.md`, the tools tables in `docs/reference.md`, the home and privacy pages
     (`public_pages.py`, with `POLICY_UPDATED`), the setup page note and the
     setup guide (`_changes_section` in `guide_page.py`).
 - **Public repo.** Never commit keys, project IDs, project numbers, email
@@ -91,7 +98,7 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   git-ignored). Test data uses obvious fakes like `hydros_provider_TESTONLY`.
 - Only send credentials to https hosts under `coralvuehydros.com`; keep
   `follow_redirects=False`.
-- Respect the API's rate limits (README). Cache instead of polling. Every read
+- Respect the API's rate limits (`docs/reference.md`). Cache instead of polling. Every read
   goes through `HydrosClient._pace` (the `pace=` argument of `_get`), which
   keeps each kind of read a little under CoralVue's limit for one device and
   says how long to wait instead of sending a request HYDROS would refuse. A new
@@ -143,10 +150,10 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   your own key is always allowed.
 - **Records that expire carry `expireAt`.** `firestore_store` in `auth.py`
   writes the expiry as a Firestore timestamp (`EXPIRY_FIELD`) on every record
-  stored with a `ttl`, so the TTL policies in the README can delete it. Device
+  stored with a `ttl`, so the TTL policies in `docs/security.md` can delete it. Device
   keys, the allow-list and last-used times are stored without a `ttl` and must
   stay that way. A new collection whose records expire goes in
-  `EXPIRING_COLLECTIONS` and in the README command (a test compares them).
+  `EXPIRING_COLLECTIONS` and in the `docs/security.md` command (a test compares them).
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.
