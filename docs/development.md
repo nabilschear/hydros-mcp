@@ -47,35 +47,37 @@ in the `main` ruleset stops a pull request merging while either is red.
 
 ## What's untested
 
-- **The reading tools have run on one real system, and little else has.** The
-  tests use a fake HYDROS API built from CoralVue's reference. That first
-  real run showed what the reference doesn't say: a week of on/off history
-  is too much for one request, inputs log their unchanged value about hourly,
-  a renamed input keeps its old spelling in the series list, and the event
-  log holds schedule steps but no alerts. The handling of each was then
-  written and tested against the fake API only, so expect another small fix
-  or two on other controllers.
-- **The write tools have never changed a real controller.** They were built
-  from CoralVue's API reference and tested against a fake API that follows it.
-  Unproven in practice: the exact wording HYDROS uses when it refuses a
-  read-only key (the tool recognises the wording in the reference and
-  otherwise passes HYDROS's own message through), how the controller's
-  confirmation ("receipt") looks, what the control list contains on a real
-  system, and what scale level values use. Try the first write on something
-  harmless, such as a light, and check it in the HYDROS app.
-- The Cloud Run deploy, Firestore storage, Secret Manager wiring and
-  `setup.sh` were written to Google's documented commands but haven't been
-  run in a real project.
-- Auto-deploy (`deploy/auto-deploy.sh`, the webhook trigger and the build in
-  `cloudbuild.yaml`) was written to Google's documented commands but hasn't
-  been run in a real project. Only the build's first step, downloading and
-  unpacking `main`, was tried, outside Cloud Build.
-- The full Google sign-in through Claude's custom connector hasn't been run
-  end to end, and neither has the setup page's sign-in with real Google (it's
-  tested against a fake token endpoint), and the same goes for the admin page.
-  The OAuth endpoints, the 401 for anonymous requests, the admin page's
-  sign-in, CSRF checks, allow-list edits and provider key swap are covered by
-  tests.
+- **Everything that has been tried was tried on one real system, by one
+  person.** The tests use a fake HYDROS API built from CoralVue's reference.
+  The first real run of the reading tools showed what the reference doesn't
+  say: a week of on/off history is too much for one request, inputs log
+  their unchanged value about hourly, a renamed input keeps its old spelling
+  in the series list, and the event log holds schedule steps but no alerts.
+  The handling of each was then written and tested against the fake API
+  only, so expect another small fix or two on other controllers.
+- **Each write tool has run once on that same controller.** An override was
+  set on one on/off output and cleared again, one output was sent a one-off
+  command, and the mode was switched and switched back. The controller
+  confirmed each. Still unproven in practice: the exact wording HYDROS uses
+  when it refuses a read-only key (the tool recognises the wording in the
+  reference and otherwise passes HYDROS's own message through), what the
+  control list contains on other systems, and what scale level values use.
+  Try your first write on something harmless, such as a light, and check it
+  in the HYDROS app.
+- The server runs in one real Google Cloud project: Cloud Run, Firestore
+  and Secret Manager, Google sign-in through Claude's custom connector, and
+  a device key saved on the setup page all work there. `setup.sh` as it
+  stands now hasn't been run start to finish in a new project.
+- Auto-deploy works in that project: `deploy/auto-deploy.sh` created the
+  webhook trigger, and a merge to `main` was then tested, built and deployed
+  by itself. Not yet seen: a merge whose tests fail in the build, which
+  should stop before anything is deployed.
+- Sharing is untested end to end. Nobody has yet followed the setup guide
+  (`/guide`) from a second Google account and saved a second device key on
+  the same server.
+- The admin page hasn't been run against real Google sign-in. Its sign-in,
+  CSRF checks, allow-list edits and provider key swap are covered by tests
+  against a fake token endpoint.
 
 If something fails, the Cloud Run logs (**Cloud Run → hydros-mcp → Logs**)
 show why. HYDROS API errors are passed back to Claude with a plain hint

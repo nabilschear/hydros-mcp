@@ -1,7 +1,7 @@
 """Write tools, tested against the fake HYDROS API (no network, no real keys).
 
-The fake follows the HYDROS docs for the three write endpoints. None of this
-has run against a real controller.
+The fake follows the HYDROS docs for the three write endpoints. These tests
+never reach a real controller.
 """
 
 from __future__ import annotations
