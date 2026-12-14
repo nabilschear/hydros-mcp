@@ -1,4 +1,4 @@
-"""Log tools against what a real controller does that the API reference doesn't say.
+"""History tools against what a real controller does that the API reference doesn't say.
 
 Found by running the read tools on a real controller: a week of on/off data is
 more than one request may return (413); inputs log their unchanged value about

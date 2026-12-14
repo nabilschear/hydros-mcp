@@ -17,12 +17,14 @@ mode. See README.md for setup.
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
+- `src/hydros_mcp/logs.py`: log lines (JSON with a severity on Cloud Run); `call` in `server.py` logs one line per tool call
 - `tests/test_server.py`: offline tests against a fake HYDROS API (the fake lives here)
-- `tests/test_logs.py`: log tool tests (big queries cut up, hourly repeats, renamed series, the event log)
+- `tests/test_history_data.py`: history tool tests (big queries cut up, hourly repeats, renamed series, the event log)
 - `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
 - `tests/test_public_pages.py`: home and privacy page tests
+- `tests/test_logs.py`: what gets logged, and what must not be
 - `cloudbuild.yaml`: test, build and deploy on push to main
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
 
@@ -68,9 +70,9 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
 - Only send credentials to https hosts under `coralvuehydros.com`; keep
   `follow_redirects=False`.
 - Respect the API's rate limits (README). Cache instead of polling.
-- **Log data, as a real controller returns it** (the API reference doesn't
+- **HYDROS history, as a real controller returns it** (the API reference doesn't
   say these; keep the fake in `tests/test_server.py` behaving the same):
-  - A log point is not a change. Inputs also log their unchanged value about
+  - A history point is not a change. Inputs also log their unchanged value about
     hourly; outputs log changes only. Count changes with
     `analysis.real_changes`, never with `len(points)`, and fetch on/off data
     from `_look_back(start)` so the first point in a window has one before it.
@@ -91,6 +93,13 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   `HYDROS_DEVICE_KEY` is read only in the local modes (stdio, `AUTH_MODE=none`),
   through `Settings.local_device_key`; `deploy/setup.sh` must not ask for a
   device key or map one onto the service.
+- **Logs hold no tank or personal data.** A log line may name the tool, a
+  status code, a fixed reason and a duration; never an email address, a key,
+  a sensor or output name, a reading, or the text of a HYDROS error. Keep the
+  HTTP client's own request logging off (`logs.quiet_libraries`), because
+  HYDROS addresses carry sensor names. An unexpected error reaches the
+  assistant only as a plain message with a reference; the trace goes to the
+  log. If what is logged changes, update the privacy page.
 - Health check is `/health`. Cloud Run answers `/healthz` itself, so don't
   point anything at that path.
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
