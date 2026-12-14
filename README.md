@@ -606,7 +606,13 @@ live state for 30 seconds and reuses one state session for up to 6 hours,
 stored encrypted in Firestore so restarts don't burn sessions. HYDROS refuses
 a history request that would return more than roughly 10,000 points; the
 server then fetches the range in shorter pieces, at most 12 requests for one
-question. Logs are kept
+question. The server also paces its own reads for each controller a little
+under those limits (history 18 a minute, live state 8, outputs and overrides
+8, new state sessions 4 an hour), so the HYDROS app and any other key for the
+same controller keep some room. A read that has to wait for a free slot waits
+up to 20 seconds; past that Claude is told how long to wait and nothing is
+sent. The count is kept in memory, so it starts again after a restart, and it
+never holds up a change. Logs are kept
 33 days at 10-minute detail, 93 days at 2-hour detail and for events, and 365
 days at daily detail.
 

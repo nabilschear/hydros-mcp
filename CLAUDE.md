@@ -30,6 +30,7 @@ mode. See README.md for setup.
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
 - `tests/test_key_access.py`: the key decides read or write; what the server learns about it and shows
+- `tests/test_pacing.py`: reads paced under the HYDROS limits, on a fake clock
 - `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
 - `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
 - `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
@@ -89,7 +90,13 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   git-ignored). Test data uses obvious fakes like `hydros_provider_TESTONLY`.
 - Only send credentials to https hosts under `coralvuehydros.com`; keep
   `follow_redirects=False`.
-- Respect the API's rate limits (README). Cache instead of polling.
+- Respect the API's rate limits (README). Cache instead of polling. Every read
+  goes through `HydrosClient._pace` (the `pace=` argument of `_get`), which
+  keeps each kind of read a little under CoralVue's limit for one device and
+  says how long to wait instead of sending a request HYDROS would refuse. A new
+  read call must name its kind in `_PACE`. The lookup before a change passes
+  `hold=False`: it is counted but never waits or is turned away, so pacing can
+  never hold up clearing an override.
 - **HYDROS history, as a real controller returns it** (the API reference doesn't
   say these; keep the fake in `tests/test_server.py` behaving the same):
   - A history point is not a change. Inputs also log their unchanged value about
