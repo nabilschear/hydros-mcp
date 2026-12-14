@@ -101,7 +101,10 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         saved = await tenants.keys.get(email) if tenants.keys else None
         if saved and saved.get("deviceKey"):
             name = html.escape(str(saved.get("deviceName") or "a controller"))
-            return f"Saved for {name}, {_when(saved.get('savedAt'), tz)}"
+            changes = ""
+            if settings.write_tools:
+                changes = ", changes on" if saved.get("allowChanges") is True else ", read only"
+            return f"Saved for {name}, {_when(saved.get('savedAt'), tz)}{changes}"
         return "<span class=err>None yet</span>"
 
     messages = {

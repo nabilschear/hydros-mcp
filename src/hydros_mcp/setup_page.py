@@ -158,9 +158,12 @@ _ACCESS_NOTE = {
         "Pick write access only if you want Claude to be able to override outputs, send "
         "commands and switch modes on your controller when you ask; HYDROS applies an override "
         "without the controller's usual safety checks, and it stays until it's cleared. "
-        "A key's access can't be changed later, only replaced by a new key."
+        "A key's access can't be changed later, only replaced by a new key. Even with a write "
+        "key, Claude can't change anything until you also switch changes on here."
     ),
 }
+
+_ALLOW_LABEL = "Let Claude change things on this controller (override outputs, send commands, switch modes)"
 
 
 def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
@@ -207,13 +210,32 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         notes = {
             "saved": "<p class=ok>Saved. Claude now reads this controller for your account.</p>",
             "deleted": "<p class=ok>Your device key is deleted from this server.</p>",
+            "changeson": "<p class=ok>Changes are on. Claude can now change things on this controller "
+                         "when you ask, if your device key has write access.</p>",
+            "changesoff": "<p class=ok>Changes are off. Claude can only read this controller.</p>",
         }
+        can_write = bool(settings.write_tools)
         parts = [f"<p>Signed in as <b>{html.escape(email)}</b>.</p>", notes.get(msg, "")]
         if saved:
             when = datetime.fromtimestamp(int(saved.get("savedAt", 0)), timezone.utc).strftime("%Y-%m-%d")
             name = html.escape(str(saved.get("deviceName") or "your controller"))
             parts.append(f"<p>A device key is saved for <b>{name}</b> (since {when}). "
                          "It isn't shown here, by design.</p>")
+            if can_write:
+                on = saved.get("allowChanges") is True
+                parts.append(
+                    "<form method=post action='/setup/changes'>"
+                    f"<input type=hidden name=csrf value='{csrf}'>"
+                    f"<input type=hidden name=allow value='{'off' if on else 'on'}'>"
+                    + ("<p><b>Changes are on.</b> When you ask, Claude can override outputs, send commands "
+                       "and switch modes on this controller, if the key has write access.</p>"
+                       "<button type=submit>Switch changes off</button>"
+                       if on else
+                       "<p><b>Changes are off.</b> Claude can only read this controller, whatever access "
+                       "the key has.</p>"
+                       "<button type=submit>Allow changes</button>")
+                    + "</form>"
+                )
         else:
             parts.append("<p>No device key is saved for your account yet.</p>")
         parts.append(
@@ -221,6 +243,9 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             f"<input type=hidden name=csrf value='{csrf}'>"
             f"<label for=k>{'Replace with a new' if saved else 'Your'} device key</label><br>"
             "<input id=k type=password name=device_key autocomplete=off required minlength=8 maxlength=512>"
+            + (f"<br><label><input type=checkbox name=allow_changes value=on> {_ALLOW_LABEL}</label>"
+               "<p class=note>Leave this unticked to keep Claude to reading. You can switch it later "
+               "without pasting the key again.</p>" if can_write else "") +
             "<p class=note>In the HYDROS app: your controller, Device Properties, Manage API Keys, "
             "add a key, pick this server's provider, and choose its access. "
             + _ACCESS_NOTE[bool(settings.write_tools)] +
@@ -346,9 +371,25 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                 )
         if problem:
             return page(f"<p class=err>{html.escape(problem)}</p><p><a href='/setup'>Back</a></p>", 400)
-        await tenants.keys.put(str(user["email"]), device_key, name)
+        # Changes stay off unless the box was ticked on this very form.
+        allow = bool(settings.write_tools) and form.get("allow_changes") == "on"
+        await tenants.keys.put(str(user["email"]), device_key, name, allow_changes=allow)
         log.info("A user saved a device key")
         return setup_redirect(msg="saved")
+
+    @mcp.custom_route("/setup/changes", methods=["POST"])
+    async def setup_changes(request: Request) -> Response:
+        user = await current_user(request)
+        form = await read_form(request)
+        if user is None or form is None or not csrf_ok(request, user, form):
+            return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
+        choice = form.get("allow", "")
+        if choice not in ("on", "off") or not settings.write_tools:
+            return setup_redirect()
+        if not await tenants.keys.set_allow_changes(str(user["email"]), choice == "on"):
+            return setup_redirect()
+        log.info("A user switched changes on" if choice == "on" else "A user switched changes off")
+        return setup_redirect(msg="changeson" if choice == "on" else "changesoff")
 
     @mcp.custom_route("/setup/key/delete", methods=["POST"])
     async def setup_delete_key(request: Request) -> Response:
