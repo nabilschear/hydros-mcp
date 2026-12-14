@@ -25,6 +25,12 @@ from .setup_page import render
 TITLE = "Hydros MCP"
 POLICY_UPDATED = "December 14, 2026"
 
+# Said in plain words on the home page and the setup guide (and in the README).
+UNOFFICIAL = (
+    "<p><b>Unofficial.</b> Hydros MCP is an independent open source project. It is not "
+    "affiliated with, made by or endorsed by CoralVue.</p>"
+)
+
 _CAN_CHANGE = (
     "override an output (force it on, off or to a level), clear an override, send an "
     "output's one-off command, or switch the operating mode"
@@ -67,11 +73,13 @@ def home_body(settings: Settings) -> str:
         )
         key = "read-only HYDROS device key"
     return (
-        what +
+        what + UNOFFICIAL +
         "<p>This copy is run by an individual reef keeper for their own tank and a few people "
         "they invite. Only Google accounts on its allow-list can use it. It isn't made or run "
         "by CoralVue, Google or Anthropic.</p>"
         "<h2>Links</h2><ul>"
+        "<li><a href='/guide'>Setup guide</a>: step by step, from an invitation to asking "
+        "Claude about your tank.</li>"
         "<li><a href='/privacy'>Privacy policy</a></li>"
         "<li><a href='/setup'>Setup page</a>: invited people sign in here to save their own "
         f"{key}.</li>"
