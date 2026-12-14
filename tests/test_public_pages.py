@@ -37,6 +37,32 @@ def test_home_page_links_privacy_setup_and_source():
     assert f"href='{DEFAULT_SOURCE_URL}'" in page
 
 
+def test_pages_say_what_the_server_can_change():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        home, privacy = tc.get("/").text, tc.get("/privacy").text
+    assert "write access" in home and "override an output" in home
+    assert "What the server reads and changes" in privacy and "switch the operating mode" in privacy
+    assert "never makes a change on its own" in privacy
+    with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
+        home, privacy = tc.get("/").text, tc.get("/privacy").text
+    assert "It can't change outputs, modes or settings" in home and "write access" not in home
+    assert "The server never changes anything on your controller." in privacy
+    assert "write access" not in privacy
+
+
+def test_setup_page_explains_key_access():
+    from test_multiuser import FRIEND, sign_in
+
+    with TestClient(app_for(), base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        page = tc.get("/setup").text
+    assert "Read only</b> is the safe choice" in page and "write access" in page
+    with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        page = tc.get("/setup").text
+    assert "is all this server uses" in page and "write access" not in page
+
+
 def test_privacy_page_covers_what_is_kept_and_how_to_delete_it():
     with TestClient(app_for(), base_url=BASE) as tc:
         page = tc.get("/privacy").text

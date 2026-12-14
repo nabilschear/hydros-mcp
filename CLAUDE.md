@@ -1,11 +1,13 @@
 # hydros-mcp: notes for Claude Code
 
-Read-only MCP server for CoralVue HYDROS reef controllers, deployed to Google
-Cloud Run. See README.md for setup.
+MCP server for CoralVue HYDROS reef controllers, deployed to Google Cloud Run.
+It reads, and for a device key created with write access it can also set and
+clear output overrides, send an output's commands and switch the operating
+mode. See README.md for setup.
 
 ## Layout
-- `src/hydros_mcp/server.py`: FastMCP server and the tools
-- `src/hydros_mcp/hydros.py`: HYDROS public API client (api.coralvuehydros.com)
+- `src/hydros_mcp/server.py`: FastMCP server and the tools (read tools, then the write tools in `_add_write_tools`)
+- `src/hydros_mcp/hydros.py`: HYDROS public API client (api.coralvuehydros.com), including the three write calls and their checks
 - `src/hydros_mcp/analysis.py`: summaries (stats, on/off runs, flapping)
 - `src/hydros_mcp/auth.py`: Google sign-in with an email allow-list, encrypted Firestore storage
 - `src/hydros_mcp/tenants.py`: which device key each signed-in user gets; per-user encrypted key store
@@ -14,7 +16,8 @@ Cloud Run. See README.md for setup.
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
-- `tests/test_server.py`: offline tests against a fake HYDROS API
+- `tests/test_server.py`: offline tests against a fake HYDROS API (the fake lives here)
+- `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
 - `tests/test_public_pages.py`: home and privacy page tests
@@ -31,10 +34,31 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
 `pip freeze --exclude-editable` (leave out pytest packages).
 
 ## Rules
-- **Read-only.** Never add a call to a HYDROS write endpoint (PUT/DELETE/POST
-  on overrides or commands). The only allowed non-GET call is
-  `POST /api/v1/device/state/session`. Every tool keeps `annotations=READ_ONLY`.
-  The test `test_no_write_endpoints_called` must keep passing.
+- **Writes are narrow and deliberate.** They act on equipment that keeps
+  animals alive, and HYDROS applies overrides without the controller's safety
+  checks.
+  - The only HYDROS write calls are `PUT /api/v1/device/overrides`,
+    `DELETE /api/v1/device/overrides/{key}` and
+    `POST /api/v1/device/overrides/{key}/command`, made only by `set_override`,
+    `clear_override` and `send_command` in `hydros.py`. The only other non-GET
+    call is `POST /api/v1/device/state/session`. Don't add a write call the
+    HYDROS API reference doesn't document (no schedules, settings or
+    "clear all").
+  - Every write is checked against the controller's override metadata before
+    it is sent: the key comes from the metadata (never built from input, and
+    URL-quoted in the path), the value fits the entry's type and range, the
+    command is one the entry lists. Unknown types are left alone.
+  - A write is sent once. Never retry one, loop over outputs, or batch several
+    outputs into one tool call.
+  - Write tools carry `annotations=WRITE`, live in `_add_write_tools`, and are
+    not registered when `WRITE_TOOLS=off`. Every other tool keeps
+    `annotations=READ_ONLY` and must never reach a write call; the test
+    `test_no_write_endpoints_called` must keep passing.
+  - Nothing outside a write tool writes: not the setup page, the admin page,
+    key checks or startup.
+  - If what the server can change on a controller changes, update the README
+    section "Changing things on the controller", the home and privacy pages
+    (`public_pages.py`, with `POLICY_UPDATED`) and the setup page note.
 - **Public repo.** Never commit keys, project IDs, project numbers, email
   addresses, Cloud Run URLs or real tank data. Config comes only from
   environment variables (Secret Manager on Cloud Run, `.env` locally, which is
@@ -44,7 +68,8 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
 - Respect the API's rate limits (README). Cache instead of polling.
 - **Users' device keys** are never returned by a tool or the setup page, never
   logged, and only stored through `DeviceKeyStore` (encrypted, keyed by a hash
-  of the email). A tool must only ever use the signed-in caller's own key.
+  of the email). A tool must only ever use the signed-in caller's own key, so
+  a write can only reach the caller's own controller.
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.

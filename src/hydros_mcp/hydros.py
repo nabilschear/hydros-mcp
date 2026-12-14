@@ -1,11 +1,22 @@
-"""Small read-only client for the official HYDROS Public API.
+"""Small client for the official HYDROS Public API.
 
 Docs: https://developers.api.coralvuehydros.com/public-api.html
 
-Only GET endpoints are called, plus POST /api/v1/device/state/session, which
-the API requires before the live state can be read. That call opens a
-read-only reporting session; it changes no outputs or settings. Nothing in
-this module can call the override, command or mode endpoints.
+Reading uses GET endpoints plus POST /api/v1/device/state/session, which the
+API requires before the live state can be read. That call opens a read-only
+reporting session; it changes no outputs or settings.
+
+Writing is limited to the three write endpoints the API documents, and only
+through set_override, clear_override and send_command below:
+
+  PUT    /api/v1/device/overrides                 set an output override
+  DELETE /api/v1/device/overrides/{key}           clear one override
+  POST   /api/v1/device/overrides/{key}/command   one-off command or mode change
+
+HYDROS refuses all three unless the device key was created with write access.
+Each write is checked against the controller's own override metadata first
+(the output must exist, the value must fit its type and range), is sent once
+and is never retried.
 """
 
 from __future__ import annotations
@@ -14,7 +25,7 @@ import asyncio
 import time
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx2 as httpx
 from key_value.aio.protocols import AsyncKeyValue
@@ -29,14 +40,42 @@ _TRUSTED_HOSTS = {"coralvuehydros.com"}
 _SESSION_COLLECTION = "hydros_session"
 _SESSION_KEY = "current"
 
+# The reserved key of the operating-mode entry in the override metadata.
+MODE_KEY = "mode"
+# How long the override metadata is reused. The API asks callers to keep it
+# rather than poll (10 requests/minute per device).
+_METADATA_TTL = 300.0
+_NO_BODY: Any = object()
+
+READ_ONLY_KEY_MESSAGE = (
+    "HYDROS refused the change because this device key is read-only. Nothing was changed. "
+    "A key's access can't be widened: create a new device key with write access in the HYDROS "
+    "app (your controller, Device Properties, Manage API Keys), save it on this server's setup "
+    "page in place of the old one, then revoke the old key in the app."
+)
+
+
+_WRITE_REFUSED_HINT = (
+    "Nothing was changed. If this device key was created as Read only, it can't make changes: "
+    "create a new key with write access in the HYDROS app and save it in place of the old one."
+)
+
+
+_WRITE_UNKNOWN_HINT = (
+    "The change may or may not have reached the controller. Check hydros_current_state "
+    "before trying again."
+)
+
 
 class HydrosError(Exception):
     """An error returned by the HYDROS API, safe to show to the user."""
 
-    def __init__(self, status: int | None, message: str):
+    def __init__(self, status: int | None, message: str, detail: str = ""):
         super().__init__(message)
         self.status = status
         self.message = message
+        # The API's own error text, when it sent one.
+        self.detail = detail
 
 
 def _trusted(url: str) -> bool:
@@ -74,6 +113,7 @@ class HydrosClient:
         )
         self._session: dict[str, Any] | None = None
         self._state_cache: tuple[float, dict[str, Any]] | None = None
+        self._metadata_cache: tuple[float, list[dict[str, Any]]] | None = None
         self._lock = asyncio.Lock()
 
     async def aclose(self) -> None:
@@ -81,22 +121,39 @@ class HydrosClient:
 
     # ------------------------------------------------------------------ http
 
-    async def _request(self, method: str, url: str, *, auth: str, params: dict[str, Any] | None = None) -> Any:
+    async def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        auth: str,
+        params: dict[str, Any] | None = None,
+        json_body: Any = _NO_BODY,
+    ) -> tuple[int, Any]:
+        """One request, never retried. Returns (HTTP status, parsed JSON or None)."""
         if not _trusted(url):
             raise HydrosError(None, "Refusing to call a non-HYDROS address")
         clean = {k: v for k, v in (params or {}).items() if v is not None}
+        extra: dict[str, Any] = {} if json_body is _NO_BODY else {"json": json_body}
         try:
             # params=None keeps any query string already in the URL (pollUrl carries ?id=...).
             resp = await self._http.request(
-                method, url, params=clean or None, headers={"Authorization": auth}
+                method, url, params=clean or None, headers={"Authorization": auth}, **extra
             )
         except httpx.RequestError as exc:  # network trouble
             raise HydrosError(None, f"Could not reach the HYDROS API: {type(exc).__name__}") from exc
         if resp.status_code >= 400:
-            raise HydrosError(resp.status_code, _error_message(resp))
+            raise HydrosError(resp.status_code, _error_message(resp), _error_detail(resp))
         if not resp.content:
-            return None
-        return resp.json()
+            return resp.status_code, None
+        try:
+            return resp.status_code, resp.json()
+        except ValueError as exc:
+            raise HydrosError(resp.status_code, "HYDROS sent a reply that isn't JSON") from exc
+
+    async def _request(self, method: str, url: str, *, auth: str, params: dict[str, Any] | None = None) -> Any:
+        _, data = await self._send(method, url, auth=auth, params=params)
+        return data
 
     async def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         return await self._request("GET", f"{self._base}{path}", auth=self._auth, params=params)
@@ -138,6 +195,89 @@ class HydrosClient:
     async def get_overrides(self) -> Any:
         """GET /api/v1/device/overrides (read only: which outputs are overridden)."""
         return await self._get("/api/v1/device/overrides")
+
+    async def get_override_metadata(self, max_age_seconds: float = _METADATA_TTL) -> list[dict[str, Any]]:
+        """GET /api/v1/device/overrides/metadata (read only).
+
+        Every output, channel and the operating mode that can be controlled,
+        with the values and commands each accepts. Cached, as the API asks.
+        """
+        now = time.time()
+        if self._metadata_cache and now - self._metadata_cache[0] < max_age_seconds:
+            return self._metadata_cache[1]
+        data = await self._get("/api/v1/device/overrides/metadata")
+        if not isinstance(data, list):
+            raise HydrosError(None, "Unexpected override metadata from HYDROS")
+        entries = [e for e in data if isinstance(e, dict) and isinstance(e.get("key"), str) and e["key"]]
+        self._metadata_cache = (time.time(), entries)
+        return entries
+
+    # ---------------------------------------------------------------- writes
+
+    async def find_control(self, ref: str) -> dict[str, Any]:
+        """The metadata entry for an output, by its key or its exact name.
+
+        Keys are only ever taken from the controller's metadata, never built
+        from what the caller typed. If nothing matches the cached metadata it
+        is fetched once more, in case the controller was reconfigured.
+        """
+        try:
+            return match_control(await self.get_override_metadata(), ref)
+        except _NoSuchControl:
+            return match_control(await self.get_override_metadata(max_age_seconds=0), ref, final=True)
+
+    async def set_override(self, ref: str, value: bool | int) -> dict[str, Any]:
+        """PUT /api/v1/device/overrides with one key. Needs a write device key."""
+        entry = await self.find_control(ref)
+        check_override_value(entry, value)
+        result = await self._write("PUT", "/api/v1/device/overrides", {entry["key"]: value})
+        return {"entry": entry, **result}
+
+    async def clear_override(self, ref: str) -> dict[str, Any]:
+        """DELETE /api/v1/device/overrides/{key}. Needs a write device key."""
+        entry = await self.find_control(ref)
+        check_clearable(entry)
+        result = await self._write("DELETE", f"/api/v1/device/overrides/{_path_key(entry)}")
+        return {"entry": entry, **result}
+
+    async def send_command(self, ref: str, command: str, value: int | None = None) -> dict[str, Any]:
+        """POST /api/v1/device/overrides/{key}/command. Needs a write device key.
+
+        With the reserved key "mode" the command is a mode name and switches
+        the operating mode.
+        """
+        entry = await self.find_control(ref)
+        name = check_command(entry, command, value)
+        body: dict[str, Any] = {"command": name}
+        if value is not None:
+            body["value"] = value
+        result = await self._write("POST", f"/api/v1/device/overrides/{_path_key(entry)}/command", body)
+        return {"entry": entry, "command": name, **result}
+
+    async def _write(self, method: str, path: str, body: Any = _NO_BODY) -> dict[str, Any]:
+        """Send one write and wait (receipt=1, about 5 s) for the controller to confirm.
+
+        Sent exactly once: a write that fails or times out is reported, never
+        repeated, so nothing is applied twice.
+        """
+        try:
+            status, data = await self._send(
+                method, f"{self._base}{path}", auth=self._auth, params={"receipt": "1"}, json_body=body
+            )
+        except HydrosError as exc:
+            if exc.status == 403:
+                said = exc.detail.lower()
+                if "read-only" in said or "read only" in said:
+                    raise HydrosError(403, READ_ONLY_KEY_MESSAGE, exc.detail) from exc
+                raise HydrosError(403, f"{exc.message} {_WRITE_REFUSED_HINT}", exc.detail) from exc
+            if isinstance(exc.__cause__, httpx.RequestError):
+                # The request left but no answer came back, so the outcome is unknown.
+                raise HydrosError(None, f"{exc.message}. {_WRITE_UNKNOWN_HINT}") from exc
+            raise
+        finally:
+            # Whatever happened, the next state read should come from HYDROS.
+            self._state_cache = None
+        return {"status": status, "body": data if isinstance(data, dict) else {}}
 
     async def get_state(self, max_age_seconds: float = 30.0) -> dict[str, Any]:
         """Latest live state document.
@@ -193,6 +333,108 @@ class HydrosClient:
         return session
 
 
+class _NoSuchControl(HydrosError):
+    pass
+
+
+def match_control(entries: list[dict[str, Any]], ref: str, final: bool = False) -> dict[str, Any]:
+    """Pick the metadata entry whose key, or else whose name, is `ref`."""
+    wanted = (ref or "").strip()
+    if not wanted:
+        raise HydrosError(None, "Say which output: its name or key from hydros_controls")
+    for entry in entries:
+        if entry["key"] == wanted:
+            return entry
+    named = [e for e in entries if str(e.get("name") or "").strip().lower() == wanted.lower()]
+    if len(named) == 1:
+        return named[0]
+    if len(named) > 1:
+        keys = ", ".join(e["key"] for e in named)
+        raise HydrosError(None, f"More than one output is named '{wanted}'. Use its key instead: {keys}")
+    names = ", ".join(sorted(str(e.get("name") or e["key"]) for e in entries)[:40])
+    error = HydrosError if final else _NoSuchControl
+    raise error(None, f"The controller has no controllable output called '{wanted}'. It has: {names or 'none'}")
+
+
+def _label(entry: dict[str, Any]) -> str:
+    return str(entry.get("name") or entry["key"])
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_override_value(entry: dict[str, Any], value: Any) -> None:
+    """Refuse a value the output's metadata doesn't allow, before anything is sent."""
+    kind = entry.get("type")
+    name = _label(entry)
+    if kind == "mode" or entry["key"] == MODE_KEY:
+        raise HydrosError(None, "The operating mode isn't an override. Switch it with hydros_set_mode.")
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise HydrosError(None, f"'{name}' is an on/off output: the value must be true (on) or false (off)")
+    elif kind == "level":
+        low, high = entry.get("min"), entry.get("max")
+        if not _is_int(low) or not _is_int(high):
+            raise HydrosError(None, f"HYDROS gave no valid range for '{name}', so it can't be set from here")
+        if not _is_int(value):
+            raise HydrosError(None, f"'{name}' takes a whole number from {low} to {high}")
+        if not low <= value <= high:
+            raise HydrosError(None, f"{value} is outside the range for '{name}' ({low} to {high})")
+    elif kind == "flag":
+        if value is not True:
+            raise HydrosError(
+                None, f"'{name}' is a flag: it can only be set (true). To remove it, clear the override."
+            )
+    else:
+        raise HydrosError(None, f"'{name}' has a type this server doesn't know ('{kind}'), so it is left alone")
+
+
+def check_clearable(entry: dict[str, Any]) -> None:
+    kind = entry.get("type")
+    if kind == "mode" or entry["key"] == MODE_KEY:
+        raise HydrosError(None, "The operating mode isn't an override, so there is nothing to clear. "
+                                "Switch it with hydros_set_mode.")
+    if kind not in ("bool", "level", "flag"):
+        raise HydrosError(None, f"'{_label(entry)}' has a type this server doesn't know ('{kind}'), "
+                                "so it is left alone")
+
+
+def check_command(entry: dict[str, Any], command: str, value: Any) -> str:
+    """Refuse a command the output doesn't list, or a value outside its bounds.
+
+    Returns the command name exactly as the controller spells it."""
+    name = _label(entry)
+    commands = entry.get("commands")
+    if not isinstance(commands, dict) or not commands:
+        raise HydrosError(None, f"'{name}' accepts no commands")
+    wanted = (command or "").strip()
+    match = wanted if wanted in commands else next(
+        (c for c in commands if isinstance(c, str) and c.lower() == wanted.lower()), None
+    )
+    if match is None:
+        raise HydrosError(None, f"'{name}' has no command '{wanted}'. It accepts: {', '.join(sorted(commands))}")
+    spec = commands[match]
+    arg = spec.get("arg") if isinstance(spec, dict) else None
+    if isinstance(arg, dict):
+        low, high = arg.get("min"), arg.get("max")
+        if not _is_int(low) or not _is_int(high):
+            raise HydrosError(None, f"HYDROS gave no valid range for '{match}' on '{name}', "
+                                    "so it can't be sent from here")
+        if not _is_int(value):
+            raise HydrosError(None, f"'{match}' on '{name}' needs a whole-number value from {low} to {high}")
+        if not low <= value <= high:
+            raise HydrosError(None, f"{value} is outside the range for '{match}' on '{name}' ({low} to {high})")
+    elif value is not None:
+        raise HydrosError(None, f"'{match}' on '{name}' takes no value")
+    return match
+
+
+def _path_key(entry: dict[str, Any]) -> str:
+    """The entry's key, safe to place in a URL path."""
+    return quote(str(entry["key"]), safe="")
+
+
 def _check_resolution(resolution: str) -> None:
     if resolution not in RESOLUTIONS:
         raise HydrosError(None, f"resolution must be one of {', '.join(RESOLUTIONS)}")
@@ -211,15 +453,20 @@ def _session_valid(session: dict[str, Any]) -> bool:
     return bool(session.get("pollUrl")) and _expires_epoch(session) - time.time() > 600
 
 
-def _error_message(resp: httpx.Response) -> str:
-    detail = ""
+def _error_detail(resp: httpx.Response) -> str:
     try:
         body = resp.json()
         if isinstance(body, dict):
-            detail = str(body.get("error") or body.get("message") or "")
+            return str(body.get("error") or body.get("message") or "")[:300]
     except Exception:
-        detail = ""
+        pass
+    return ""
+
+
+def _error_message(resp: httpx.Response) -> str:
+    detail = _error_detail(resp)
     hints = {
+        400: "HYDROS rejected the request as not valid.",
         401: "HYDROS rejected the keys (check the provider key and device key secrets).",
         403: "HYDROS refused this request for this device key.",
         404: "HYDROS has no data for that (for live state: the controller has not reported recently).",

@@ -1,9 +1,10 @@
 """Which HYDROS device key each signed-in person uses.
 
 A shared server reads several people's controllers. Each person signs in with
-Google and saves their own read-only device key on the setup page (/setup).
+Google and saves their own device key on the setup page (/setup); each person
+chooses in the HYDROS app whether that key is read-only or has write access.
 Tools then call HYDROS with the server's provider key and the caller's device
-key, so one person can never read another's tank.
+key, so one person can never read or change another's tank.
 
 Device keys are stored in Firestore under a keyed hash of the email address
 (never the address itself), encrypted with a key derived from SERVER_SECRET.
@@ -144,8 +145,8 @@ class Tenants:
             raise HydrosError(
                 None,
                 "No HYDROS device key is saved for this account yet. Open the setup page"
-                f"{where}, sign in with the same Google account, and paste a Read only device key "
-                "made in the HYDROS app.",
+                f"{where}, sign in with the same Google account, and paste a device key "
+                "made in the HYDROS app (Read only is enough for reading).",
             )
         return self.client_for_key(device_key, await self.provider_key())
 
