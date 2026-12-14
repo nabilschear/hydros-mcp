@@ -960,7 +960,7 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
 
         async def run():
             hc = await client()
-            entries = await hc.get_override_metadata()
+            entries = await hc.get_override_metadata(hold=False)
             entry = next((e for e in entries if e["key"] == MODE_KEY), None)
             if entry is None:
                 raise HydrosError(None, "This controller does not list an operating mode that can be switched")

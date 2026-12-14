@@ -22,7 +22,10 @@ and is never retried.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
+from collections import deque
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlparse
@@ -56,6 +59,30 @@ _LOG_RATE_MEMORY = 64
 # rather than poll (10 requests/minute per device).
 _METADATA_TTL = 300.0
 _NO_BODY: Any = object()
+
+# Pacing of reads. CoralVue limits each device (every key for it together):
+# history 20 requests a minute, live state 10 a minute, override metadata 10 a
+# minute, device details 60 a minute, state sessions 5 an hour. The server
+# stays a little under each, so a person's HYDROS app and other keys keep some
+# room, and waits a short while for a free slot rather than send a request
+# HYDROS would refuse. Kind: (most requests, in this many seconds).
+_PACE: dict[str, tuple[int, float]] = {
+    "logs": (18, 60.0),
+    "state": (8, 60.0),
+    "overrides": (8, 60.0),
+    "device": (50, 60.0),
+    "session": (4, 3600.0),
+}
+# The longest one request waits for a slot. Past that the tool answers at once
+# with how long to wait, and nothing is sent.
+_PACE_MAX_WAIT = 20.0
+_PACE_WORDS = {
+    "logs": "history requests",
+    "state": "live state requests",
+    "overrides": "requests about outputs and overrides",
+    "device": "requests for device details",
+    "session": "new live state sessions",
+}
 
 READ_ONLY_KEY_MESSAGE = (
     "HYDROS refused the change because this device key is read-only. Nothing was changed. "
@@ -94,6 +121,58 @@ def _trusted(url: str) -> bool:
     return parsed.scheme == "https" and (host in _TRUSTED_HOSTS or host.endswith(_TRUSTED_HOST_SUFFIX))
 
 
+class Pace:
+    """At most `limit` requests in any `window` seconds, for one device key.
+
+    Kept in memory, so it starts empty after a restart; HYDROS's own limit is
+    still there behind it. Only reads are paced here. Changes have their own
+    per-person limit (`write_guard.py`) and are never made to wait.
+    """
+
+    def __init__(
+        self,
+        limit: int,
+        window: float,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    ) -> None:
+        self.limit = max(1, int(limit))
+        self.window = float(window)
+        self._clock = clock
+        self._sleep = sleep
+        self._sent: deque[float] = deque()
+
+    def _wait(self) -> float:
+        """Seconds until a request may go; 0 when one may go now."""
+        now = self._clock()
+        while self._sent and now - self._sent[0] >= self.window:
+            self._sent.popleft()
+        if len(self._sent) < self.limit:
+            return 0.0
+        return self._sent[0] + self.window - now
+
+    def note(self) -> None:
+        """Count a request that goes whatever the pace says (the lookup before a change)."""
+        self._wait()
+        self._sent.append(self._clock())
+
+    async def take(self, max_wait: float) -> float | None:
+        """Take a slot, waiting up to `max_wait` seconds in all for one.
+
+        Returns None once the slot is taken, or the seconds still to wait when
+        that is longer than allowed (and then nothing was taken)."""
+        waited = 0.0
+        while True:
+            wait = self._wait()
+            if wait <= 0:
+                self._sent.append(self._clock())
+                return None
+            if waited + wait > max_wait:
+                return wait
+            await self._sleep(wait)
+            waited += wait
+
+
 class HydrosClient:
     def __init__(
         self,
@@ -104,6 +183,8 @@ class HydrosClient:
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = 20.0,
         session_key: str = _SESSION_KEY,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
     ) -> None:
         if not provider_key or not device_key:
             raise HydrosError(None, "HYDROS_PROVIDER_KEY and HYDROS_DEVICE_KEY must both be set")
@@ -128,6 +209,26 @@ class HydrosClient:
         # Points per millisecond seen for a set of series, to cut the next query for them.
         self._log_rates: dict[tuple[str, tuple[str, ...]], float] = {}
         self._lock = asyncio.Lock()
+        # One pace per kind of read, for this device key alone.
+        self._paces = {kind: Pace(limit, window, clock, sleep) for kind, (limit, window) in _PACE.items()}
+
+    async def _pace(self, kind: str, max_wait: float = _PACE_MAX_WAIT) -> None:
+        """Wait for room under HYDROS's limit for this kind of read, or say how long to wait."""
+        wait = await self._paces[kind].take(max_wait)
+        if wait is None:
+            return
+        limit, window = _PACE[kind]
+        per = "a minute" if window == 60.0 else "an hour"
+        if wait >= 90:
+            when = f"about {math.ceil(wait / 60)} minutes"
+        else:
+            when = f"about {max(1, math.ceil(wait))} seconds"
+        raise HydrosError(
+            None,
+            f"HYDROS allows only so many {_PACE_WORDS[kind]} {per} for one controller, and this server has "
+            f"used its share ({limit}), so it didn't ask for more. Try again in {when}. Nothing is wrong "
+            "with the controller.",
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -168,14 +269,18 @@ class HydrosClient:
         _, data = await self._send(method, url, auth=auth, params=params)
         return data
 
-    async def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+    async def _get(self, path: str, params: dict[str, Any] | None = None, *, pace: str, hold: bool = True) -> Any:
+        if hold:
+            await self._pace(pace)
+        else:
+            self._paces[pace].note()
         return await self._request("GET", f"{self._base}{path}", auth=self._auth, params=params)
 
     # ------------------------------------------------------------- endpoints
 
     async def get_device(self) -> Any:
         """GET /api/v1/device: the device or collective this key is scoped to."""
-        return await self._get("/api/v1/device")
+        return await self._get("/api/v1/device", pace="device")
 
     async def list_series(self, resolution: str = "10m", start_ms: int | None = None, end_ms: int | None = None) -> Any:
         """GET /api/v1/device/logs/series"""
@@ -183,6 +288,7 @@ class HydrosClient:
         return await self._get(
             "/api/v1/device/logs/series",
             {"resolution": resolution, "start": start_ms, "end": end_ms},
+            pace="logs",
         )
 
     async def query_logs(
@@ -250,7 +356,7 @@ class HydrosClient:
         params: dict[str, Any] = {"start": start_ms, "end": end_ms, "resolution": resolution}
         if names:
             params["name"] = ",".join(names)
-        return await self._get("/api/v1/device/logs", params)
+        return await self._get("/api/v1/device/logs", params, pace="logs")
 
     async def series_spellings(self, max_age_seconds: float = _METADATA_TTL) -> dict[str, list[str]]:
         """Every spelling HYDROS has for each series name, keyed by the name in lower case.
@@ -293,18 +399,23 @@ class HydrosClient:
 
     async def get_overrides(self) -> Any:
         """GET /api/v1/device/overrides (read only: which outputs are overridden)."""
-        return await self._get("/api/v1/device/overrides")
+        return await self._get("/api/v1/device/overrides", pace="overrides")
 
-    async def get_override_metadata(self, max_age_seconds: float = _METADATA_TTL) -> list[dict[str, Any]]:
+    async def get_override_metadata(
+        self, max_age_seconds: float = _METADATA_TTL, hold: bool = True
+    ) -> list[dict[str, Any]]:
         """GET /api/v1/device/overrides/metadata (read only).
 
         Every output, channel and the operating mode that can be controlled,
         with the values and commands each accepts. Cached, as the API asks.
+        `hold=False` is for the lookup before a change: it is counted but never
+        made to wait or turned away, so clearing an override is never held up
+        by this server's own pacing.
         """
         now = time.time()
         if self._metadata_cache and now - self._metadata_cache[0] < max_age_seconds:
             return self._metadata_cache[1]
-        data = await self._get("/api/v1/device/overrides/metadata")
+        data = await self._get("/api/v1/device/overrides/metadata", pace="overrides", hold=hold)
         if not isinstance(data, list):
             raise HydrosError(None, "Unexpected override metadata from HYDROS")
         entries = [e for e in data if isinstance(e, dict) and isinstance(e.get("key"), str) and e["key"]]
@@ -321,9 +432,9 @@ class HydrosClient:
         is fetched once more, in case the controller was reconfigured.
         """
         try:
-            return match_control(await self.get_override_metadata(), ref)
+            return match_control(await self.get_override_metadata(hold=False), ref)
         except _NoSuchControl:
-            return match_control(await self.get_override_metadata(max_age_seconds=0), ref, final=True)
+            return match_control(await self.get_override_metadata(max_age_seconds=0, hold=False), ref, final=True)
 
     async def set_override(self, ref: str, value: bool | int) -> dict[str, Any]:
         """PUT /api/v1/device/overrides with one key. Needs a write device key."""
@@ -390,6 +501,7 @@ class HydrosClient:
             if self._state_cache and now - self._state_cache[0] < max_age_seconds:
                 return self._state_cache[1]
             session = await self._ensure_session()
+            await self._pace("state")
             try:
                 doc = await self._request("GET", session["pollUrl"], auth=f"Bearer {session['pollToken']}")
             except HydrosError as exc:
@@ -397,6 +509,7 @@ class HydrosClient:
                     raise
                 # Token rejected: start one fresh session and retry once.
                 session = await self._ensure_session(force_new=True)
+                await self._pace("state")
                 doc = await self._request("GET", session["pollUrl"], auth=f"Bearer {session['pollToken']}")
             if not isinstance(doc, dict):
                 raise HydrosError(None, "Unexpected state document from HYDROS")
@@ -412,6 +525,8 @@ class HydrosClient:
                 if stored and _session_valid(stored):
                     self._session = stored
                     return stored
+        # HYDROS allows 5 new sessions an hour, so this one is never waited for.
+        await self._pace("session", max_wait=0)
         data = await self._request(
             "POST", f"{self._base}/api/v1/device/state/session", auth=self._auth
         )
