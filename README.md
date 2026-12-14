@@ -721,6 +721,23 @@ If something fails, the Cloud Run logs (**Cloud Run → hydros-mcp → Logs**)
 show why. HYDROS API errors are passed back to Claude with a plain hint
 (bad key, rate limit, no recent state, and so on).
 
+### What the logs hold
+
+On Cloud Run each log line is JSON with a severity, so the Logs page can
+filter on it and an alert can watch for errors:
+
+- `tool_ok` (Info): a tool ran, with its name and how long it took.
+- `tool_error` (Warning): HYDROS refused or failed a request, or couldn't be
+  reached, with the tool, the status code and a fixed reason. A request the
+  server turned down before sending (a wrong name or value) is logged as
+  Info.
+- `tool_crash` (Error): a bug. The person sees a plain message with a short
+  reference; search the logs for that reference to find the stack trace.
+
+No line carries an email address, a key, a sensor or output name, or a
+reading. Set `LOG_FORMAT=text` for plain lines, or `LOG_FORMAT=json` to get
+JSON when running locally.
+
 ## Not affiliated
 
 This project isn't made or endorsed by CoralVue. HYDROS is CoralVue's
