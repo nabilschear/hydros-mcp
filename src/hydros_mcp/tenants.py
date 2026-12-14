@@ -61,6 +61,11 @@ class DeviceKeyStore:
     def user_id(self, email: str) -> str:
         return _digest(self._secret, "hydros-mcp/user-id/v1", email.strip().lower())
 
+    def log_id(self, email: str) -> str:
+        """How a person appears in the record of changes: the start of their
+        keyed hash, enough to tell people apart without logging an address."""
+        return self.user_id(email)[:12]
+
     async def get(self, email: str) -> dict[str, Any] | None:
         return await self._store.get(key=self.user_id(email), collection=_KEYS_COLLECTION)
 

@@ -71,6 +71,18 @@ def test_privacy_page_covers_what_is_kept_and_how_to_delete_it():
         assert words in page, words
 
 
+def test_privacy_page_says_changes_are_logged_and_limited_only_when_they_can_be_made():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        page = tc.get("/privacy").text
+    for words in ("written to the server's log", "a keyed hash", "not its name", "limits how many",
+                  "Changes sent to a controller are logged too"):
+        assert words in page, words
+    assert "stores none of it" not in page
+    with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
+        page = tc.get("/privacy").text
+    assert "written to the server's log" not in page and "logged too" not in page
+
+
 def test_pages_show_no_personal_or_deployment_details():
     with TestClient(app_for(), base_url=BASE) as tc:
         pages = tc.get("/").text + tc.get("/privacy").text

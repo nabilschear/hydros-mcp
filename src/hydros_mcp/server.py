@@ -12,6 +12,7 @@ Run modes (set with environment variables, see README):
 
 from __future__ import annotations
 
+import functools
 import logging
 import secrets
 import time
@@ -33,10 +34,11 @@ from .admin_page import add_admin_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
 from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
 from .config import Settings
-from .hydros import MODE_KEY, HydrosClient, HydrosError, now_ms
+from .hydros import MODE_KEY, HydrosClient, HydrosError, check_command, now_ms
 from .public_pages import add_public_routes
 from .setup_page import add_setup_routes
 from .tenants import DeviceKeyStore, Tenants
+from .write_guard import WriteLimiter, wait_words
 
 log = logging.getLogger("hydros_mcp")
 
@@ -575,7 +577,16 @@ def create_server(
         return await call(run)
 
     if settings.write_tools:
-        _add_write_tools(mcp, client, call)
+        def actor() -> str:
+            """Who is asking, for the record of changes: the start of the keyed hash
+            their device key is filed under, never the address itself."""
+            if not signed_in:
+                return "local"
+            email = caller_email()
+            return keys.log_id(email) if email and keys else "unknown"
+
+        limiter = WriteLimiter(settings.write_limit_per_minute, settings.write_limit_per_hour)
+        _add_write_tools(mcp, client, call, limiter, actor)
 
     # ------------------------------------------------------- health check
 
@@ -602,6 +613,15 @@ def _tool_name(fn: Any) -> str:
     """The tool a `run` function belongs to, from where it was defined."""
     parts = str(getattr(fn, "__qualname__", "")).split(".<locals>.")
     return parts[-2] if len(parts) >= 2 else (parts[-1] or "unknown")
+
+
+def _limit_words(limiter: WriteLimiter) -> str:
+    parts = []
+    if limiter.per_minute:
+        parts.append(f"{limiter.per_minute} a minute")
+    if limiter.per_hour:
+        parts.append(f"{limiter.per_hour} an hour")
+    return " and ".join(parts) or "no fixed number"
 
 
 def _failure_reason(exc: BaseException) -> str:
@@ -695,11 +715,69 @@ def _receipt_summary(result: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _add_write_tools(mcp: FastMCP, client, call) -> None:
+_OUTCOMES = {"hydros_refused": "refused", "hydros_error": "refused", "not_sent": "not_sent"}
+
+
+def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor) -> None:
     """The tools that change something. Registered only when WRITE_TOOLS is on.
 
     Each one checks the request against the controller's own metadata before
-    sending, sends once, and reports what the controller confirmed."""
+    sending, sends once, and reports what the controller confirmed. Each
+    attempt is counted against the person's limit and written to the log."""
+
+    async def change(run, asked: dict[str, Any], limited: bool = True) -> Any:
+        """Run one change, and record it whatever happens.
+
+        `asked` is what goes in the record: the output's key, the value and the
+        command, each filled in by `run` only once it has been checked against
+        the controller's own list, so nothing the caller typed is logged as is.
+        A change past the person's limit is refused before anything is sent."""
+        tool, who, started = _tool_name(run), actor(), time.monotonic()
+        # "unknown" stands until the change ends some other way, so a request
+        # cut off halfway is recorded as what it is.
+        seen: dict[str, Any] = {"outcome": "unknown", "status": None}
+
+        def record() -> None:
+            logs.event(log, logs.NOTICE, "write", tool=tool, user=who, **asked, outcome=seen["outcome"],
+                       status=seen["status"], ms=int((time.monotonic() - started) * 1000))
+
+        if limited:
+            wait = limiter.take(who)
+            if wait is not None:
+                seen["outcome"] = "rate_limited"
+                record()
+                return {
+                    "error": (
+                        "Too many changes in a short time, so this one was not sent. The server allows "
+                        f"{_limit_words(limiter)} per person. Try again in {wait_words(wait)}. Clearing an "
+                        "override (hydros_clear_override) is never limited. Do not keep retrying: tell the "
+                        "person what happened."
+                    ),
+                    "status": None,
+                }
+
+        @functools.wraps(run)
+        async def tracked():
+            try:
+                out = await run()
+            except HydrosError as exc:
+                reason = _failure_reason(exc)
+                # No answer came back, so nobody knows whether it was applied.
+                seen["outcome"] = _OUTCOMES.get(reason, "unknown")
+                seen["status"] = exc.status
+                raise
+            except Exception:
+                seen["outcome"] = "crash"
+                raise
+            seen["outcome"] = "confirmed" if out.get("confirmedByController") else "not_confirmed"
+            return out
+
+        try:
+            return await call(tracked)
+        finally:
+            if limited and seen["outcome"] == "not_sent":
+                limiter.give_back(who)
+            record()
 
     def override_result(result: dict[str, Any], requested: Any) -> dict[str, Any]:
         entry, body = result["entry"], result.get("body") or {}
@@ -730,8 +808,13 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
         tell them it stays until cleared. Needs a device key created with write access. If the
         controller is offline, HYDROS holds the override and applies it when it reconnects."""
 
+        asked: dict[str, Any] = {}
+
         async def run():
-            result = await (await client()).set_override(output, value)
+            hc = await client()
+            entry = await hc.find_control(output)
+            asked.update(key=entry["key"], value=value if isinstance(value, (bool, int)) else None)
+            result = await hc.set_override(entry["key"], value)
             out = override_result(result, value)
             if out["confirmedByController"]:
                 out["note"] = "The controller confirmed the override. " + _STAYS
@@ -743,7 +826,7 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
                 )
             return out
 
-        return await call(run)
+        return await change(run, asked)
 
     @mcp.tool(annotations=WRITE)
     async def hydros_clear_override(
@@ -753,8 +836,13 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
         schedule and automatic control (which may switch it on or off straight away). Does
         nothing if the output has no override. Needs a device key created with write access."""
 
+        asked: dict[str, Any] = {}
+
         async def run():
-            result = await (await client()).clear_override(output)
+            hc = await client()
+            entry = await hc.find_control(output)
+            asked.update(key=entry["key"])
+            result = await hc.clear_override(entry["key"])
             out = override_result(result, None)
             out["note"] = (
                 "The controller confirmed the override is cleared; the output follows its schedule again."
@@ -764,7 +852,8 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
             )
             return out
 
-        return await call(run)
+        # Clearing hands the output back to its schedule: never refused for the limit.
+        return await change(run, asked, limited=False)
 
     def command_result(result: dict[str, Any]) -> dict[str, Any]:
         entry, body = result["entry"], result.get("body") or {}
@@ -794,16 +883,19 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
         while the controller is offline is dropped. Use only when the person asked for it.
         Needs a device key created with write access. For the operating mode use hydros_set_mode."""
 
+        asked: dict[str, Any] = {}
+
         async def run():
             hc = await client()
             entry = await hc.find_control(output)
             if entry.get("type") == "mode" or entry["key"] == MODE_KEY:
                 raise HydrosError(None, "Switch the operating mode with hydros_set_mode")
+            asked.update(key=entry["key"], command=check_command(entry, command, value), value=value)
             out = command_result(await hc.send_command(entry["key"], command, value))
             out["note"] = "The controller confirmed the command." if out["confirmedByController"] else _NOT_CONFIRMED
             return out
 
-        return await call(run)
+        return await change(run, asked)
 
     @mcp.tool(annotations=WRITE)
     async def hydros_set_mode(
@@ -815,11 +907,15 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
         stays until it is switched back or the controller's own rules end it. Use only when the
         person asked for it. Needs a device key created with write access."""
 
+        asked: dict[str, Any] = {}
+
         async def run():
             hc = await client()
             entries = await hc.get_override_metadata()
-            if not any(e["key"] == MODE_KEY for e in entries):
+            entry = next((e for e in entries if e["key"] == MODE_KEY), None)
+            if entry is None:
                 raise HydrosError(None, "This controller does not list an operating mode that can be switched")
+            asked.update(key=MODE_KEY, command=check_command(entry, mode, None))
             result = await hc.send_command(MODE_KEY, mode)
             out = {"mode": result["command"], **_receipt_summary(result)}
             out["note"] = (
@@ -827,7 +923,7 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
             ) + " The 'mode' in hydros_current_state shows the mode it is in."
             return out
 
-        return await call(run)
+        return await change(run, asked)
 
 
 def main() -> None:

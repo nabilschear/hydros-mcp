@@ -18,6 +18,7 @@ mode. See README.md for setup.
 - `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
 - `src/hydros_mcp/logs.py`: log lines (JSON with a severity on Cloud Run); `call` in `server.py` logs one line per tool call
+- `src/hydros_mcp/write_guard.py`: the per-person limit on changes (in memory); `change` in `_add_write_tools` applies it and logs the record of each change
 - `tests/test_server.py`: offline tests against a fake HYDROS API (the fake lives here)
 - `tests/test_history_data.py`: history tool tests (big queries cut up, hourly repeats, renamed series, the event log)
 - `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
@@ -25,6 +26,7 @@ mode. See README.md for setup.
 - `tests/test_admin.py`: admin page tests
 - `tests/test_public_pages.py`: home and privacy page tests
 - `tests/test_logs.py`: what gets logged, and what must not be
+- `tests/test_write_guard.py`: the limit on changes and the record of each one
 - `cloudbuild.yaml`: test, build and deploy on push to main
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
 
@@ -60,6 +62,10 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     `test_no_write_endpoints_called` must keep passing.
   - Nothing outside a write tool writes: not the setup page, the admin page,
     key checks or startup.
+  - Every write tool goes through `change`, which counts the attempt against
+    the person's limit before anything is sent and logs a `write` line however
+    it ends. `hydros_clear_override` is recorded but never limited. A new write
+    tool must do the same.
   - If what the server can change on a controller changes, update the README
     section "Changing things on the controller", the home and privacy pages
     (`public_pages.py`, with `POLICY_UPDATED`) and the setup page note.
@@ -95,7 +101,11 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   device key or map one onto the service.
 - **Logs hold no tank or personal data.** A log line may name the tool, a
   status code, a fixed reason and a duration; never an email address, a key,
-  a sensor or output name, a reading, or the text of a HYDROS error. Keep the
+  a sensor or output name, a reading, or the text of a HYDROS error. The one
+  exception is the `write` line, the record of a change: it also holds the
+  person's log ID (`DeviceKeyStore.log_id`), the output's key and the value or
+  command, each only after it was checked against the controller's own list,
+  never text the caller typed. Keep the
   HTTP client's own request logging off (`logs.quiet_libraries`), because
   HYDROS addresses carry sensor names. An unexpected error reaches the
   assistant only as a plain message with a reference; the trace goes to the

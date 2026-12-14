@@ -94,6 +94,9 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
                 f"<input type=hidden name=csrf value='{csrf}'>{hidden}"
                 f"<button type=submit>{html.escape(label)}</button></form>")
 
+    def log_id(email: str) -> str:
+        return html.escape(tenants.keys.log_id(email)) if tenants.keys else ""
+
     async def key_status(email: str) -> str:
         saved = await tenants.keys.get(email) if tenants.keys else None
         if saved and saved.get("deviceKey"):
@@ -147,16 +150,20 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
                 f"<tr><td>{html.escape(email)}{' <b>(admin)</b>' if is_admin else ''}</td>"
                 f"<td>{await key_status(email)}</td>"
                 f"<td>{_when(await tenants.usage.last_used(email), tz)}</td>"
+                f"<td><code>{log_id(email)}</code></td>"
                 f"<td>{' '.join(actions)}</td></tr>"
             )
         parts.append(
-            "<h2>People</h2><table><tr><th>Google account</th><th>Device key</th><th>Last used</th><th></th></tr>"
+            "<h2>People</h2><table><tr><th>Google account</th><th>Device key</th><th>Last used</th>"
+            "<th>Log ID</th><th></th></tr>"
             + "".join(rows) + "</table>"
             "<form method=post action='/admin/users/add'>"
             f"<input type=hidden name=csrf value='{csrf}'>"
             "<label for=e>Add a Google account</label><br>"
             "<input id=e type=email name=email autocomplete=off required maxlength=254>"
             "<button type=submit>Add</button></form>"
+            "<p class=note>The log ID is how a person appears in the record of changes sent to a "
+            "controller (log lines named <code>write</code>), so their address never has to be logged.</p>"
             "<p class=note>Removing someone stops their tool calls at once and deletes their saved key. "
             "Ask them to revoke the key in the HYDROS app too. Admins are set in ADMIN_EMAILS on the "
             "Cloud Run service.</p>"
