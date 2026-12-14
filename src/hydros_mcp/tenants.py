@@ -51,6 +51,17 @@ def check_device_key_format(device_key: str) -> str | None:
     return None
 
 
+# What a saved key was seen to allow. A record without "access" is one HYDROS
+# hasn't been asked to change anything with yet.
+ACCESS_LEVELS = ("read", "write")
+
+
+def known_access(saved: dict[str, Any] | None) -> str | None:
+    """"read", "write", or None while it isn't known (or there is no key)."""
+    level = (saved or {}).get("access")
+    return level if level in ACCESS_LEVELS else None
+
+
 class DeviceKeyStore:
     """Per-user device keys, encrypted at rest."""
 
@@ -69,29 +80,28 @@ class DeviceKeyStore:
     async def get(self, email: str) -> dict[str, Any] | None:
         return await self._store.get(key=self.user_id(email), collection=_KEYS_COLLECTION)
 
-    async def put(self, email: str, device_key: str, device_name: str | None, allow_changes: bool = False) -> None:
-        """Save (or replace) a person's key. Changes are off unless they ask for them here."""
-        record = {"deviceKey": device_key, "deviceName": device_name or "", "savedAt": int(time.time()),
-                  "allowChanges": bool(allow_changes)}
+    async def put(self, email: str, device_key: str, device_name: str | None) -> None:
+        """Save (or replace) a person's key.
+
+        What the key may do (read, or read and write) was fixed when it was
+        made in the HYDROS app, and no read call reports it. A new record
+        therefore starts with it unknown; `note_access` fills it in."""
+        record = {"deviceKey": device_key, "deviceName": device_name or "", "savedAt": int(time.time())}
         await self._store.put(key=self.user_id(email), value=record, collection=_KEYS_COLLECTION)
 
-    async def allows_changes(self, email: str) -> bool | None:
-        """Whether this person switched changes on for their controller. None: no key saved.
+    async def note_access(self, email: str, device_key: str, level: str) -> None:
+        """Remember what HYDROS showed about a key's access: "read" or "write".
 
-        A record with no answer (saved before the switch existed) counts as off."""
+        Learned only from HYDROS's own answer to a change the person asked for
+        (accepted, or refused as read-only), never by sending a change to find
+        out. Skipped when the saved key is no longer the one that was used."""
+        if level not in ACCESS_LEVELS:
+            return
         saved = await self.get(email)
-        if not saved or not saved.get("deviceKey"):
-            return None
-        return saved.get("allowChanges") is True
-
-    async def set_allow_changes(self, email: str, allow: bool) -> bool:
-        """Switch changes on or off for a saved key. False when there is no key to switch."""
-        saved = await self.get(email)
-        if not saved or not saved.get("deviceKey"):
-            return False
-        await self._store.put(key=self.user_id(email), value={**saved, "allowChanges": bool(allow)},
+        if not saved or saved.get("deviceKey") != device_key or saved.get("access") == level:
+            return
+        await self._store.put(key=self.user_id(email), value={**saved, "access": level},
                               collection=_KEYS_COLLECTION)
-        return True
 
     async def delete(self, email: str) -> bool:
         return bool(await self._store.delete(key=self.user_id(email), collection=_KEYS_COLLECTION))

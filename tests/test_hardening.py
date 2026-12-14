@@ -70,7 +70,7 @@ def test_the_pages_turn_away_an_oversized_post_signed_in_or_not():
     app = build()
     big = {"csrf": "x", "device_key": "k" * (MAX_BODY + 100)}
     with TestClient(app, base_url=BASE) as tc:
-        for path in ("/setup/key", "/setup/key/delete", "/setup/changes", "/admin/users/add", "/admin/provider"):
+        for path in ("/setup/key", "/setup/key/delete", "/admin/users/add", "/admin/provider"):
             assert tc.post(path, data=big).status_code == 403, path
         sign_in(tc, OWNER)
         token = csrf_of(tc.get("/setup").text)

@@ -36,10 +36,10 @@ from .auth import build_admin_storage, build_auth, build_base_store, build_devic
 from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
 from .config import MCP_PATH, Settings
 from .guide_page import add_guide_routes
-from .hydros import MODE_KEY, HydrosClient, HydrosError, check_command, now_ms
+from .hydros import MODE_KEY, READ_ONLY_KEY_MESSAGE, HydrosClient, HydrosError, check_command, now_ms
 from .public_pages import add_public_routes
 from .setup_page import add_setup_routes
-from .tenants import DeviceKeyStore, Tenants
+from .tenants import DeviceKeyStore, Tenants, known_access
 from .write_guard import WriteLimiter, wait_words
 
 log = logging.getLogger("hydros_mcp")
@@ -83,9 +83,7 @@ This server is read-only: nothing here can change outputs, modes or settings.
 
 WRITE_INSTRUCTIONS = """
 Changing the controller (works only with a device key created with write access; a
-read-only key gets a clear refusal and nothing changes. On a shared server the person
-must also have switched changes on for their controller on the setup page; if a tool
-says changes are switched off, tell them, and do not look for another way):
+read-only key gets a clear refusal and nothing changes):
 - hydros_set_override: force one output on, off or to a level. It stays that way,
   ignoring its schedule and automatic control, until the override is cleared.
 - hydros_clear_override: hand an output back to its schedule and automatic control.
@@ -590,25 +588,23 @@ def create_server(
             email = caller_email()
             return keys.log_id(email) if email and keys else "unknown"
 
-        async def switched_off() -> str | None:
-            """Why this caller may not change anything, or None when they may.
+        async def saved_key() -> tuple[str | None, dict[str, Any] | None]:
+            """The signed-in caller and their saved key record, where the server keeps one.
 
-            With sign-in on, each person switches changes on for their own
-            controller on the setup page; until then the server only reads."""
+            The key itself decides read or write (it is fixed when the key is
+            made in the HYDROS app); the record only remembers which one HYDROS
+            showed it to be."""
             if hydros is not None or not signed_in or keys is None:
-                return None
+                return None, None
             email = caller_email()
-            if not email or await keys.allows_changes(email) is not False:
-                return None  # no account or no key yet: the usual message says what to do
-            where = f" at {tenants.setup_url}" if tenants.setup_url else " on the server's setup page"
-            return (
-                "Changes are switched off for this account, so nothing was sent. To let Claude change "
-                f"things on this controller, the person opens the setup page{where}, signs in and chooses "
-                "'Allow changes'. Tell them that; do not try another way."
-            )
+            return (email, await keys.get(email)) if email else (None, None)
+
+        async def note_access(email: str, device_key: str, level: str) -> None:
+            if keys is not None:
+                await keys.note_access(email, device_key, level)
 
         limiter = WriteLimiter(settings.write_limit_per_minute, settings.write_limit_per_hour)
-        _add_write_tools(mcp, client, call, limiter, actor, switched_off)
+        _add_write_tools(mcp, client, call, limiter, actor, saved_key, note_access)
 
     # ------------------------------------------------------- health check
 
@@ -743,8 +739,16 @@ def _receipt_summary(result: dict[str, Any]) -> dict[str, Any]:
 
 _OUTCOMES = {"hydros_refused": "refused", "hydros_error": "refused", "not_sent": "not_sent"}
 
+_KNOWN_READ_ONLY = (
+    "This device key is read-only, so nothing was sent: HYDROS refused an earlier change from it for "
+    "that reason, and a key's access never changes. To let Claude change things, the person creates a "
+    "new device key with write access in the HYDROS app (their controller, Device Properties, Manage "
+    "API Keys), saves it on this server's setup page in place of the old one, then revokes the old key "
+    "in the app. Tell them that; do not try another way."
+)
 
-def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, switched_off) -> None:
+
+def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, saved_key, note_access) -> None:
     """The tools that change something. Registered only when WRITE_TOOLS is on.
 
     Each one checks the request against the controller's own metadata before
@@ -767,11 +771,13 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
             logs.event(log, logs.NOTICE, "write", tool=tool, user=who, **asked, outcome=seen["outcome"],
                        status=seen["status"], ms=int((time.monotonic() - started) * 1000))
 
-        refusal = await switched_off()
-        if refusal:
-            seen["outcome"] = "not_allowed"
+        # A key HYDROS has already refused as read-only stays read-only, so
+        # the same answer is given here without another call.
+        email, saved = await saved_key()
+        if known_access(saved) == "read":
+            seen["outcome"] = "read_only_key"
             record()
-            return {"error": refusal, "status": None}
+            return {"error": _KNOWN_READ_ONLY, "status": None}
 
         if limited:
             wait = limiter.take(who)
@@ -797,11 +803,15 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
                 # No answer came back, so nobody knows whether it was applied.
                 seen["outcome"] = _OUTCOMES.get(reason, "unknown")
                 seen["status"] = exc.status
+                if exc.status == 403 and exc.message == READ_ONLY_KEY_MESSAGE:
+                    seen["access"] = "read"
                 raise
             except Exception:
                 seen["outcome"] = "crash"
                 raise
             seen["outcome"] = "confirmed" if out.get("confirmedByController") else "not_confirmed"
+            # HYDROS took the change, which only a write key can get it to do.
+            seen["access"] = "write"
             return out
 
         try:
@@ -810,6 +820,13 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
             if limited and seen["outcome"] == "not_sent":
                 limiter.give_back(who)
             record()
+            # What HYDROS just showed about the key is kept, so the setup and
+            # admin pages can say which kind it is. Never worth failing over.
+            if email and saved and seen.get("access"):
+                try:
+                    await note_access(email, str(saved.get("deviceKey") or ""), seen["access"])
+                except Exception:
+                    log.warning("Couldn't save what a device key's access turned out to be")
 
     def override_result(result: dict[str, Any], requested: Any) -> dict[str, Any]:
         entry, body = result["entry"], result.get("body") or {}
