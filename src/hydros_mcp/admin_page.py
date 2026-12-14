@@ -33,7 +33,7 @@ from starlette.responses import RedirectResponse, Response
 
 from .access import AccessList, check_provider_key_format
 from .hydros import HydrosError
-from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, read_form, render
+from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, origin_ok, read_form, render
 from .tenants import Tenants
 
 log = logging.getLogger(__name__)
@@ -72,8 +72,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         return sessions.token("csrf", session["sid"])
 
     def csrf_ok(request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
-        sent_origin = request.headers.get("origin")
-        if sent_origin and sent_origin != origin:
+        if not origin_ok(request, origin):
             return False
         return hmac.compare_digest(form.get("csrf", ""), csrf_of(session))
 

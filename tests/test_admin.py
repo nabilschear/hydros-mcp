@@ -136,6 +136,25 @@ def test_admin_forms_need_csrf_and_origin():
     assert NEWBIE not in asyncio.run(mcp.auth._access.emails())
 
 
+def test_admin_forms_work_the_way_a_browser_posts_them():
+    # Same fault as the setup page had: with Referrer-Policy: no-referrer a browser sends
+    # `Origin: null` with the form, and the page refused it as another site's.
+    mcp, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        admin_sign_in(tc, OWNER)
+        page = tc.get("/admin")
+        policy = page.headers["referrer-policy"]
+        assert policy == "same-origin"
+        sent = "null" if policy == "no-referrer" else BASE
+        added = tc.post("/admin/users/add", data={"csrf": csrf_of(page.text), "email": NEWBIE},
+                        headers={"Origin": sent}, follow_redirects=False)
+        assert added.status_code == 303, added.text
+        # A hidden origin is fine too, as long as the form's token is right.
+        assert tc.post("/admin/users/add", data={"csrf": "x", "email": NEWBIE},
+                       headers={"Origin": "null"}).status_code == 403
+    assert NEWBIE in asyncio.run(mcp.auth._access.emails())
+
+
 def test_error_messages_come_only_from_codes():
     _, app = build()
     with TestClient(app, base_url=BASE) as tc:
