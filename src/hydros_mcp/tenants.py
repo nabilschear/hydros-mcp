@@ -25,7 +25,7 @@ from typing import Any
 import httpx2 as httpx
 from key_value.aio.protocols import AsyncKeyValue
 
-from .access import ProviderKeyStore, UsageLog
+from .access import AccessList, ProviderKeyStore, UsageLog
 from .config import Settings
 from .hydros import HydrosClient, HydrosError
 
@@ -134,6 +134,28 @@ class Tenants:
             if saved and saved.get("deviceKey"):
                 return str(saved["deviceKey"]), "saved"
         return None, "none"
+
+    async def saved_key_count(self, access: AccessList) -> int:
+        """How many people on the list have a device key saved."""
+        if self.keys is None:
+            return 0
+        count = 0
+        for email in await access.everyone():
+            saved = await self.keys.get(email)
+            count += bool(saved and saved.get("deviceKey"))
+        return count
+
+    async def room_for_new_key(self, email: str, access: AccessList) -> bool:
+        """False when saving a key for `email` would take the server past MAX_DEVICE_KEYS.
+
+        Replacing a key the person already has is always allowed."""
+        limit = self.settings.max_device_keys
+        if not limit or self.keys is None:
+            return True
+        saved = await self.keys.get(email)
+        if saved and saved.get("deviceKey"):
+            return True
+        return await self.saved_key_count(access) < limit
 
     async def provider_key(self) -> str:
         key, _, _ = await self.provider.current()

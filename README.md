@@ -180,7 +180,8 @@ even when usage stays in the free tier.
    4. Copy the Client ID and Client secret into the script when it asks.
 
 When it finishes, open `https://…run.app/health` in a browser. It should show
-`{"ok": true}`. (Not `/healthz`: Cloud Run keeps that address for itself and
+`{"ok": true, "revision": "…"}`, where the revision is the version of the
+service that answered, so after a deploy you can see the new one is live. (Not `/healthz`: Cloud Run keeps that address for itself and
 answers it with Google's own "404" page even when the server is fine.)
 
 ### Save your device key
@@ -663,6 +664,11 @@ No paid services outside Google Cloud are used.
   shows a saved key back, keys are never logged, and a tool only ever uses the
   signed-in caller's own key. Each device key also gets its own cached state
   session.
+- **How many keys:** the server holds at most `MAX_DEVICE_KEYS` device keys
+  (20 unless you change it), one per person. When it is full, nobody new can
+  save a key until one is deleted; replacing your own key always works. The
+  admin page shows the count. CoralVue's API terms count device keys per
+  provider key, so read them before raising the number.
 - **Home, guide and privacy pages** (`/`, `/guide`, `/privacy`): static, public, no cookies,
   nothing read from the request, same security headers as the other pages.
   They show no addresses, keys or project details.
@@ -675,7 +681,9 @@ No paid services outside Google Cloud are used.
 - **Setup and admin pages:** signed, HttpOnly, Secure cookies scoped to
   `/setup` or `/admin` (separate cookies, so a setup session never opens the
   admin page), a per-session CSRF token and an Origin check on every form,
-  `no-store` caching and a strict Content Security Policy. Messages on the
+  `no-store` caching and a strict Content Security Policy. A form post bigger
+  than a few kilobytes is dropped while it is being read, before sign-in is
+  even checked. Messages on the
   admin page come from fixed codes, so a crafted link can't put words on it.
 - **Allow-list and admin data:** the allow-list, any replacement provider key
   and last-used times are in Firestore (`hydros_admin`, `hydros_usage`),
@@ -743,6 +751,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `WRITE_TOOLS` | `on` | `on` offers the tools that change the controller (they still need a device key with write access); `off` leaves only the read tools |
 | `WRITE_LIMIT_PER_MINUTE` | `6` | The most changes one person can send in a minute (clearing an override is never limited); `0` for no limit |
 | `WRITE_LIMIT_PER_HOUR` | `30` | The same, per hour |
+| `MAX_DEVICE_KEYS` | `20` | The most device keys the server holds, one per person; `0` for no cap |
 | `BASE_URL` | | The public https URL, used for sign-in redirects and for every address the server shows (the setup guide's included). Moving to another domain means changing this and the redirect URIs on the Google OAuth client |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
