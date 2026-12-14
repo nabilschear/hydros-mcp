@@ -129,9 +129,19 @@ def origin_ok(request: Request, origin: str) -> bool:
 
 
 async def read_form(request: Request) -> dict[str, str] | None:
-    body = await request.body()
-    if len(body) > MAX_BODY:
+    """A small form's fields, or None when the post is bigger than any of these forms.
+
+    The size is checked before and while reading, so an oversized post (these
+    routes can be reached without signing in) is dropped after a few kilobytes
+    instead of being held in memory whole."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY:
         return None
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_BODY:
+            return None
     parsed = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
     return {k: v[0] for k, v in parsed.items()}
 
@@ -369,6 +379,11 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                     if exc.status in (401, 403) else
                     "Couldn't check the key with HYDROS just now. Try again in a minute."
                 )
+        if problem is None and not await tenants.room_for_new_key(str(user["email"]), access):
+            problem = (
+                f"This server has reached its limit of {settings.max_device_keys} saved device keys, "
+                "so it can't take a new one. Ask the server's owner."
+            )
         if problem:
             return page(f"<p class=err>{html.escape(problem)}</p><p><a href='/setup'>Back</a></p>", 400)
         # Changes stay off unless the box was ticked on this very form.

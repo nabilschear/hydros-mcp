@@ -156,8 +156,13 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
                 f"<td><code>{log_id(email)}</code></td>"
                 f"<td>{' '.join(actions)}</td></tr>"
             )
+        limit = settings.max_device_keys
+        keys_saved = await tenants.saved_key_count(access)
+        room = f"{keys_saved} of {limit} device keys saved." if limit else f"{keys_saved} device keys saved."
+        if limit and keys_saved >= limit:
+            room = f"<span class=err>{room} Nobody new can save a key until one is deleted.</span>"
         parts.append(
-            "<h2>People</h2><table><tr><th>Google account</th><th>Device key</th><th>Last used</th>"
+            f"<h2>People</h2><p>{room}</p><table><tr><th>Google account</th><th>Device key</th><th>Last used</th>"
             "<th>Log ID</th><th></th></tr>"
             + "".join(rows) + "</table>"
             "<form method=post action='/admin/users/add'>"

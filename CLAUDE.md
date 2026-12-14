@@ -27,6 +27,7 @@ mode. See README.md for setup.
 - `tests/test_public_pages.py`: home and privacy page tests
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
+- `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
 - `cloudbuild.yaml`: test, build and deploy on push to main
 - `.github/workflows/tests.yml`: tests and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
@@ -117,7 +118,14 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   assistant only as a plain message with a reference; the trace goes to the
   log. If what is logged changes, update the privacy page.
 - Health check is `/health`. Cloud Run answers `/healthz` itself, so don't
-  point anything at that path.
+  point anything at that path. On Cloud Run it also names the serving
+  revision (`K_REVISION`), and nothing else about the service.
+- **Forms are small and read with a cap.** Every form goes through
+  `read_form` in `setup_page.py`, which stops reading at `MAX_BODY`; don't
+  call `request.body()` or `request.form()` on a page route.
+- **At most `MAX_DEVICE_KEYS` saved device keys** (default 20). The setup
+  page refuses a new key past that (`Tenants.room_for_new_key`); replacing
+  your own key is always allowed.
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.

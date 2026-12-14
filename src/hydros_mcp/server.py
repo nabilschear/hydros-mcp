@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import os
 import secrets
 import time
 from collections import Counter
@@ -612,8 +613,12 @@ def create_server(
     # Cloud Run keeps some paths ending in "z" for itself and answers /healthz
     # with its own 404 page, so /health is the one to use there. /healthz stays
     # for local runs and anything that already checks it.
+    # On Cloud Run the answer also names the revision that is serving, so a
+    # check after a deploy can tell the new version is the one answering.
+    revision = (os.environ.get("K_REVISION") or "").strip()
+
     async def health(_: Request) -> JSONResponse:
-        return JSONResponse({"ok": True})
+        return JSONResponse({"ok": True, "revision": revision} if revision else {"ok": True})
 
     for path in ("/health", "/healthz"):
         mcp.custom_route(path, methods=["GET"])(health)
