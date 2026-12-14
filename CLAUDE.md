@@ -32,6 +32,7 @@ mode. See README.md for setup.
 - `tests/test_key_access.py`: the key decides read or write; what the server learns about it and shows
 - `tests/test_pacing.py`: reads paced under the HYDROS limits, on a fake clock
 - `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
+- `tests/test_expiry.py`: records that expire carry a timestamp for Firestore's TTL policy; records kept for good never do
 - `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
 - `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
 - `.github/workflows/tests.yml`: tests and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets
@@ -140,6 +141,12 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
 - **At most `MAX_DEVICE_KEYS` saved device keys** (default 20). The setup
   page refuses a new key past that (`Tenants.room_for_new_key`); replacing
   your own key is always allowed.
+- **Records that expire carry `expireAt`.** `firestore_store` in `auth.py`
+  writes the expiry as a Firestore timestamp (`EXPIRY_FIELD`) on every record
+  stored with a `ttl`, so the TTL policies in the README can delete it. Device
+  keys, the allow-list and last-used times are stored without a `ttl` and must
+  stay that way. A new collection whose records expire goes in
+  `EXPIRING_COLLECTIONS` and in the README command (a test compares them).
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.

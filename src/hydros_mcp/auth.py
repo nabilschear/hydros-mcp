@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from datetime import timedelta
 from typing import Any
 
 from key_value.aio.protocols import AsyncKeyValue
@@ -88,9 +89,44 @@ def firestore_id(value: str) -> str:
     return value if safe else _HASHED_ID_PREFIX + hashlib.sha256(raw).hexdigest()
 
 
+# Firestore only ignores a record that is past its expiry; it never deletes
+# one. Each record that expires therefore also carries the moment as a real
+# Firestore timestamp in this field, which a Firestore TTL policy can act on
+# (README, "Clearing out expired sign-in records"). Records that never expire
+# (device keys, the allow-list, last-used times) don't get the field, so a TTL
+# policy can never remove them.
+EXPIRY_FIELD = "expireAt"
+# Deleted a little after the library stops honouring it, never before.
+EXPIRY_GRACE = timedelta(hours=1)
+# The collections whose records expire: FastMCP's sign-in records and the
+# HYDROS state session. The README lists the same names for the TTL policy.
+EXPIRING_COLLECTIONS = (
+    "mcp-upstream-tokens",
+    "mcp-oauth-proxy-clients",
+    "mcp-oauth-transactions",
+    "mcp-consent-csrf-tokens",
+    "mcp-authorization-codes",
+    "mcp-jti-mappings",
+    "mcp-refresh-tokens",
+    "mcp-rotated-refresh-tokens",
+    "mcp-ended-grants",
+    "hydros_session",
+)
+
+
 def firestore_store(*, database: str | None = None, client: Any = None) -> AsyncKeyValue:
     """The Firestore store, with every name made safe. `client` is for tests."""
+    from key_value.aio._utils.serialization import BasicSerializationAdapter
     from key_value.aio.stores.firestore import FirestoreStore, FirestoreV1KeySanitizationStrategy
+
+    class WithExpiryTimestamp(BasicSerializationAdapter):
+        """Adds EXPIRY_FIELD to what is written for a record that expires."""
+
+        def dump_dict(self, entry: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            item = super().dump_dict(entry, *args, **kwargs)
+            if entry.expires_at is not None:
+                item[EXPIRY_FIELD] = entry.expires_at + EXPIRY_GRACE
+            return item
 
     class SafeNames(FirestoreV1KeySanitizationStrategy):
         """firestore_id for every key and collection, in place of the library's own rules.
@@ -110,9 +146,10 @@ def firestore_store(*, database: str | None = None, client: Any = None) -> Async
         key_sanitization_strategy=SafeNames(),
         collection_sanitization_strategy=SafeNames(),
     )
-    if client is not None:
-        return FirestoreStore(client, **options)
-    return FirestoreStore(database=database, **options)
+    store = FirestoreStore(client, **options) if client is not None else FirestoreStore(database=database, **options)
+    # Same format the library uses for Firestore (the value as text), plus the timestamp.
+    store._serialization_adapter = WithExpiryTimestamp(value_format="string")
+    return store
 
 
 def build_base_store(settings: Settings) -> AsyncKeyValue:

@@ -705,6 +705,28 @@ No paid services outside Google Cloud are used.
 - The server only talks to `*.coralvuehydros.com` over https and never follows
   redirects, so a bad API response can't send your keys elsewhere.
 
+### Clearing out expired sign-in records
+
+Sign-in records and the HYDROS state session all expire, and the server stops
+using one the moment it does. Firestore doesn't delete it, though, so without
+this step expired records pile up for good (a few per sign-in; small, but they
+are still there). Each record that expires also carries the moment in a
+timestamp field, `expireAt`, set an hour after the expiry. Tell Firestore to
+delete by that field, once, in Cloud Shell:
+
+```bash
+for c in mcp-upstream-tokens mcp-oauth-proxy-clients mcp-oauth-transactions mcp-consent-csrf-tokens mcp-authorization-codes mcp-jti-mappings mcp-refresh-tokens mcp-rotated-refresh-tokens mcp-ended-grants hydros_session; do
+  gcloud firestore fields ttls update expireAt --collection-group="$c" --enable-ttl --async
+done
+```
+
+Firestore then removes each record within about a day of that time. Device
+keys, the allow-list and last-used times never expire, carry no `expireAt`
+field and are not in the list, so this can't touch them. Google charges for
+these deletes, about one cent per 100,000 when this was written, so a few per
+sign-in comes to nothing you would notice. Records written before the server
+added the field have none, so the policy leaves them where they are.
+
 ## Running locally (optional)
 
 For Claude Desktop or Claude Code on a computer, without Cloud Run or sign-in.
