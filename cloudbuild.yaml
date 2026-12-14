@@ -1,86 +1,46 @@
-# Runs on every push to main. A webhook trigger starts it; deploy/auto-deploy.sh
-# creates that trigger and gives it a copy of this file, so re-run that script
-# after changing anything here (README, section 4).
-#
-# The build fetches the code itself, as an archive of main, because Cloud
-# Build's own source fetch can't read a repository that uses Git's SHA-256
-# object format. It always builds the tip of main at the address the trigger
-# was created with, never a commit or address named in the webhook request.
-#
-# Then it tests, builds the image, pushes it to Artifact Registry and rolls it
-# out to the existing Cloud Run service. Settings and secrets stay on the
-# service, so nothing secret or project-specific lives in this file.
+# Runs on every push to main (Cloud Build trigger, see README).
+# Tests, builds the image, pushes it to Artifact Registry and rolls it out to
+# the existing Cloud Run service. Settings and secrets stay on the service, so
+# nothing secret or project-specific lives in this file.
 substitutions:
   _REGION: us-west1
   _SERVICE: hydros-mcp
   _REPO: hydros-mcp
-  _SOURCE: ""  # https://github.com/OWNER/REPO, set on the trigger
-  _REF: ""     # the pushed ref from the webhook request; the trigger only runs for main
 
 steps:
-  - id: fetch
-    name: python:3.13-slim
-    entrypoint: python
-    env:
-      - SOURCE=${_SOURCE}
-      - REF=${_REF}
-      - BUILD=$BUILD_ID
-    args:
-      - -I
-      - -c
-      - |
-        import os, pathlib, tarfile, urllib.request
-
-        source = os.environ["SOURCE"].rstrip("/").removesuffix(".git")
-        if not source.startswith("https://github.com/"):
-            raise SystemExit("_SOURCE must be https://github.com/OWNER/REPO; re-run deploy/auto-deploy.sh")
-        path, _ = urllib.request.urlretrieve(source + "/archive/refs/heads/main.tar.gz", "main.tar.gz")
-        with tarfile.open(path) as archive:
-            commit = archive.pax_headers.get("comment", "")
-            tops = {name.split("/")[0] for name in archive.getnames()}
-            archive.extractall(".", filter="data")
-        if len(tops) != 1:
-            raise SystemExit("unexpected archive layout")
-        pathlib.Path(tops.pop()).rename("src")
-        tag = commit[:12] if commit.isalnum() else "build-" + os.environ["BUILD"]
-        pathlib.Path("tag").write_text(tag)
-        ref = os.environ["REF"] or "(unknown)"
-        print(f"Started by a push to {ref}. Building main at {commit or '(unknown commit)'}, image tag {tag}")
-
   - id: test
     name: python:3.13-slim
-    dir: src
     entrypoint: bash
     args:
       - -c
       - |
         pip install -q -c constraints.txt ".[dev]" && python -m pytest -q
 
-  # "$$(cat tag)" reaches bash as "$(cat tag)": the tag the fetch step wrote.
   - id: build
     name: gcr.io/cloud-builders/docker
-    entrypoint: bash
     args:
-      - -c
-      - |
-        docker build -t "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$$(cat tag)" src
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA
+      - .
 
   - id: push
     name: gcr.io/cloud-builders/docker
-    entrypoint: bash
-    args:
-      - -c
-      - |
-        docker push "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$$(cat tag)"
+    args: [push, "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA"]
 
   - id: deploy
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
-    entrypoint: bash
+    entrypoint: gcloud
     args:
-      - -c
-      - |
-        gcloud run deploy "${_SERVICE}" --region="${_REGION}" --quiet \
-          --image="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$$(cat tag)"
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA
+      - --region=${_REGION}
+      - --quiet
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/${_SERVICE}:$SHORT_SHA
 
 options:
   logging: CLOUD_LOGGING_ONLY
