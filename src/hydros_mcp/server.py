@@ -13,6 +13,8 @@ Run modes (set with environment variables, see README):
 from __future__ import annotations
 
 import logging
+import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
@@ -24,7 +26,7 @@ from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import analysis
+from . import analysis, logs
 from .access import AccessList, ProviderKeyStore, UsageLog
 from .admin_page import add_admin_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
@@ -197,10 +199,31 @@ def create_server(
         add_public_routes(mcp, settings)
 
     async def call(fn, *args, **kwargs) -> Any:
+        """Run one tool's work, log how it went and turn any failure into a plain answer.
+
+        The log lines say which tool, how long it took and HYDROS's status code,
+        never who called, a key, or anything from the tank."""
+        tool = _tool_name(fn)
+        started = time.monotonic()
+
+        def took() -> int:
+            return int((time.monotonic() - started) * 1000)
+
         try:
-            return await fn(*args, **kwargs)
+            result = await fn(*args, **kwargs)
         except HydrosError as exc:
+            reason = _failure_reason(exc)
+            # A request refused before anything was sent is routine; the rest
+            # (HYDROS said no, or could not be reached) is worth a warning.
+            level = logging.INFO if reason == "not_sent" else logging.WARNING
+            logs.event(log, level, "tool_error", tool=tool, status=exc.status, reason=reason, ms=took())
             return {"error": exc.message, "status": exc.status}
+        except Exception:  # noqa: BLE001 - a bug must not reach the assistant as raw error text
+            ref = secrets.token_hex(4)
+            logs.problem(log, "tool_crash", tool=tool, ref=ref, ms=took())
+            return {"error": _CRASH_MESSAGE.format(ref=ref), "status": None}
+        logs.event(log, logging.INFO, "tool_ok", tool=tool, ms=took())
+        return result
 
     # ------------------------------------------------------------- tools
 
@@ -465,6 +488,31 @@ def create_server(
     return mcp
 
 
+_CRASH_MESSAGE = (
+    "The server hit an unexpected problem and could not finish this (reference {ref}; the "
+    "server's owner can find it in the logs). If this was a change to the controller, it may "
+    "or may not have been sent: check hydros_current_state before trying again."
+)
+
+
+def _tool_name(fn: Any) -> str:
+    """The tool a `run` function belongs to, from where it was defined."""
+    parts = str(getattr(fn, "__qualname__", "")).split(".<locals>.")
+    return parts[-2] if len(parts) >= 2 else (parts[-1] or "unknown")
+
+
+def _failure_reason(exc: BaseException) -> str:
+    """Why a HYDROS call failed, in one word for the logs (no message text)."""
+    if isinstance(exc, HydrosError) and exc.status is not None:
+        return "hydros_refused" if exc.status < 500 else "hydros_error"
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, httpx.RequestError):
+            return f"unreachable:{type(seen).__name__}"
+        seen = seen.__cause__
+    return "not_sent"
+
+
 _KINDS = {"bool": "on/off", "level": "level", "flag": "flag", "mode": "mode"}
 _STAYS = (
     "This override stays in place, ignoring the output's schedule and automatic control, "
@@ -680,13 +728,23 @@ def _add_write_tools(mcp: FastMCP, client, call) -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    json_lines = logs.setup()
     settings = Settings.from_env()
     mcp = create_server(settings)
     if settings.transport == "stdio":
         mcp.run(transport="stdio")
-    else:
-        mcp.run(transport="http", host=settings.host, port=settings.port, path="/mcp", stateless_http=True)
+        return
+    extra: dict[str, Any] = {}
+    if json_lines:
+        # Creating the server set up the libraries' own log handlers; use ours.
+        logs.adopt_library_loggers()
+        # Cloud Run keeps its own request log, so the web server's copy (which
+        # would also be plain text) is switched off there.
+        extra["uvicorn_config"] = {"log_config": None, "access_log": False}
+        # The start-up banner is a box of plain text, which would land in the
+        # log as dozens of unlabelled lines.
+        extra["show_banner"] = False
+    mcp.run(transport="http", host=settings.host, port=settings.port, path="/mcp", stateless_http=True, **extra)
 
 
 if __name__ == "__main__":
