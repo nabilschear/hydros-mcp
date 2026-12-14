@@ -4,6 +4,12 @@ Log points are arrays. Current API docs say timestamps are epoch milliseconds
 and come first; the value follows, and some series (events, enum labels) add
 a string. These helpers read points defensively because the exact layout is
 not spelled out in the public reference.
+
+On/off series need care. The reference says a point is logged when the state
+changes, but a real controller also logs each input's unchanged value about
+once an hour (outputs log changes only). So a point is not a change: every
+count here goes through real_changes, which keeps only the points whose value
+differs from the one before.
 """
 
 from __future__ import annotations
@@ -64,15 +70,16 @@ def split_point(point: Any) -> tuple[float | None, float | None, str | None]:
         ts = point.get("t") or point.get("time") or point.get("timestamp")
         val = point.get("v", point.get("value"))
         text = point.get("s") or point.get("text") or point.get("message")
-        return _num(ts), _num(val), text if isinstance(text, str) else None
+        return _num(ts), _num(val), text if isinstance(text, str) and text else None
     if not isinstance(point, (list, tuple)) or not point:
         return None, None, None
     ts = _num(point[0])
     value = None
     text = None
     for item in point[1:]:
-        if isinstance(item, str) and text is None:
-            text = item
+        if isinstance(item, str):
+            if text is None and item:
+                text = item
         elif value is None and _num(item) is not None:
             value = _num(item)
     return ts, value, text
@@ -92,13 +99,20 @@ def summarize_series(
     tz: str,
     max_points: int = 60,
     expected_interval_ms: int | None = None,
+    since_ms: float | None = None,
 ) -> dict[str, Any]:
-    """Stats plus an evenly thinned sample of points for one series."""
+    """Stats plus an evenly thinned sample of points for one series.
+
+    Points before since_ms (fetched to learn what an on/off series was showing
+    when the window opened) are not reported. For an on/off series the points
+    listed are its real changes, not its hourly repeats.
+    """
     stype = series.get("sensorType", "unknown")
     ftype = series.get("type")
     raw = series.get("points") or []
-    pts = [split_point(p) for p in raw]
-    pts = [p for p in pts if p[0] is not None]
+    fetched = [split_point(p) for p in raw]
+    fetched = [p for p in fetched if p[0] is not None]
+    pts = [p for p in fetched if since_ms is None or p[0] >= since_ms]
     out: dict[str, Any] = {
         "name": name,
         "type": ftype,
@@ -106,11 +120,14 @@ def summarize_series(
         "sensorType": stype,
         "pointCount": len(pts),
     }
+    if series.get("loggedAs"):
+        out["loggedAs"] = series["loggedAs"]
     if not pts:
         return out
     out["first"] = fmt_ts(pts[0][0], tz)
     out["last"] = fmt_ts(pts[-1][0], tz)
     values = [p[1] for p in pts if p[1] is not None]
+    shown = pts
 
     if stype == "analog" and values:
         out["min"] = round(min(values), 4)
@@ -125,20 +142,28 @@ def summarize_series(
                     for a, b in gaps[:20]
                 ]
     elif stype in ("bool", "enum") and values:
-        out["stateChanges"] = len(pts)
-        out["valuesSeen"] = {str(_clean(k)): v for k, v in Counter(values).most_common(10)}
-        labels = {str(_clean(p[1])): p[2] for p in pts if p[2]}
+        shown = real_changes(fetched, since_ms)
+        out["stateChanges"] = len(shown)
+        if shown:
+            out["lastChange"] = fmt_ts(shown[-1][0], tz)
+            out["changedTo"] = {str(_clean(k)): v for k, v in Counter(c[1] for c in shown).most_common(10)}
+        labels = {str(_clean(p[1])): p[2] for p in pts if p[2] and p[1] is not None}
         if labels:
             out["labels"] = labels
         out["latest"] = _clean(values[-1])
 
-    sample = thin(pts, max_points)
+    sample = thin(shown, max_points)
     out["points"] = [
         {k: v for k, v in (("time", fmt_ts(t, tz)), ("value", _clean(v)), ("text", s)) if v is not None}
         for t, v, s in sample
     ]
-    if len(sample) < len(pts):
-        out["pointsNote"] = f"showing {len(sample)} of {len(pts)} points, evenly spaced"
+    if stype in ("bool", "enum") and values:
+        out["pointsNote"] = (
+            f"the {len(shown)} real changes" if len(sample) == len(shown)
+            else f"showing {len(sample)} of {len(shown)} real changes, evenly spaced"
+        ) + f"; {len(pts)} reports in all (inputs repeat their unchanged value about hourly)"
+    elif len(sample) < len(shown):
+        out["pointsNote"] = f"showing {len(sample)} of {len(shown)} points, evenly spaced"
     return out
 
 
@@ -163,14 +188,42 @@ def find_gaps(times: list[float], threshold_ms: float) -> list[tuple[float, floa
 # ------------------------------------------------------------ state changes
 
 
+def _parsed(points: Iterable[Any]) -> list[tuple[float, float, str | None]]:
+    """Points as (time, value, text), leaving out any without a time or a value."""
+    out = []
+    for p in points:
+        ts, val, text = p if isinstance(p, tuple) and len(p) == 3 else split_point(p)
+        if ts is not None and val is not None:
+            out.append((ts, val, text))
+    return out
+
+
+def real_changes(points: Iterable[Any], since_ms: float | None = None) -> list[tuple[float, float, str | None]]:
+    """The points where an on/off or enum series changed value, at or after since_ms.
+
+    A point with the same value as the one before is the controller repeating
+    itself (inputs do, about hourly) and is skipped. Points before since_ms
+    only tell what the series was showing when the window opened. A series'
+    very first point has nothing before it; it counts as a change, as the API
+    reference says a logged point is one.
+    """
+    out = []
+    previous: float | None = None
+    for ts, val, text in _parsed(points):
+        if val != previous and (since_ms is None or ts >= since_ms):
+            out.append((ts, val, text))
+        previous = val
+    return out
+
+
 def runs(points: Iterable[Any], end_ms: float) -> list[dict[str, Any]]:
     """Group a bool/enum series into consecutive runs of the same value.
 
-    Each point marks the moment the value changed. A run lasts until the next
-    point (or end_ms for the final, still-open run).
+    A run starts at the first point with its value and lasts until the value
+    changes (or end_ms for the final, still-open run). Repeats of the same
+    value extend the run they are in.
     """
-    parsed = [split_point(p) for p in points]
-    parsed = [p for p in parsed if p[0] is not None and p[1] is not None]
+    parsed = _parsed(points)
     result: list[dict[str, Any]] = []
     for i, (ts, val, text) in enumerate(parsed):
         nxt = parsed[i + 1][0] if i + 1 < len(parsed) else end_ms
@@ -186,20 +239,30 @@ def runs(points: Iterable[Any], end_ms: float) -> list[dict[str, Any]]:
 
 
 def run_report(name: str, series: dict[str, Any], end_ms: float, tz: str, on_threshold: float = 0.0,
-               max_runs: int = 40) -> dict[str, Any]:
+               max_runs: int = 40, since_ms: float | None = None) -> dict[str, Any]:
     """How long each 'on' period lasted, plus flapping indicators.
 
     'On' means value > on_threshold (outputs use 0..10000, sensors 0/1).
+    With since_ms, the points before it only set the scene: periods that ended
+    before it are left out, and a period already under way when the data
+    begins is marked, since its true start is not known.
     """
-    rs = runs(series.get("points") or [], end_ms)
+    points = series.get("points") or []
+    rs = runs(points, end_ms)
+    for i, r in enumerate(rs):
+        r["early"] = since_ms is not None and i == 0 and r["start"] < since_ms
+    if since_ms is not None:
+        rs = [r for r in rs if r["end"] > since_ms]
     on = [r for r in rs if r["value"] is not None and r["value"] > on_threshold]
-    durations = [(r["end"] - r["start"]) / 1000 for r in on if not r["open"]]
+    durations = [(r["end"] - r["start"]) / 1000 for r in on if not r["open"] and not r["early"]]
     report: dict[str, Any] = {
         "name": name,
         "sensorType": series.get("sensorType"),
-        "changes": len(rs),
+        "changes": len(real_changes(points, since_ms)),
         "onPeriods": len(on),
     }
+    if series.get("loggedAs"):
+        report["loggedAs"] = series["loggedAs"]
     if durations:
         report["onDuration"] = {
             "shortest": fmt_duration(min(durations)),
@@ -213,43 +276,69 @@ def run_report(name: str, series: dict[str, Any], end_ms: float, tz: str, on_thr
     if rs:
         report["currentValue"] = _clean(rs[-1]["value"])
         report["currentSince"] = fmt_ts(rs[-1]["start"], tz)
+        if rs[-1]["early"]:
+            report["currentSinceNote"] = "at or before this time; no change since the data fetched begins"
     report["recentOnPeriods"] = [
         {
             "start": fmt_ts(r["start"], tz),
             "end": None if r["open"] else fmt_ts(r["end"], tz),
             "duration": fmt_duration((r["end"] - r["start"]) / 1000),
             "stillOn": r["open"] or None,
+            "startedEarlier": r["early"] or None,
             "value": _clean(r["value"]),
         }
         for r in on[-max_runs:]
     ]
     for item in report["recentOnPeriods"]:
-        if item["stillOn"] is None:
-            item.pop("stillOn")
-        if item["end"] is None:
-            item.pop("end")
+        for key in ("stillOn", "end", "startedEarlier"):
+            if item[key] is None:
+                item.pop(key)
     return report
 
 
-def flapping_score(series: dict[str, Any], window_ms: float = 600_000) -> dict[str, Any]:
-    """Count changes that happen within window_ms of the previous change.
+def flapping_score(series: dict[str, Any], window_ms: float = 600_000, since_ms: float | None = None,
+                   tz: str = "UTC") -> dict[str, Any]:
+    """Count real changes, and those within window_ms of the previous one.
 
     A float or optical level sensor that bounces (wet/dry/wet within a few
-    minutes) shows many quick changes; a stuck sensor shows none.
+    minutes) shows many quick changes; a stuck sensor shows none. 'reports'
+    counts every point in the window, repeats included: a sensor with reports
+    but no changes is alive and steady, one with neither has stopped reporting.
     """
-    pts = [split_point(p) for p in series.get("points") or []]
-    pts = [p for p in pts if p[0] is not None]
-    times = [p[0] for p in pts]
+    points = _parsed(series.get("points") or [])
+    times = [c[0] for c in real_changes(points, since_ms)]
     quick = sum(1 for a, b in zip(times, times[1:]) if b - a < window_ms)
     per_day: Counter[str] = Counter()
+    zone = ZoneInfo(tz)
     for t in times:
-        per_day[datetime.fromtimestamp(t / 1000, tz=timezone.utc).strftime("%Y-%m-%d")] += 1
+        per_day[datetime.fromtimestamp(t / 1000, tz=timezone.utc).astimezone(zone).strftime("%Y-%m-%d")] += 1
     return {
         "changes": len(times),
         "changesWithin10MinOfPrevious": quick,
+        "reports": sum(1 for p in points if since_ms is None or p[0] >= since_ms),
         "busiestDays": dict(per_day.most_common(5)),
         "lastChange": times[-1] if times else None,
     }
+
+
+def merge_spellings(parts: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+    """One series from the same series logged under several spellings of its name.
+
+    HYDROS files points under the name the input or output had at the time, so
+    a renamed one has its history in two places. The points are put in time
+    order; type and the rest come from the spelling with the newest point.
+    """
+    def newest(part: tuple[str, dict[str, Any]]) -> float:
+        times = [split_point(p)[0] for p in part[1].get("points") or []]
+        return max((t for t in times if t is not None), default=float("-inf"))
+
+    parts = [(spelling, entry) for spelling, entry in parts if isinstance(entry, dict)]
+    if not parts:
+        return {}
+    ordered = sorted(parts, key=newest)
+    points = [p for _, entry in ordered for p in entry.get("points") or [] if split_point(p)[0] is not None]
+    points.sort(key=lambda p: split_point(p)[0])
+    return {**ordered[-1][1], "points": points, "loggedAs": [spelling for spelling, _ in ordered]}
 
 
 # ------------------------------------------------------------------- state
