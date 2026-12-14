@@ -21,7 +21,8 @@ mode. See README.md for setup.
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
 - `tests/test_public_pages.py`: home and privacy page tests
-- `cloudbuild.yaml`: test, build and deploy on push to main
+- `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
+- `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
 
 ## Commands
