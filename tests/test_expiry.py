@@ -20,7 +20,7 @@ from hydros_mcp.config import Settings
 
 from test_server import FakeFirestore, fake_client
 
-README = Path(__file__).resolve().parent.parent / "README.md"
+DOC = Path(__file__).resolve().parent.parent / "docs" / "security.md"
 
 
 def secret_settings() -> Settings:
@@ -88,7 +88,7 @@ async def test_records_written_before_the_timestamp_existed_are_still_read():
 
 
 def test_every_collection_the_sign_in_code_uses_is_listed():
-    # If FastMCP adds or renames a sign-in collection, the list and the README command must follow.
+    # If FastMCP adds or renames a sign-in collection, the list and the command in docs/security.md must follow.
     from fastmcp.server.auth.oauth_proxy import proxy
 
     used = set(re.findall(r'default_collection="(mcp-[a-z-]+)"', inspect.getsource(proxy)))
@@ -99,8 +99,8 @@ def test_every_collection_the_sign_in_code_uses_is_listed():
         assert kept not in EXPIRING_COLLECTIONS
 
 
-def test_the_readme_command_names_the_same_field_and_collections():
-    text = README.read_text()
+def test_the_documented_command_names_the_same_field_and_collections():
+    text = DOC.read_text()
     section = text[text.index("### Clearing out expired sign-in records"):]
     section = section[: section.index("\n## ")] if "\n## " in section else section
     assert f"ttls update {EXPIRY_FIELD} " in section
