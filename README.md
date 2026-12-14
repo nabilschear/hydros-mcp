@@ -248,39 +248,53 @@ secret or the server secret.
 ## 4. Turn on auto-deploy from GitHub
 
 After this, every push to `main` runs the tests and, if they pass, deploys the
-new version. It uses Cloud Build, not GitHub Actions. Pull requests and forks
-never trigger a build, so nobody else can run code in your project through the
-public repo.
+new version. It uses Cloud Build, not GitHub Actions.
 
-1. In the Cloud console go to **Cloud Build → Repositories → 2nd gen → Create
-   host connection**. Choose **GitHub**, region `us-west1`, name `github`.
-   Follow the prompts to install the Cloud Build GitHub App, **only on the
-   `hydros-mcp` repo**.
-2. **Link repository** → pick `hydros-mcp`.
-3. In Cloud Shell, create the trigger:
+GitHub tells Cloud Build about each push through a webhook, and the build then
+downloads `main` itself. (Cloud Build's own GitHub connection isn't used: its
+source fetch can't read a repository that uses Git's SHA-256 object format,
+which this one does, and fails with "couldn't find remote ref".)
+
+1. In Cloud Shell, from the repo folder:
 
    ```bash
-   PROJECT_ID=$(gcloud config get-value project)
-   REGION=us-west1
-   gcloud builds triggers create github \
-     --name=hydros-mcp-deploy \
-     --region=$REGION \
-     --repository="projects/$PROJECT_ID/locations/$REGION/connections/github/repositories/hydros-mcp" \
-     --branch-pattern='^main$' \
-     --build-config=cloudbuild.yaml \
-     --service-account="projects/$PROJECT_ID/serviceAccounts/hydros-mcp-build@$PROJECT_ID.iam.gserviceaccount.com"
+   git pull
+   bash deploy/auto-deploy.sh
    ```
 
-   If the console linked the repo under a different name, list it with
-   `gcloud builds repositories list --connection=github --region=$REGION` and
-   use that name.
+   It creates a secret and an API key for the webhook address and a Cloud
+   Build trigger named `hydros-mcp-deploy-hook` that holds a copy of
+   `cloudbuild.yaml`. If it finds the older trigger `hydros-mcp-deploy` from
+   the GitHub connection, it offers to delete it.
+2. The script saves a long address in `~/hydros-mcp-webhook-address.txt`
+   and doesn't show it on screen. Show it with
+   `cat ~/hydros-mcp-webhook-address.txt`, then in the GitHub repo go to
+   **Settings → Webhooks → Add webhook** and fill in:
+   - **Payload URL:** that address
+   - **Content type:** `application/json`
+   - **Secret:** leave empty
+   - **Which events:** Just the push event
 
-4. Test it: push any small change to `main`, then watch **Cloud Build →
-   History**.
+   Then delete the file: `rm ~/hydros-mcp-webhook-address.txt && clear`.
+3. Test it: push or merge any small change to `main`, then watch **Cloud
+   Build → History**. GitHub's webhook page also shows each delivery and
+   Cloud Build's answer under **Recent Deliveries**.
 
-The build (`cloudbuild.yaml`) only swaps the container image. Keys, allowed
-emails and other settings stay on the Cloud Run service, so the build never
-sees them.
+Good to know:
+
+- Treat the webhook address like a password. Whoever has it can start a build,
+  but a build only ever tests and deploys what is already on `main` of the
+  repo the trigger was created for, whatever the request says. Pushes to other
+  branches, pull requests and forks start nothing.
+- To replace the address, delete the secret (`gcloud secrets delete
+  hydros-mcp-deploy-hook`), run the script again and put the new address in
+  the GitHub webhook.
+- The trigger holds its own copy of `cloudbuild.yaml`. After changing that
+  file, run `bash deploy/auto-deploy.sh` again; the address stays the same.
+- The build only swaps the container image. Keys, allowed emails and other
+  settings stay on the Cloud Run service, so the build never sees them.
+- If you connected the Cloud Build GitHub App for an earlier version of these
+  steps, nothing here uses it and you can uninstall it on GitHub.
 
 ### Checks on pull requests
 
@@ -753,9 +767,13 @@ the repo except an optional, git-ignored `.env` for local runs.
   confirmation ("receipt") looks, what the control list contains on a real
   system, and what scale level values use. Try the first write on something
   harmless, such as a light, and check it in the HYDROS app.
-- The Cloud Run deploy, Firestore storage, Secret Manager wiring, Cloud Build
-  trigger and `setup.sh` were written to Google's documented commands but
-  haven't been run in a real project.
+- The Cloud Run deploy, Firestore storage, Secret Manager wiring and
+  `setup.sh` were written to Google's documented commands but haven't been
+  run in a real project.
+- Auto-deploy (`deploy/auto-deploy.sh`, the webhook trigger and the build in
+  `cloudbuild.yaml`) was written to Google's documented commands but hasn't
+  been run in a real project. Only the build's first step, downloading and
+  unpacking `main`, was tried, outside Cloud Build.
 - The full Google sign-in through Claude's custom connector hasn't been run
   end to end, and neither has the setup page's sign-in with real Google (it's
   tested against a fake token endpoint), and the same goes for the admin page.

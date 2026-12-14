@@ -27,7 +27,8 @@ mode. See README.md for setup.
 - `tests/test_public_pages.py`: home and privacy page tests
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
-- `cloudbuild.yaml`: test, build and deploy on push to main
+- `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
+- `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
 - `.github/workflows/tests.yml`: tests and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
 
