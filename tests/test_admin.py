@@ -163,6 +163,11 @@ def test_delete_someones_key_and_last_used(as_user):
 
 # ------------------------------------------------------------ provider key
 
+def owner_row(page: str) -> str:
+    # The address also appears in "Signed in as", before the table.
+    return page.split("<table>")[1].split(OWNER)[1].split("</tr>")[0]
+
+
 def test_replace_provider_key(as_user):
     used: list[str] = []
 
@@ -177,7 +182,15 @@ def test_replace_provider_key(as_user):
         admin_sign_in(tc, OWNER)
         page = tc.get("/admin").text
         assert "From Secret Manager" in page
+        # The admin has no key of their own yet, and no server key stands in for it.
+        assert "None yet" in owner_row(page) and "server's key" not in page
         token = csrf_of(page)
+        r = tc.post("/admin/provider", data={"csrf": token, "provider_key": NEW_PROVIDER}, follow_redirects=False)
+        assert "err=nodevice" in r.headers["location"] and used == []
+        # They save one on the setup page, like everyone else.
+        sign_in(tc, OWNER)
+        tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": DEVICE})
+        assert "Saved for Test Tank" in owner_row(tc.get("/admin").text)
         assert tc.post("/admin/provider", data={"csrf": token, "provider_key": "nope"}).status_code == 400
         r = tc.post("/admin/provider", data={"csrf": token, "provider_key": "hydros_provider_WRONG_TESTONLY"},
                     follow_redirects=False)

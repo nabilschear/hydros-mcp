@@ -2,8 +2,10 @@
 # One-time setup of hydros-mcp on Google Cloud. Run it in Cloud Shell from the
 # repo root:   bash deploy/setup.sh
 #
-# It asks for your keys itself (typed input is hidden) and stores them in
-# Secret Manager. Nothing you type is written to the repo or to disk.
+# It asks for the HYDROS provider key and the Google client secret itself (typed
+# input is hidden) and stores them in Secret Manager. Nothing you type is
+# written to the repo or to disk. It never asks for a device key: everyone,
+# you included, saves their own on the server's setup page after the deploy.
 # Safe to re-run: existing resources are kept; you can choose to replace a secret.
 set -euo pipefail
 
@@ -101,9 +103,8 @@ DISPLAY_TZ="$(ask 'Time zone for timestamps, e.g. America/New_York' "${DISPLAY_T
 WRITE_TOOLS="$(ask 'Offer the tools that change a controller? They only work with a device key that has write access (on/off)' "${WRITE_TOOLS:-on}")"
 case "$WRITE_TOOLS" in on|off) ;; *) echo "Answer on or off."; exit 1 ;; esac
 
-say "6/7 HYDROS API keys and server secret"
+say "6/7 HYDROS provider key and server secret"
 secret_prompt hydros-provider-key "HYDROS provider key (starts with hydros_provider_)"
-secret_prompt hydros-device-key "HYDROS device key (Read only is the safe choice; write access only if you want Claude to change things on the controller)"
 if ! gcloud secrets describe hydros-mcp-server-secret >/dev/null 2>&1; then
   put_secret hydros-mcp-server-secret "$(openssl rand -base64 48 | tr -d '\n')"
 fi
@@ -115,11 +116,31 @@ gcloud run deploy "$SERVICE" --source . --region="$REGION" \
   --allow-unauthenticated \
   --min-instances=0 --max-instances=1 --memory=512Mi --cpu=1 --timeout=300 \
   --set-env-vars="^|^BASE_URL=${BASE_URL}|GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}|ALLOWED_EMAILS=${ALLOWED_EMAILS}|OAUTH_STORAGE=firestore|AUTH_MODE=google|DISPLAY_TZ=${DISPLAY_TZ}|WRITE_TOOLS=${WRITE_TOOLS}|GOOGLE_CLOUD_PROJECT=${PROJECT_ID}" \
-  --set-secrets="HYDROS_PROVIDER_KEY=hydros-provider-key:latest,HYDROS_DEVICE_KEY=hydros-device-key:latest,GOOGLE_CLIENT_SECRET=hydros-mcp-google-client-secret:latest,SERVER_SECRET=hydros-mcp-server-secret:latest"
+  --set-secrets="HYDROS_PROVIDER_KEY=hydros-provider-key:latest,GOOGLE_CLIENT_SECRET=hydros-mcp-google-client-secret:latest,SERVER_SECRET=hydros-mcp-server-secret:latest"
 
 ACTUAL_URL="$(gcloud run services describe "$SERVICE" --region="$REGION" --format='value(status.url)')"
+# Earlier versions kept the owner's device key in Secret Manager. The deploy
+# above no longer gives it to the service, so the old secret is only clutter.
+if gcloud secrets describe hydros-device-key >/dev/null 2>&1; then
+  say "Old device key secret"
+  echo "This project still has the secret hydros-device-key from an earlier setup."
+  echo "The server no longer reads it: your account uses the key you save on the setup page."
+  if [ "$(ask 'Delete hydros-device-key from Secret Manager now? (y/N)' n)" = "y" ]; then
+    gcloud secrets delete hydros-device-key --quiet
+  else
+    echo "Kept. To delete it later: gcloud secrets delete hydros-device-key"
+  fi
+fi
+
 say "Done."
-echo "Health check: $(curl -s "${BASE_URL}/healthz" || echo 'not answering yet')"
+# Cloud Run answers /healthz itself (it keeps some paths ending in "z"), so the
+# server's own check is at /health. A first start can take a little while.
+HEALTH="not answering yet. Give it a minute, then open ${BASE_URL}/health"
+for _ in 1 2 3 4 5 6; do
+  if BODY="$(curl -fsS --max-time 20 "${BASE_URL}/health" 2>/dev/null)"; then HEALTH="$BODY"; break; fi
+  sleep 5
+done
+echo "Health check (${BASE_URL}/health): $HEALTH"
 cat <<EOF
 
 Connector URL to add in Claude (Settings > Connectors > Add custom connector):
@@ -133,9 +154,12 @@ Admin page (only you): add or remove people, see who has saved a key and
 when they last used it, and replace the HYDROS provider key:
   ${BASE_URL}/admin
 
-Setup page, where each allowed person saves their own device key:
+Setup page, where everyone saves their own device key, you included:
   ${BASE_URL}/setup
-(You don't need it: your account uses the device key you just entered.)
+Do this before you use the connector. Make a device key in the HYDROS app
+(your controller > Device Properties > Manage API Keys, pick this provider,
+choose Read only or write access), open the page, sign in with your Google
+account and paste the key. Until then the tools answer that no key is saved.
 
 Publish the Google sign-in app (once): in Google Auth Platform > Branding, set
   Application home page:          ${BASE_URL}/

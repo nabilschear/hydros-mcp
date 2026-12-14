@@ -10,8 +10,8 @@ mode. See README.md for setup.
 - `src/hydros_mcp/hydros.py`: HYDROS public API client (api.coralvuehydros.com), including the three write calls and their checks
 - `src/hydros_mcp/analysis.py`: summaries (stats, on/off runs, flapping)
 - `src/hydros_mcp/auth.py`: Google sign-in with an email allow-list, encrypted Firestore storage
-- `src/hydros_mcp/tenants.py`: which device key each signed-in user gets; per-user encrypted key store
-- `src/hydros_mcp/setup_page.py`: the /setup page where each user saves or deletes their own device key
+- `src/hydros_mcp/tenants.py`: which device key each signed-in user gets (only the one they saved); per-user encrypted key store
+- `src/hydros_mcp/setup_page.py`: the /setup page where each user, the owner included, saves or deletes their own device key
 - `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
@@ -70,6 +70,13 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   logged, and only stored through `DeviceKeyStore` (encrypted, keyed by a hash
   of the email). A tool must only ever use the signed-in caller's own key, so
   a write can only reach the caller's own controller.
+- **No default device key.** With Google sign-in on, every account, the
+  owner's and admins' included, uses only the key it saved at `/setup`.
+  `HYDROS_DEVICE_KEY` is read only in the local modes (stdio, `AUTH_MODE=none`),
+  through `Settings.local_device_key`; `deploy/setup.sh` must not ask for a
+  device key or map one onto the service.
+- Health check is `/health`. Cloud Run answers `/healthz` itself, so don't
+  point anything at that path.
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.

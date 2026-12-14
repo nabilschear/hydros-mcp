@@ -38,7 +38,7 @@ only needed once.
 
 1. [Get your HYDROS API keys](#1-get-your-hydros-api-keys)
 2. [Put the code on GitHub](#2-put-the-code-on-github)
-3. [Deploy to Cloud Run](#3-deploy-to-cloud-run-one-time), then [publish the sign-in app](#publish-the-sign-in-app)
+3. [Deploy to Cloud Run](#3-deploy-to-cloud-run-one-time), then [save your device key](#save-your-device-key) and [publish the sign-in app](#publish-the-sign-in-app)
 4. [Turn on auto-deploy from GitHub](#4-turn-on-auto-deploy-from-github)
 5. [Add it to Claude](#5-add-it-to-claude)
 6. [Working on the code from anywhere](#6-working-on-the-code-from-anywhere)
@@ -59,9 +59,15 @@ The API needs two keys, sent together on every call.
 | **Provider key** (`hydros_provider_…`) | Identifies the app calling the API | Request one through the access form on CoralVue's developer site, <https://developers.api.coralvuehydros.com>. CoralVue reviews requests, so approval isn't guaranteed and may take a while. |
 | **Device key** | Grants access to one controller | HYDROS app → your controller → **Device Properties** → **Manage API Keys** → create a key. You pick its access there, read or write, and it can't be changed later. **Read only** is the safe choice. Pick write access only if you want Claude to be able to change things on this controller ([what that allows](#changing-things-on-the-controller)). |
 
-Keep both keys somewhere safe (a password manager). You'll paste them into
-Cloud Shell in step 3, where they go straight into Google Secret Manager.
-Never put them in the repo, a GitHub issue or a chat.
+Keep both keys somewhere safe (a password manager). The provider key goes
+into Cloud Shell in step 3, straight into Google Secret Manager. The device
+key never goes to Cloud Shell: once the server is deployed you paste it on the
+server's own setup page ([Save your device key](#save-your-device-key)), the
+same way anyone you invite later does. Never put either key in the repo, a
+GitHub issue or a chat.
+
+The HYDROS app asks which provider a device key is for, so you can only make
+the device key after CoralVue has approved your provider key.
 
 ## 2. Put the code on GitHub
 
@@ -128,8 +134,9 @@ even when usage stays in the free tier.
      asks for its Client ID and Client secret.
    - Asks whether to offer the tools that change a controller (`on` or
      `off`; see [Changing things on the controller](#changing-things-on-the-controller)).
-   - Asks for your HYDROS provider key and device key. What you type is
-     hidden and goes straight into Secret Manager.
+   - Asks for your HYDROS provider key. What you type is hidden and goes
+     straight into Secret Manager. It doesn't ask for a device key; you save
+     that on the setup page afterwards.
    - Generates a random server secret, which signs sign-in tokens and encrypts
      the stored sign-in state.
    - Deploys the service and prints your **connector URL**.
@@ -157,13 +164,39 @@ even when usage stays in the free tier.
       ```
 
       The first is for Claude's sign-in, the second for the setup page where
-      friends save their own key. If you made the client before the setup
+      everyone saves their own key. If you made the client before the setup
       page existed, open it and add the second one.
 
    4. Copy the Client ID and Client secret into the script when it asks.
 
-When it finishes, open `https://…run.app/healthz` in a browser. It should show
-`{"ok": true}`.
+When it finishes, open `https://…run.app/health` in a browser. It should show
+`{"ok": true}`. (Not `/healthz`: Cloud Run keeps that address for itself and
+answers it with Google's own "404" page even when the server is fine.)
+
+### Save your device key
+
+The server has no device key of its own. Every account, yours included, uses
+only the key it saved on the setup page:
+
+1. In the HYDROS app, make a device key for your provider (step 1).
+2. Open `https://…run.app/setup` and sign in with your Google account.
+3. Paste the key and press **Save key**. The server checks it with one read
+   call, then stores it encrypted. It's never shown back.
+
+Until you do this, the tools answer that no device key is saved and point to
+the setup page. You can replace or delete your key there any time.
+
+**Coming from an earlier version?** The server used to read the owner's
+device key from a `hydros-device-key` secret. It doesn't any more: after you
+deploy this version, save your key on the setup page as above, then re-run
+`bash deploy/setup.sh` (same answers, `n` when it asks to replace a secret).
+That takes the old setting off the service and offers to delete the old
+secret. Or do just those two things yourself:
+
+```bash
+gcloud run services update hydros-mcp --region us-west1 --remove-secrets HYDROS_DEVICE_KEY
+gcloud secrets delete hydros-device-key
+```
 
 ### Publish the sign-in app
 
@@ -255,6 +288,8 @@ sees them.
 
 3. Click **Connect**. A Google sign-in opens. Pick the account you allowed in
    step 3 and approve. Any other account is turned away.
+   If you haven't [saved your device key](#save-your-device-key) yet, do
+   that first, or the tools will only tell you no key is saved.
 4. The connector then works on Claude web, the phone apps and desktop.
 
 Try: *"Using Hydros, show me which inputs changed state the most in the last
@@ -300,8 +335,10 @@ has write access.
 
 | Who | Which device key |
 |---|---|
-| You (the first address in `ALLOWED_EMAILS`, or whoever is in `OWNER_EMAILS`) | The one you saved at `/setup` if any, otherwise `HYDROS_DEVICE_KEY` from Secret Manager. Nothing changes for you. |
-| Everyone else on the allow-list | Only the one they saved at `/setup`. Until then, tools answer with a message pointing them to the setup page. |
+| Everyone on the allow-list, you included | Only the one they saved at `/setup`. Until then, tools answer with a message pointing them to the setup page. |
+
+There is no default or shared device key, and being the owner or an admin
+doesn't come with one.
 
 **Before you invite anyone, check with CoralVue.** Your provider key is tied to
 you, and CoralVue's pages leave some of this open (as of December 2026):
@@ -406,8 +443,8 @@ secret, exactly like everyone's device keys, and it wins over the Secret
 Manager value until you press *Go back*. The running server's permissions don't
 change at all: it can still only read its own secrets and use Firestore. The
 cost of this choice: a replaced provider key is protected by the server secret
-rather than by Secret Manager's access controls, the same protection your
-friends' device keys already have.
+rather than by Secret Manager's access controls, the same protection
+everyone's device keys already have.
 
 
 ---
@@ -461,8 +498,7 @@ those.
 moment it's created. A **Read only** key gets a refusal from HYDROS and
 nothing changes; the tool says so and explains the fix. To move from reading
 to writing, make a new device key with write access in the HYDROS app, save
-it in place of the old one (the setup page, or the `hydros-device-key` secret
-for the owner's default key), and revoke the old key.
+it in place of the old one on the setup page, and revoke the old key.
 
 **Read this before you make a write key.** CoralVue's API reference says
 overrides are applied *without the controller's own safety checks*, and that
@@ -519,7 +555,7 @@ published allowances; check the pricing pages if they matter to you.
 |---|---|---|
 | Cloud Run | A few hundred requests; scales to zero, 1 instance max | 2 million requests, 180,000 vCPU-seconds, 360,000 GiB-seconds |
 | Firestore | A few reads and writes per sign-in and per state session, one read per tool call to find the caller's key, an allow-list read at most every 30 seconds, and a last-used write at most every 10 minutes per person | 1 GiB stored, 50,000 reads and 20,000 writes a day |
-| Secret Manager | 4 secrets, read when the server starts | 6 active secret versions, 10,000 accesses |
+| Secret Manager | 3 secrets, read when the server starts | 6 active secret versions, 10,000 accesses |
 | Cloud Build | About 2 to 4 minutes per push | 2,500 build-minutes on the default machine |
 | Artifact Registry | 3 images kept, about 0.2 GB | 0.5 GB |
 | Cloud Logging | Small | 50 GiB |
@@ -554,11 +590,11 @@ No paid services outside Google Cloud are used.
   which Claude can't send. Putting Identity-Aware Proxy in front adds a load
   balancer, which isn't free. The built-in Google OAuth proxy costs nothing
   and uses accounts you already have.
-- **Where secrets live:** HYDROS keys, the OAuth client secret and the server
-  secret are in Secret Manager and reach the container as environment
-  variables at start-up. Sign-in records in Firestore are encrypted with a key
-  derived from the server secret.
-- **Friends' device keys:** stored in Firestore (`hydros_device_keys`),
+- **Where secrets live:** the HYDROS provider key, the OAuth client secret and
+  the server secret are in Secret Manager and reach the container as
+  environment variables at start-up. Sign-in records in Firestore are
+  encrypted with a key derived from the server secret.
+- **Device keys (everyone's, the owner's too):** stored in Firestore (`hydros_device_keys`),
   encrypted with their own key derived from the server secret, under a keyed
   hash of the email address rather than the address. The setup page never
   shows a saved key back, keys are never logged, and a tool only ever uses the
@@ -618,6 +654,10 @@ To try the HTTP server on your own machine instead, copy `.env.example` to
 `.env`, fill in the keys, and run `.venv/bin/hydros-mcp`. Without sign-in it
 only listens on `127.0.0.1`.
 
+A local run has no sign-in and no setup page, so this is the one place the
+device key comes from a setting (`HYDROS_DEVICE_KEY`). The Cloud Run server
+ignores that setting.
+
 ## Configuration
 
 All settings come from environment variables. Nothing is read from files in
@@ -625,7 +665,8 @@ the repo except an optional, git-ignored `.env` for local runs.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `HYDROS_PROVIDER_KEY`, `HYDROS_DEVICE_KEY` | | API keys (Secret Manager on Cloud Run). The device key is the owner's; friends save theirs at `/setup` |
+| `HYDROS_PROVIDER_KEY` | | The provider key (Secret Manager on Cloud Run) |
+| `HYDROS_DEVICE_KEY` | | Local runs only (`stdio`, or `AUTH_MODE=none`): the one controller's device key. Ignored when Google sign-in is on, where everyone saves their own key at `/setup` |
 | `HYDROS_API_BASE` | `https://api.coralvuehydros.com` | Must be https on coralvuehydros.com |
 | `MCP_TRANSPORT` | `http` | `http` or `stdio` |
 | `HOST`, `PORT` | `0.0.0.0`, `8080` | Where to listen |
@@ -634,9 +675,9 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `BASE_URL` | | The public https URL, used for sign-in redirects |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
-| `ADMIN_EMAILS` | owners | Accounts that may open `/admin`. Always allowed in, and can't be removed from the page |
+| `ADMIN_EMAILS` | `OWNER_EMAILS` | Accounts that may open `/admin`. Always allowed in, and can't be removed from the page |
 | `GOOGLE_CLOUD_PROJECT` | | Project ID, only used to link the admin page to the right console page. `setup.sh` sets it |
-| `OWNER_EMAILS` | first of `ALLOWED_EMAILS` | Accounts that fall back to `HYDROS_DEVICE_KEY` when they haven't saved their own key at `/setup` |
+| `OWNER_EMAILS` | first of `ALLOWED_EMAILS` | The owner's account(s). Only the default for `ADMIN_EMAILS`; it gives no device key |
 | `SERVER_SECRET` | | 32+ random characters; signs tokens, encrypts stored state |
 | `OAUTH_STORAGE` | `firestore` | `firestore` or `memory` |
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |

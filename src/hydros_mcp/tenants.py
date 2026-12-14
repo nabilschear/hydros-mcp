@@ -9,10 +9,10 @@ key, so one person can never read or change another's tank.
 Device keys are stored in Firestore under a keyed hash of the email address
 (never the address itself), encrypted with a key derived from SERVER_SECRET.
 
-The owner path stays as it was: accounts in OWNER_EMAILS (default: the first
-address in ALLOWED_EMAILS) fall back to HYDROS_DEVICE_KEY from Secret Manager
-when they haven't saved a key of their own. Local modes (stdio, AUTH_MODE=none)
-have no signed-in user and always use HYDROS_DEVICE_KEY.
+There is no default key on a shared server: every account, the owner's
+included, uses only the key it saved on the setup page, and HYDROS_DEVICE_KEY
+is ignored there. Local modes (stdio, AUTH_MODE=none on 127.0.0.1) have no
+sign-in and no setup page, so they read the one key from HYDROS_DEVICE_KEY.
 """
 
 from __future__ import annotations
@@ -96,19 +96,18 @@ class Tenants:
     def setup_url(self) -> str | None:
         return f"{self.settings.base_url.rstrip('/')}/setup" if self.settings.base_url else None
 
-    def is_owner(self, email: str | None) -> bool:
-        return bool(email) and email.lower() in self.settings.owners
-
     async def device_key_for(self, email: str | None) -> tuple[str | None, str]:
-        """(device key, where it came from: 'saved', 'server' or 'none')."""
+        """(device key, where it came from: 'saved', 'local' or 'none').
+
+        A signed-in account only ever gets the key it saved on the setup page.
+        `email` is None only in a local mode, which uses HYDROS_DEVICE_KEY."""
         if email is None:
-            return (self.settings.device_key, "server") if self.settings.device_key else (None, "none")
+            local = self.settings.local_device_key
+            return (local, "local") if local else (None, "none")
         if self.keys is not None:
             saved = await self.keys.get(email)
             if saved and saved.get("deviceKey"):
                 return str(saved["deviceKey"]), "saved"
-        if self.is_owner(email) and self.settings.device_key:
-            return self.settings.device_key, "server"
         return None, "none"
 
     async def provider_key(self) -> str:
@@ -125,14 +124,15 @@ class Tenants:
         if client is None:
             if len(self._clients) >= _MAX_CLIENTS:
                 self._clients.pop(next(iter(self._clients)))
-            original = device_key == self.settings.device_key and provider_key == self.settings.provider_key
+            local = self.settings.local_device_key
+            original = bool(local) and device_key == local and provider_key == self.settings.provider_key
             client = HydrosClient(
                 provider_key,
                 device_key,
                 api_base=self.settings.api_base,
                 session_store=self._session_store,
                 transport=self._transport,
-                # The server's own keys keep the old session slot ("current").
+                # A local mode's one key keeps the old session slot ("current").
                 session_key="current" if original else f"k-{fingerprint}",
             )
             self._clients[fingerprint] = client
@@ -140,6 +140,9 @@ class Tenants:
 
     async def client_for(self, email: str | None) -> HydrosClient:
         device_key, _ = await self.device_key_for(email)
+        if not device_key and email is None:
+            raise HydrosError(None, "HYDROS_DEVICE_KEY is not set. Without sign-in the server reads one "
+                                    "controller, with the device key from that setting (see README, Running locally).")
         if not device_key:
             where = f" at {self.setup_url}" if self.setup_url else " on the server's setup page"
             raise HydrosError(

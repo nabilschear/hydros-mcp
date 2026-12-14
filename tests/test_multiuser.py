@@ -50,6 +50,7 @@ def net(request: httpx.Request) -> httpx.Response:
 
 
 def settings(**over) -> Settings:
+    # HYDROS_DEVICE_KEY is set here on purpose: with sign-in on it must never be used.
     values = dict(
         provider_key=PROVIDER, device_key=DEVICE, transport="http", auth_mode="google", storage="memory",
         base_url=BASE, google_client_id=CLIENT_ID, google_client_secret="test-secret",
@@ -89,10 +90,15 @@ def csrf_of(page: str) -> str:
 
 # ---------------------------------------------------------------- tool calls
 
-async def test_owner_falls_back_to_server_key(as_user):
+async def test_owner_has_no_default_key(as_user):
+    # The owner gets what everyone gets: no saved key, no tank, even with
+    # HYDROS_DEVICE_KEY set on the server. Nothing is sent to HYDROS.
     as_user["email"] = OWNER
+    calls.clear()
     out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
-    assert out[0]["friendlyName"] == "Test Tank"
+    assert "No HYDROS device key is saved" in out["error"]
+    assert f"{BASE}/setup" in out["error"]
+    assert calls == []
 
 
 async def test_friend_without_key_is_sent_to_setup_page(as_user):
@@ -102,10 +108,23 @@ async def test_friend_without_key_is_sent_to_setup_page(as_user):
     assert f"{BASE}/setup" in out["error"]
 
 
-async def test_owner_emails_setting_overrides_default(as_user):
-    as_user["email"] = OWNER
-    mcp = create_server(settings(owner_emails=[]), transport=httpx.MockTransport(net))
+async def test_owner_emails_gives_no_key_only_default_admins(as_user):
+    st = settings(owner_emails=[FRIEND])
+    assert st.admins == {FRIEND} and st.local_device_key is None
+    as_user["email"] = FRIEND
+    mcp = create_server(st, transport=httpx.MockTransport(net))
     assert "No HYDROS device key" in (await device_name(mcp))["error"]
+
+
+def test_server_key_setting_is_ignored_with_sign_in(caplog):
+    assert settings().signed_in and settings().local_device_key is None
+    with caplog.at_level("WARNING", logger="hydros_mcp"):
+        create_server(settings(), transport=httpx.MockTransport(net))
+    assert "HYDROS_DEVICE_KEY is set but is not used" in caplog.text and DEVICE not in caplog.text
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="hydros_mcp"):
+        create_server(settings(device_key=None), transport=httpx.MockTransport(net))
+    assert "HYDROS_DEVICE_KEY" not in caplog.text
 
 
 async def test_no_signed_in_email_is_refused(as_user):
@@ -144,13 +163,36 @@ def test_setup_page_full_flow(as_user):
         page = tc.get("/setup?msg=saved").text
         assert "Friend Tank" in page and FRIEND_DEVICE not in page
 
-    # The friend's tool calls now use the friend's key; the owner's still use theirs.
+    # The friend's tool calls now use the friend's key. The owner has saved
+    # nothing yet, so the owner has no tank: there is no default key.
     import asyncio
 
     as_user["email"] = FRIEND
     assert asyncio.run(device_name(mcp))[0]["friendlyName"] == "Friend Tank"
     as_user["email"] = OWNER
+    assert "No HYDROS device key" in asyncio.run(device_name(mcp))["error"]
+
+    # The owner onboards on the same page, the same way.
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, OWNER)
+        page = tc.get("/setup").text
+        assert "No device key is saved for your account yet" in page
+        assert "default device key" not in page and "Secret Manager" not in page
+        saved = tc.post("/setup/key", data={"csrf": csrf_of(page), "device_key": DEVICE}, follow_redirects=False)
+        assert saved.status_code == 303
+        page = tc.get("/setup").text
+        assert "Test Tank" in page and DEVICE not in page
+    as_user["email"] = OWNER
     assert asyncio.run(device_name(mcp))[0]["friendlyName"] == "Test Tank"
+    as_user["email"] = FRIEND
+    assert asyncio.run(device_name(mcp))[0]["friendlyName"] == "Friend Tank"
+
+    # Deleting it leaves the owner with nothing again, not with a fallback.
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, OWNER)
+        tc.post("/setup/key/delete", data={"csrf": csrf_of(tc.get("/setup").text)})
+    as_user["email"] = OWNER
+    assert "No HYDROS device key" in asyncio.run(device_name(mcp))["error"]
 
     with TestClient(app, base_url=BASE) as tc:
         sign_in(tc, FRIEND)
@@ -212,4 +254,35 @@ async def test_users_get_separate_state_sessions():
     await friend.get_state()
     # Each device opens its own session; neither reuses the other's.
     assert len([x for x in calls if x[1] == "/api/v1/device/state/session"]) == 2
-    assert owner._session_key == "current" and friend._session_key.startswith("k-")
+    assert owner._session_key.startswith("k-") and friend._session_key.startswith("k-")
+    assert owner._session_key != friend._session_key
+
+
+# ---------------------------------------------------------------- local modes
+
+def local_settings(**over) -> Settings:
+    values = dict(provider_key=PROVIDER, device_key=DEVICE, transport="http", auth_mode="none",
+                  host="127.0.0.1", storage="memory")
+    values.update(over)
+    return Settings(**values)
+
+
+async def test_local_mode_reads_the_one_key_from_settings():
+    # No sign-in and no setup page, so HYDROS_DEVICE_KEY is where the key comes from.
+    for st in (local_settings(), local_settings(transport="stdio")):
+        assert not st.signed_in and st.local_device_key == DEVICE
+        out = await device_name(create_server(st, transport=httpx.MockTransport(net)))
+        assert out[0]["friendlyName"] == "Test Tank"
+
+
+async def test_local_mode_without_a_key_says_which_setting():
+    out = await device_name(create_server(local_settings(device_key=None), transport=httpx.MockTransport(net)))
+    assert "HYDROS_DEVICE_KEY is not set" in out["error"] and "setup page" not in out["error"]
+
+
+def test_local_mode_keeps_its_session_slot():
+    from hydros_mcp.tenants import Tenants
+
+    tenants = Tenants(local_settings(), None, None, transport=httpx.MockTransport(net))
+    assert tenants.client_for_key(DEVICE, PROVIDER)._session_key == "current"
+    assert tenants.client_for_key(FRIEND_DEVICE, PROVIDER)._session_key.startswith("k-")

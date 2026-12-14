@@ -56,6 +56,9 @@ def _email_list(raw: str | None) -> list[str]:
 class Settings:
     # HYDROS API credentials (secrets)
     provider_key: str | None
+    # Local modes only (stdio, or AUTH_MODE=none on 127.0.0.1), which have no
+    # sign-in and no setup page. A server with Google sign-in never uses it:
+    # there every account, the owner's included, saves its own key at /setup.
     device_key: str | None
     api_base: str = "https://api.coralvuehydros.com"
 
@@ -77,8 +80,8 @@ class Settings:
     google_client_id: str | None = None
     google_client_secret: str | None = None
     allowed_emails: list[str] = field(default_factory=list)
-    # Accounts that fall back to HYDROS_DEVICE_KEY when they haven't saved a key
-    # of their own on the setup page. Default: the first address in ALLOWED_EMAILS.
+    # The owner's account(s). Only used as the default for ADMIN_EMAILS; it has
+    # nothing to do with device keys. Default: the first address in ALLOWED_EMAILS.
     owner_emails: list[str] | None = None
     # Accounts that may open the admin page (/admin). Default: the owners.
     admin_emails: list[str] | None = None
@@ -129,8 +132,18 @@ class Settings:
         )
 
     @property
+    def signed_in(self) -> bool:
+        """True for the shared server: people sign in with Google and save their own key."""
+        return self.transport == "http" and self.auth_mode == "google"
+
+    @property
+    def local_device_key(self) -> str | None:
+        """HYDROS_DEVICE_KEY, but only in a local mode. With sign-in on it is never used."""
+        return None if self.signed_in else self.device_key
+
+    @property
     def owners(self) -> set[str]:
-        """Accounts that may use the server's own HYDROS_DEVICE_KEY."""
+        """The owner's account(s): the default admins. They get no key of their own."""
         if self.owner_emails is not None:
             return {e.lower() for e in self.owner_emails}
         return {self.allowed_emails[0].lower()} if self.allowed_emails else set()
