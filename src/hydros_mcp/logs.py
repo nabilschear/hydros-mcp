@@ -26,9 +26,15 @@ _CHATTY = ("httpx2", "httpx", "httpcore2", "httpcore")
 # Loggers that set up their own handlers; on Cloud Run they use ours instead.
 _OWN_HANDLERS = ("fastmcp", "uvicorn", "uvicorn.error", "uvicorn.access")
 
+# Between INFO and WARNING, as in Cloud Logging: used for the record of each
+# change sent to a controller, so those lines can be found with one filter.
+NOTICE = 25
+logging.addLevelName(NOTICE, "NOTICE")
+
 _SEVERITY = {
     logging.DEBUG: "DEBUG",
     logging.INFO: "INFO",
+    NOTICE: "NOTICE",
     logging.WARNING: "WARNING",
     logging.ERROR: "ERROR",
     logging.CRITICAL: "CRITICAL",

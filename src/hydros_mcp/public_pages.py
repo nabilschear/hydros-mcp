@@ -89,7 +89,13 @@ def privacy_body(settings: Settings) -> str:
             "can't change anything on your controller; HYDROS itself refuses. If you saved a key "
             f"with write access, then when you ask Claude to, the server can {_CAN_CHANGE} on "
             "your controller, through the same API. It sends CoralVue the change you asked for "
-            "(which output, and the value, command or mode) and stores none of it. It can't "
+            "(which output, and the value, command or mode). So that a change can be traced "
+            "afterwards, each one is also written to the server's log: the time, a keyed hash "
+            "standing in for your account, the output's ID on your controller (not its name), "
+            "the value, command or mode, and whether the controller confirmed it. The log is "
+            "kept by Google Cloud for 30 days unless the operator changes that. To prevent "
+            "runaway changes, the server also limits how many one person can send in a minute "
+            "and in an hour; clearing an override is never limited. It can't "
             "change schedules or settings, and it never makes a change on its own."
         )
         limit = (
@@ -98,6 +104,7 @@ def privacy_body(settings: Settings) -> str:
             "in the HYDROS app at any time."
         )
         sent = "request"
+        logged_changes = " Changes sent to a controller are logged too, as described below."
     else:
         does_title = "What the server reads"
         changes = " The server never changes anything on your controller."
@@ -106,6 +113,7 @@ def privacy_body(settings: Settings) -> str:
             "can revoke it in the HYDROS app at any time."
         )
         sent = "read"
+        logged_changes = ""
     kind = "connector" if settings.write_tools else "read-only connector"
     return (
         f"<p class=note>Last updated {POLICY_UPDATED}.</p>"
@@ -136,7 +144,7 @@ def privacy_body(settings: Settings) -> str:
         "holds. The logs (kept by Google Cloud) record each request's time, page and IP "
         "address, which tool ran, how long it took and whether it failed, and events like "
         "&ldquo;a user saved a device key&rdquo;. They hold no email addresses, keys, "
-        "readings or sensor names.</p>"
+        f"readings or sensor names.{logged_changes}</p>"
 
         f"<h2>{does_title}</h2>"
         "<p>When you ask Claude something that needs your tank's data, the server reads it from "

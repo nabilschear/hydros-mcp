@@ -48,6 +48,16 @@ def _flag(name: str, default: bool) -> bool:
     raise SystemExit(f"{name} must be 'on' or 'off'")
 
 
+def _count(name: str, default: int) -> int:
+    """A whole number of zero or more. Anything else stops the server rather than guessing."""
+    raw = (_env(name) or "").strip()
+    if not raw:
+        return default
+    if not raw.isdigit():
+        raise SystemExit(f"{name} must be a whole number, 0 or more")
+    return int(raw)
+
+
 def _email_list(raw: str | None) -> list[str]:
     return [e.strip().lower() for e in (raw or "").split(",") if e.strip()]
 
@@ -72,6 +82,10 @@ class Settings:
     # HYDROS still refuses them for a device key created as Read only.
     # WRITE_TOOLS=off removes them, so the server can only read.
     write_tools: bool = True
+    # The most changes one person may send in a minute and in an hour
+    # (clearing an override is never limited). 0 switches a limit off.
+    write_limit_per_minute: int = 6
+    write_limit_per_hour: int = 30
 
     # Public URL of the deployed service, e.g. https://hydros-mcp-123.us-west1.run.app
     base_url: str | None = None
@@ -117,6 +131,8 @@ class Settings:
             port=int(_env("PORT", "8080") or "8080"),
             auth_mode=(_env("AUTH_MODE", "google") or "google").lower(),
             write_tools=_flag("WRITE_TOOLS", True),
+            write_limit_per_minute=_count("WRITE_LIMIT_PER_MINUTE", 6),
+            write_limit_per_hour=_count("WRITE_LIMIT_PER_HOUR", 30),
             base_url=(_env("BASE_URL") or None),
             google_client_id=_env("GOOGLE_CLIENT_ID"),
             google_client_secret=_env("GOOGLE_CLIENT_SECRET"),

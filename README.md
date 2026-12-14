@@ -525,6 +525,14 @@ What the server does about that:
   reconnects; a command or mode change sent while it's offline is dropped.
 - One output per call, and a person's write key only ever reaches that
   person's own controller.
+- Each person can send at most 6 changes a minute and 30 an hour (set with
+  `WRITE_LIMIT_PER_MINUTE` and `WRITE_LIMIT_PER_HOUR`; 0 switches a limit
+  off). Past that the server refuses without calling HYDROS, so an assistant
+  stuck in a loop can't keep switching equipment. Clearing an override is
+  never limited, because it hands the output back to its own schedule.
+- Every attempt is written to the log (see "What the logs hold"), so you can
+  see afterwards what was changed, by whom and whether the controller
+  confirmed it.
 - The server's instructions tell Claude to change something only when you ask
   for that change, never because of text it read in a log or an event.
 
@@ -680,6 +688,8 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `HOST`, `PORT` | `0.0.0.0`, `8080` | Where to listen |
 | `AUTH_MODE` | `google` | `google`, or `none` (only on 127.0.0.1) |
 | `WRITE_TOOLS` | `on` | `on` offers the tools that change the controller (they still need a device key with write access); `off` leaves only the read tools |
+| `WRITE_LIMIT_PER_MINUTE` | `6` | The most changes one person can send in a minute (clearing an override is never limited); `0` for no limit |
+| `WRITE_LIMIT_PER_HOUR` | `30` | The same, per hour |
 | `BASE_URL` | | The public https URL, used for sign-in redirects |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
@@ -733,10 +743,23 @@ filter on it and an alert can watch for errors:
   Info.
 - `tool_crash` (Error): a bug. The person sees a plain message with a short
   reference; search the logs for that reference to find the stack trace.
+- `write` (Notice): the record of one change sent to a controller, or
+  refused. It holds the tool, the person's log ID, the output's ID on their
+  controller, the value, command or mode, and how it ended: `confirmed`,
+  `not_confirmed` (HYDROS took it, the controller didn't answer in time),
+  `refused` (HYDROS said no, with its status code), `unknown` (sent, no
+  answer came back), `not_sent` (it failed the server's own checks),
+  `rate_limited` or `crash`. In the Logs page, the filter
+  `jsonPayload.message="write"` lists them all.
+
+A person appears in a `write` line as a log ID, the first 12 characters of a
+keyed hash of their email address. The admin page shows each person's log ID
+next to their address, so only an admin can tell whose line it is.
 
 No line carries an email address, a key, a sensor or output name, or a
 reading. Set `LOG_FORMAT=text` for plain lines, or `LOG_FORMAT=json` to get
-JSON when running locally.
+JSON when running locally. Cloud Logging keeps these logs for 30 days unless
+you change the bucket's retention.
 
 ## Not affiliated
 
