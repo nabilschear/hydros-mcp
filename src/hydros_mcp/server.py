@@ -240,7 +240,7 @@ def create_server(
         if settings.previous_secret:
             log.warning("SERVER_SECRET_PREVIOUS is set: records saved under the previous server secret are "
                         "moved to the current one as they are read. Remove it once the admin page has been "
-                        "opened (README, 'Replacing the server secret').")
+                        "opened (docs/security.md, 'Replacing the server secret').")
         keys = DeviceKeyStore(build_device_key_storage(settings, base), settings.server_secret or "",
                               settings.previous_secret)
         admin_store = build_admin_storage(settings, base)

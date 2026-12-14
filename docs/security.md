@@ -1,0 +1,169 @@
+# Security notes
+
+- **Who can use it:** Claude registers with the server and sends you through
+  Google sign-in. The server accepts only verified Google accounts listed in
+  the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin page).
+  Everyone else gets 401. The setup page uses its own
+  Google sign-in (with PKCE) and the same allow-list. Cloud Run must allow
+  unauthenticated *network* access so Claude's servers can reach it; the sign-in
+  check happens inside the app.
+- **Why Google sign-in, not something simpler:** a static bearer token is
+  simpler, but Claude's custom connector expects OAuth, and a long-lived token
+  would sit in config. Cloud Run's built-in IAM auth needs Google ID tokens,
+  which Claude can't send. Putting Identity-Aware Proxy in front adds a load
+  balancer, which isn't free. The built-in Google OAuth proxy costs nothing
+  and uses accounts you already have.
+- **Where secrets live:** the HYDROS provider key, the OAuth client secret and
+  the server secret are in Secret Manager and reach the container as
+  environment variables at start-up. Sign-in records in Firestore are
+  encrypted with a key derived from the server secret.
+- **Device keys (everyone's, the owner's too):** stored in Firestore (`hydros_device_keys`),
+  encrypted with their own key derived from the server secret, under a keyed
+  hash of the email address rather than the address. The setup page never
+  shows a saved key back, keys are never logged, and a tool only ever uses the
+  signed-in caller's own key. Each device key also gets its own cached state
+  session.
+- **How many keys:** the server holds at most `MAX_DEVICE_KEYS` device keys
+  (20 unless you change it), one per person. When it is full, nobody new can
+  save a key until one is deleted; replacing your own key always works. The
+  admin page shows the count. CoralVue's API terms count device keys per
+  provider key, so read them before raising the number.
+- **Home, guide and privacy pages** (`/`, `/guide`, `/privacy`): static, public, no cookies,
+  nothing read from the request, same security headers as the other pages.
+  They show no addresses, keys or project details.
+- **Logo** (`/logo.svg`, `/logo.png`, `/favicon.ico`): the two image files in
+  `src/hydros_mcp/static/`, served by the server itself, so every page shows
+  the logo and a browser tab icon without loading anything from another
+  host. The pages' content security policy allows images from the server's
+  own address only. The server also gives MCP clients these two addresses as
+  its icon.
+- **Setup and admin pages:** signed, HttpOnly, Secure cookies scoped to
+  `/setup` or `/admin` (separate cookies, so a setup session never opens the
+  admin page), a per-session CSRF token and an Origin check on every form,
+  `no-store` caching and a strict Content Security Policy. A form post bigger
+  than a few kilobytes is dropped while it is being read, before sign-in is
+  even checked. Messages on the
+  admin page come from fixed codes, so a crafted link can't put words on it.
+- **Allow-list and admin data:** the allow-list, any replacement provider key
+  and last-used times are in Firestore (`hydros_admin`, `hydros_usage`),
+  encrypted with their own key derived from the server secret. Last-used times
+  are stored under the same keyed hash as device keys, not the address. Logs
+  record that an admin did something, never which address or key.
+- **Read or write:** use a **Read only** device key unless you want Claude to
+  change things. Then nothing, including a bug or a mistaken request, can
+  change your tank, because HYDROS itself refuses. With a write key, see
+  [Changing things on the controller](changing-things.md);
+  `WRITE_TOOLS=off` removes the write tools for everyone on the server.
+- The server only talks to `*.coralvuehydros.com` over https and never follows
+  redirects, so a bad API response can't send your keys elsewhere.
+
+### Clearing out expired sign-in records
+
+Sign-in records and the HYDROS state session all expire, and the server stops
+using one the moment it does. Firestore doesn't delete it, though, so without
+this step expired records pile up for good (a few per sign-in; small, but they
+are still there). Each record that expires also carries the moment in a
+timestamp field, `expireAt`, set an hour after the expiry. Tell Firestore to
+delete by that field, once, in Cloud Shell:
+
+```bash
+for c in mcp-upstream-tokens mcp-oauth-proxy-clients mcp-oauth-transactions mcp-consent-csrf-tokens mcp-authorization-codes mcp-jti-mappings mcp-refresh-tokens mcp-rotated-refresh-tokens mcp-ended-grants hydros_session; do
+  gcloud firestore fields ttls update expireAt --collection-group="$c" --enable-ttl --async
+done
+```
+
+Firestore then removes each record within about a day of that time. Device
+keys, the allow-list and last-used times never expire, carry no `expireAt`
+field and are not in the list, so this can't touch them. Google charges for
+these deletes, about one cent per 100,000 when this was written, so a few per
+sign-in comes to nothing you would notice. Records written before the server
+added the field have none, so the policy leaves them where they are.
+
+### Replacing the server secret
+
+The server secret signs sign-in tokens and page cookies, encrypts everything
+kept in Firestore, and keys the hash each person's records are filed under.
+Replace it if it may have been seen by someone else. Done as below, nobody
+loses a saved device key, and the allow-list, a replaced provider key and
+last-used times all stay. **Everyone does have to sign in again**: each person
+reconnects the connector in Claude with Google, and the setup and admin pages
+ask for a new sign-in. That can't be avoided, because the tokens and cookies
+were signed with the old secret.
+
+1. In Cloud Shell, note which version is in use, add a new one, and start a
+   revision that uses the new one while still knowing the old one:
+
+   ```bash
+   OLD="$(gcloud secrets versions list hydros-mcp-server-secret --filter='state=ENABLED' --sort-by='~createTime' --limit=1 --format='value(name.basename())')"
+   openssl rand -base64 48 | tr -d '\n' | gcloud secrets versions add hydros-mcp-server-secret --data-file=-
+   gcloud run services update hydros-mcp --region=us-west1 \
+     --update-secrets="SERVER_SECRET=hydros-mcp-server-secret:latest,SERVER_SECRET_PREVIOUS=hydros-mcp-server-secret:${OLD}"
+   echo "The old version is ${OLD}"
+   ```
+
+2. Sign in to the admin page and open it once. Listing everyone reads each
+   saved device key, last-used time, the allow-list and the provider key, and
+   every record read this way is saved again under the new secret.
+3. A day or so later, take the old secret away (use the number step 1 printed):
+
+   ```bash
+   gcloud run services update hydros-mcp --region=us-west1 --remove-secrets=SERVER_SECRET_PREVIOUS
+   gcloud secrets versions disable OLD_VERSION_NUMBER --secret=hydros-mcp-server-secret
+   ```
+
+While `SERVER_SECRET_PREVIOUS` is set, the server reads a record with the new
+secret first and falls back to the old one, then saves it again under the new
+one. Nothing new is ever signed or encrypted with the old secret. The server
+logs a warning at start-up for as long as the setting is there.
+
+Things to know:
+
+- **Don't skip `SERVER_SECRET_PREVIOUS`.** With only a new secret, saved device
+  keys are not found (everyone has to save theirs again) and the server stops
+  with an error when it reads the allow-list, rather than quietly resetting it
+  to `ALLOWED_EMAILS`. Putting the old version back fixes it; Secret Manager
+  keeps old versions until you destroy them.
+- Sign-in records that neither secret can read count as missing, so the worst
+  case there is one more sign-in.
+- In the record of changes, each person's ID is a hash keyed with the secret,
+  so everyone's ID changes at the switch. The admin page shows the new ones.
+- Re-running `deploy/setup.sh` sets the service's secrets afresh, which drops
+  `SERVER_SECRET_PREVIOUS`. Don't re-run it between steps 1 and 3.
+- If the secret leaked together with a copy of the Firestore data, the device
+  keys in that copy can be read. Ask people to delete those keys in the HYDROS
+  app and save new ones.
+
+## What the logs hold
+
+On Cloud Run each log line is JSON with a severity, so the Logs page can
+filter on it and an alert can watch for errors:
+
+- `tool_ok` (Info): a tool ran, with its name and how long it took.
+- `tool_error` (Warning): HYDROS refused or failed a request, or couldn't be
+  reached, with the tool, the status code and a fixed reason. A request the
+  server turned down before sending (a wrong name or value) is logged as
+  Info.
+- `tool_crash` (Error): a bug. The person sees a plain message with a short
+  reference; search the logs for that reference to find the stack trace.
+- `write` (Notice): the record of one change sent to a controller, or
+  refused. It holds the tool, the person's log ID, the output's ID on their
+  controller, the value, command or mode, and how it ended: `confirmed`,
+  `not_confirmed` (HYDROS took it, the controller didn't answer in time),
+  `refused` (HYDROS said no, with its status code), `unknown` (sent, no
+  answer came back), `not_sent` (it failed the server's own checks),
+  `rate_limited`, `read_only_key` (the server already knew the key was
+  read-only, so it called nobody) or `crash`. In the Logs page, the filter
+  `jsonPayload.message="write"` lists them all.
+
+A person appears in a `write` line as a log ID, the first 12 characters of a
+keyed hash of their email address. The admin page shows each person's log ID
+next to their address, so only an admin can tell whose line it is.
+
+No line carries an email address, a key, a sensor or output name, or a
+reading. Set `LOG_FORMAT=text` for plain lines, or `LOG_FORMAT=json` to get
+JSON when running locally. Cloud Logging keeps these logs for 30 days unless
+you change the bucket's retention.
+
+---
+
+[Back to the README](../README.md)

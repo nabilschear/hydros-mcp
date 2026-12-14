@@ -28,7 +28,7 @@ from hydros_mcp.tenants import DeviceKeyStore
 from test_multiuser import FRIEND, OWNER, net, settings as server_settings
 from test_server import DEVICE, FRIEND_DEVICE, FakeFirestore, calls, fake_client
 
-README = Path(__file__).resolve().parent.parent / "README.md"
+DOCS = Path(__file__).resolve().parent.parent / "docs"
 
 OLD = "o" * 48
 NEW = "n" * 48
@@ -239,10 +239,9 @@ def test_the_setting_is_read_and_a_copy_of_the_current_secret_is_ignored(monkeyp
     assert Settings.from_env().previous_secret is None
 
 
-def test_the_readme_names_the_setting():
-    text = README.read_text(encoding="utf-8")
-    assert "### Replacing the server secret" in text
-    assert "| `SERVER_SECRET_PREVIOUS` |" in text
+def test_the_docs_name_the_setting():
+    assert "### Replacing the server secret" in (DOCS / "security.md").read_text(encoding="utf-8")
+    assert "| `SERVER_SECRET_PREVIOUS` |" in (DOCS / "reference.md").read_text(encoding="utf-8")
 
 
 # ------------------------------------------------------------ the whole server

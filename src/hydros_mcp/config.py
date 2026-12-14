@@ -113,8 +113,8 @@ class Settings:
     server_secret: str | None = None
     # The secret that was in use before SERVER_SECRET was replaced. Set only
     # while changing over: records saved under it are still read, and are
-    # saved again under the new secret as they are read (README, "Replacing
-    # the server secret"). It never signs or encrypts anything new.
+    # saved again under the new secret as they are read (`docs/security.md`,
+    # "Replacing the server secret"). It never signs or encrypts anything new.
     server_secret_previous: str | None = None
 
     # Where OAuth state is kept: "firestore" (Cloud Run) or "memory" (local)

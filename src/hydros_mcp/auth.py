@@ -93,14 +93,14 @@ def firestore_id(value: str) -> str:
 # Firestore only ignores a record that is past its expiry; it never deletes
 # one. Each record that expires therefore also carries the moment as a real
 # Firestore timestamp in this field, which a Firestore TTL policy can act on
-# (README, "Clearing out expired sign-in records"). Records that never expire
+# (`docs/security.md`, "Clearing out expired sign-in records"). Records that never expire
 # (device keys, the allow-list, last-used times) don't get the field, so a TTL
 # policy can never remove them.
 EXPIRY_FIELD = "expireAt"
 # Deleted a little after the library stops honouring it, never before.
 EXPIRY_GRACE = timedelta(hours=1)
 # The collections whose records expire: FastMCP's sign-in records and the
-# HYDROS state session. The README lists the same names for the TTL policy.
+# HYDROS state session. `docs/security.md` lists the same names for the TTL policy.
 EXPIRING_COLLECTIONS = (
     "mcp-upstream-tokens",
     "mcp-oauth-proxy-clients",
