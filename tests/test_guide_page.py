@@ -115,7 +115,36 @@ def test_guide_says_how_to_add_a_key_and_where_permissions_start():
     for text in (page(), page(write_tools=False)):
         assert "<b>Device Keys</b> screen" in text
         assert "Tap the round <b>+</b> at the bottom right" in text
-        assert "<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>" in text
+    # A server that only reads sends everyone to Read only.
+    assert ("<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>"
+            in page(write_tools=False))
+
+
+def test_device_key_step_offers_both_kinds_of_key_and_points_to_what_write_allows():
+    text = page()
+    step = _steps(text).split("</li>")[1]
+    assert "<b>Permissions</b>, which starts on Read &amp; write" in step
+    # It offers the choice and no longer sends everyone to Read only.
+    assert "so change it to" not in step
+    assert "Pick <b>Read only</b> if you only want to ask" in step
+    # What write allows is said in short where the choice is made, before the reader needs it.
+    assert "Keep <b>Read &amp; write</b> if you also want Claude to act on your controller when you ask" in step
+    for words in ("force an output on, off or to a level until you clear it",
+                  "send an output's one-off command", "switch the operating mode",
+                  "can't change schedules or settings"):
+        assert words in step, words
+    assert "A key's access can't be changed later" in step
+    # The fuller account stays in the section the step points to.
+    assert "<a href='#changes'>Letting Claude change things</a>, further down" in step
+    section = text.split("<div id=changes>")[1].split("</div>")[0]
+    for words in (guide_page._CAN_CHANGE, "can't change schedules or settings",
+                  "without the controller's usual safety checks", "stays until it is cleared"):
+        assert words in section, words
+    # The choice comes after the picture of the form and before Issue Key.
+    assert step.index("/guide/app-issue-key.png") < step.index("Pick <b>Read only</b>") < step.index("<b>Issue Key</b>")
+    # A server that only reads offers no write key in this step.
+    off = _steps(page(write_tools=False))
+    assert "Keep <b>Read &amp; write</b>" not in off and "#changes" not in off
 
 
 def _steps(text: str) -> str:
@@ -265,8 +294,9 @@ def test_guide_follows_the_write_tools_setting():
     for words in ("Letting Claude change things", "write access", "this device key is read-only",
                   "no switch of its own"):
         assert words not in off, words
-    # Either way the first key is a Read only one.
+    # Either way Read only is named; only a server that changes things offers the other kind.
     assert "<b>Read only</b>" in on and "<b>Read only</b>" in off
+    assert "If the key you made in step 2 is <b>Read only</b>" in on
 
 
 def test_guide_quotes_what_the_server_really_says():

@@ -225,7 +225,7 @@ def _changes_section(settings: Settings) -> str:
         )
     return (
         "<h2>Letting Claude change things</h2>"
-        "<p>The key you made in this guide is <b>Read only</b>, so Claude can only read your "
+        "<p>If the key you made in step 2 is <b>Read only</b>, Claude can only read your "
         "controller. Reading is enough for every question about what your tank has been "
         "doing.</p>"
         "<p>The access you pick for the device key is the whole choice; this server has no "
@@ -256,9 +256,14 @@ def guide_body(settings: Settings) -> str:
     _, contact = _source_links(settings)
     if settings.write_tools:
         access = (
-            "<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>. "
-            "Read only is all you need to ask questions, and it means nothing on your "
-            "controller can be changed with this key"
+            "<p>Then choose <b>Permissions</b>, which starts on Read &amp; write. Pick "
+            "<b>Read only</b> if you only want to ask Claude about your tank: it can look but "
+            "never change anything. Keep <b>Read &amp; write</b> if you also want Claude to "
+            "act on your controller when you ask: force an output on, off or to a level until "
+            "you clear it, send an output's one-off command, or switch the operating mode. It "
+            "can't change schedules or settings. <a href='#changes'>Letting Claude change "
+            "things</a>, further down, has the detail and what can go wrong. A key's access "
+            "can't be changed later, only replaced by a new key.</p>"
         )
         changes_row = (
             f"<tr><td>Claude says &ldquo;{READ_ONLY_KEY}&rdquo;</td><td>You asked for a change "
@@ -266,8 +271,8 @@ def guide_body(settings: Settings) -> str:
             "<a href='#changes'>Letting Claude change things</a>.</td></tr>"
         )
     else:
-        access = ("<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>, "
-                  "which is all this server uses")
+        access = ("<p><b>Permissions</b> starts on Read &amp; write, so change it to "
+                  "<b>Read only</b>, which is all this server uses.</p>")
         changes_row = ""
     # The last two pictures show this project's own provider name.
     ours = _provider_name(settings) == DEFAULT_PROVIDER_NAME
@@ -312,8 +317,8 @@ def guide_body(settings: Settings) -> str:
         + _shot("add") +
         f"<p>On the <b>Issue Device Key</b> screen, {_provider(settings)}.</p>"
         + provider_shot +
-        f"<p>Type a <b>Key Name</b> such as Claude. {access}.</p>"
-        + form_shot +
+        "<p>Type a <b>Key Name</b> such as Claude.</p>"
+        + form_shot + access +
         "<p>Then press <b>Issue Key</b> and copy the key.</p></li>"
         "<li><b>Save the key on the setup page.</b>"
         f"<p>Open the <a href='/setup'>setup page</a>, press <b>{SIGN_IN_BUTTON}</b> and sign "
