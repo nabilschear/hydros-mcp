@@ -127,11 +127,15 @@ def test_device_key_step_offers_both_kinds_of_key_and_points_to_what_write_allow
     # It offers the choice and no longer sends everyone to Read only.
     assert "so change it to" not in step
     assert "Pick <b>Read only</b> if you only want to ask" in step
-    assert "Keep <b>Read &amp; write</b> if you also want Claude to change things" in step and "when you ask" in step
+    # What write allows is said in short where the choice is made, before the reader needs it.
+    assert "Keep <b>Read &amp; write</b> if you also want Claude to act on your controller when you ask" in step
+    for words in ("force an output on, off or to a level until you clear it",
+                  "send an output's one-off command", "switch the operating mode",
+                  "can't change schedules or settings"):
+        assert words in step, words
     assert "A key's access can't be changed later" in step
-    # What write allows is said once, in the section the step points to.
-    assert "<a href='#changes'>Letting Claude change things</a>" in step
-    assert guide_page._CAN_CHANGE not in step
+    # The fuller account stays in the section the step points to.
+    assert "<a href='#changes'>Letting Claude change things</a>, further down" in step
     section = text.split("<div id=changes>")[1].split("</div>")[0]
     for words in (guide_page._CAN_CHANGE, "can't change schedules or settings",
                   "without the controller's usual safety checks", "stays until it is cleared"):

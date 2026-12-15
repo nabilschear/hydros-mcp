@@ -259,10 +259,11 @@ def guide_body(settings: Settings) -> str:
             "<p>Then choose <b>Permissions</b>, which starts on Read &amp; write. Pick "
             "<b>Read only</b> if you only want to ask Claude about your tank: it can look but "
             "never change anything. Keep <b>Read &amp; write</b> if you also want Claude to "
-            "change things on your controller when you ask, such as overriding an output or "
-            "switching the mode. <a href='#changes'>Letting Claude change things</a> says what "
-            "that allows and what can go wrong. A key's access can't be changed later, only "
-            "replaced by a new key.</p>"
+            "act on your controller when you ask: force an output on, off or to a level until "
+            "you clear it, send an output's one-off command, or switch the operating mode. It "
+            "can't change schedules or settings. <a href='#changes'>Letting Claude change "
+            "things</a>, further down, has the detail and what can go wrong. A key's access "
+            "can't be changed later, only replaced by a new key.</p>"
         )
         changes_row = (
             f"<tr><td>Claude says &ldquo;{READ_ONLY_KEY}&rdquo;</td><td>You asked for a change "
