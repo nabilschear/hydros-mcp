@@ -15,8 +15,9 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
 - `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. The setup page, Claude and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of Claude's own screen; the setup page sketches use the quoted words, so `QUOTED` catches a change
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
-- `src/hydros_mcp/admin_page.py`: the /admin page (admins only): allow-list, per-user status, provider key
-- `src/hydros_mcp/access.py`: runtime allow-list, replacement provider key, last-used times (encrypted Firestore)
+- `src/hydros_mcp/request_page.py`: the public /request page, where someone not on the list asks for access by signing in with Google; it borrows the setup page's sign-in (`SignIn` in `setup_page.py`) and files the request in `AccessRequests`
+- `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
+- `src/hydros_mcp/access.py`: runtime allow-list, requests for access, replacement provider key, last-used times (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
 - `src/hydros_mcp/logs.py`: log lines (JSON with a severity on Cloud Run); `call` in `server.py` logs one line per tool call
 - `src/hydros_mcp/write_guard.py`: the per-person limit on changes (in memory); `change` in `_add_write_tools` applies it and logs the record of each change
@@ -25,6 +26,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
+- `tests/test_requests.py`: request page tests (only a Google-verified address can ask, the limits, approve and decline on the admin page, what is stored and logged)
 - `tests/test_public_pages.py`: home and privacy page tests
 - `tests/test_guide_page.py`: setup guide tests (addresses from BASE_URL, that the words it quotes are still in the code, and the pictures)
 - `tests/test_logs.py`: what gets logged, and what must not be
@@ -36,7 +38,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_secret_change.py`: replacing `SERVER_SECRET` with the old one in `SERVER_SECRET_PREVIOUS` loses no saved record
 - `README.md`: the front page only. Keep it short: what the server is, example questions, the five setup steps as links, and the table of docs. Detail goes in a `docs/` file, not here
 - `docs/setup.md`: running your own server (keys, GitHub, Cloud Run, auto-deploy, adding it to Claude, running locally)
-- `docs/sharing.md`: inviting people, and the admin page
+- `docs/sharing.md`: inviting people, requests for access (and the alert that emails the owner about one), and the admin page
 - `docs/changing-things.md`: what the write tools do and the checks around them
 - `docs/security.md`: security notes, the one-time command that lets Firestore delete expired sign-in records, the steps for replacing the server secret, and what the logs hold
 - `docs/reference.md`: the tools, the settings (environment variables), the HYDROS API limits and costs
@@ -165,6 +167,19 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   path, and a store whose loss would be silent (device keys, the allow-list)
   stays `strict`: an unreadable record is an error there, never "nothing
   saved".
+- **A request for access lets nobody in.** Only an admin's Approve (or Add)
+  on the admin page changes the allow-list; the request page must never
+  call `AccessList.add`. A request is filed only from the sign-in callback,
+  with the address Google verified, never from a form field or a query
+  string. What the request page says comes from the fixed codes in
+  `OUTCOMES`, the note goes through `clean_note` and is escaped where it is
+  shown, and the caps in `access.py` (`MAX_PENDING`, `NEW_PER_HOUR`,
+  `MAX_NOTE`, the 30 and 90 days) stay in step with the privacy page and
+  `docs/sharing.md`. The page sends no mail: it logs `access_request` with
+  a count only, and an alert in the owner's project does the emailing, so
+  no mail service, address or password is ever needed in this repo.
+  Approve works only for an address that is waiting and only while there is
+  room under `MAX_DEVICE_KEYS`.
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.

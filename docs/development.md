@@ -78,6 +78,9 @@ in the `main` ruleset stops a pull request merging while either is red.
 - Sharing is untested end to end. Nobody has yet followed the setup guide
   (`/guide`) from a second Google account and saved a second device key on
   the same server.
+- The request page (`/request`) and its buttons on the admin page are
+  covered by tests against a fake token endpoint. Nobody outside the list
+  has yet asked through real Google sign-in and been approved.
 - The admin page hasn't been run against real Google sign-in. Its sign-in,
   CSRF checks, allow-list edits and provider key swap are covered by tests
   against a fake token endpoint.

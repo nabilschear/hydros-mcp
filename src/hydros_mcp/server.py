@@ -30,7 +30,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import analysis, logs
-from .access import AccessList, ProviderKeyStore, UsageLog
+from .access import AccessRequests, AccessList, ProviderKeyStore, UsageLog
 from .admin_page import add_admin_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
 from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
@@ -38,6 +38,7 @@ from .config import MCP_PATH, Settings
 from .guide_page import add_guide_routes
 from .hydros import MODE_KEY, READ_ONLY_KEY_MESSAGE, HydrosClient, HydrosError, check_command, now_ms
 from .public_pages import add_public_routes
+from .request_page import add_request_routes
 from .setup_page import add_setup_routes
 from .tenants import DeviceKeyStore, Tenants, known_access
 from .write_guard import WriteLimiter, wait_words
@@ -247,6 +248,7 @@ def create_server(
         access = AccessList(admin_store, settings.allowed_emails, settings.admins)
         provider = ProviderKeyStore(admin_store, settings.provider_key)
         usage = UsageLog(admin_store, keys.user_id, previous_user_id=keys.previous_user_id)
+        requests = AccessRequests(admin_store)
         auth = build_auth(settings, storage, access)
     elif settings.auth_mode not in ("google", "none"):
         raise SystemExit("AUTH_MODE must be 'google' or 'none'")
@@ -278,8 +280,9 @@ def create_server(
                   icons=icons, website_url=site or None)
     if signed_in:
         add_brand_routes(mcp)
-        add_setup_routes(mcp, tenants, access, transport=transport)
-        add_admin_routes(mcp, tenants, access)
+        signin = add_setup_routes(mcp, tenants, access, transport=transport)
+        add_admin_routes(mcp, tenants, access, requests)
+        add_request_routes(mcp, settings, access, requests, signin)
         add_public_routes(mcp, settings)
         add_guide_routes(mcp, settings)
 

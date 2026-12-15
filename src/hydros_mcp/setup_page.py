@@ -3,7 +3,8 @@
 It's a separate, small Google sign-in (OAuth code flow with PKCE) for the
 browser, using the same Google OAuth client as the connector. It needs one
 more redirect URI on that client: {BASE_URL}/setup/callback. The admin page
-(admin_page.py) signs in through the same callback, so it needs no other URI.
+(admin_page.py) and the request page (request_page.py) sign in through the
+same callback, so they need no other URI.
 
 The page never shows a saved key back, never logs one, and only accepts a key
 after one read-only call to HYDROS succeeds with it. The page itself never
@@ -21,7 +22,7 @@ import logging
 import secrets
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Awaitable, Callable
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx2 as httpx
@@ -104,7 +105,7 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector") -> HTM
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
         f"<title>{html.escape(title)}</title>{HEAD_LINKS}<style>"
         "body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}"
-        "input[type=password],input[type=email]{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}"
+        "input[type=password],input[type=email],input[type=text]{width:100%;padding:.5rem;font:inherit;box-sizing:border-box}"
         "button,.btn{font:inherit;padding:.45rem 1rem;margin:.25rem 0;cursor:pointer}"
         ".note{color:#555;font-size:.9rem}.err{color:#a00}.ok{color:#060}"
         "form{margin:1rem 0}form.inline{display:inline;margin:0}"
@@ -167,6 +168,21 @@ def admin_signer(secret: str) -> Signer:
     return Signer(secret, "admin-session")
 
 
+class SignIn:
+    """The setup page's Google sign-in, for another page to use.
+
+    `start(target, extra)` sends the browser to Google; when it comes back to
+    /setup/callback, the handler filed under `after[target]` gets
+    `(verified, email, state)`: whether Google vouched for the address (right
+    issuer and audience, not expired, address verified), the address in lower
+    case ("" when the sign-in didn't complete), and what `start` put in the
+    state. The handler decides what the person may do; no session is set here."""
+
+    def __init__(self, start: Callable[..., Response]) -> None:
+        self.start = start
+        self.after: dict[str, Callable[[bool, str, dict[str, Any]], Awaitable[Response]]] = {}
+
+
 def _decode_id_token(id_token: str) -> dict[str, Any]:
     # The token comes straight from Google's token endpoint over TLS, so per
     # OpenID Connect Core 3.1.3.7 its claims can be read without checking the
@@ -212,7 +228,7 @@ _ACCESS_SEEN = {
 
 
 def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
-                     transport: httpx.AsyncBaseTransport | None = None) -> None:
+                     transport: httpx.AsyncBaseTransport | None = None) -> SignIn:
     settings = tenants.settings
     base_url = (settings.base_url or "").rstrip("/")
     origin = "{0.scheme}://{0.netloc}".format(urlparse(base_url))
@@ -247,6 +263,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                 "device key from the HYDROS app. Everyone, the server's owner included, saves "
                 "their own key here.</p>"
                 "<p><a class=btn href='/setup/login'>Sign in with Google</a></p>"
+                "<p class=note>Not on the list yet? <a href='/request'>Ask for access</a>.</p>"
             )
         email = str(user["email"])
         csrf = sessions.token("csrf", user["sid"])
@@ -292,7 +309,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         )
         return page("".join(parts))
 
-    def start_login(target: str) -> Response:
+    def start_login(target: str, extra: dict[str, Any] | None = None, status: int = 302) -> Response:
         state = secrets.token_urlsafe(24)
         verifier = secrets.token_urlsafe(48)
         challenge = _b64(hashlib.sha256(verifier.encode()).digest())
@@ -306,10 +323,13 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             "code_challenge_method": "S256",
             "prompt": "select_account",
         })
-        resp = RedirectResponse(f"{GOOGLE_AUTH_URL}?{query}", status_code=302, headers=_HEADERS)
-        resp.set_cookie(STATE_COOKIE, states.dumps({"s": state, "v": verifier, "n": target}, STATE_SECONDS),
+        resp = RedirectResponse(f"{GOOGLE_AUTH_URL}?{query}", status_code=status, headers=_HEADERS)
+        resp.set_cookie(STATE_COOKIE, states.dumps({**(extra or {}), "s": state, "v": verifier, "n": target},
+                                                   STATE_SECONDS),
                         max_age=STATE_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
         return resp
+
+    signin = SignIn(start_login)
 
     @mcp.custom_route("/setup/login", methods=["GET"])
     async def setup_login(_: Request) -> Response:
@@ -327,6 +347,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         if not saved_state or not code or not hmac.compare_digest(state, str(saved_state.get("s", ""))):
             return page("<p class=err>That sign-in link expired or didn't match. "
                         "<a href='/setup/login'>Try again</a>.</p>", 400)
+        other = signin.after.get(str(saved_state.get("n", "")))
         try:
             async with httpx.AsyncClient(timeout=15, transport=transport, follow_redirects=False) as http:
                 resp = await http.post(GOOGLE_TOKEN_URL, data={
@@ -342,6 +363,10 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             claims = _decode_id_token(str(resp.json().get("id_token", "")))
         except (httpx.RequestError, ValueError) as exc:
             log.warning("Setup sign-in failed: %s", type(exc).__name__)
+            if other is not None:
+                resp = await other(False, "", saved_state)
+                resp.delete_cookie(STATE_COOKIE, path="/setup")
+                return resp
             return page("<p class=err>Google sign-in didn't complete. "
                         "<a href='/setup/login'>Try again</a>.</p>", 400)
         email = str(claims.get("email") or "").lower()
@@ -351,6 +376,11 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             and int(claims.get("exp", 0)) > time.time()
             and claims.get("email_verified") in (True, "true")
         )
+        if other is not None:
+            # Another page's sign-in (the request page): it decides what happens next.
+            resp = await other(bool(good and email), email if good else "", saved_state)
+            resp.delete_cookie(STATE_COOKIE, path="/setup")
+            return resp
         to_admin = saved_state.get("n") == "admin"
         if to_admin:
             if not good or not access.is_admin(email):
@@ -368,7 +398,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         if not good or not await access.is_allowed(email):
             log.warning("Setup page refused an account that is not on the allow-list")
             resp = page("<p class=err>This Google account isn't on this server's list. "
-                        "Ask the server's owner to add it.</p>", 403)
+                        "<a href='/request'>Ask for access</a>, or ask the server's owner to add it.</p>", 403)
             resp.delete_cookie(STATE_COOKIE, path="/setup")
             return resp
         resp = setup_redirect()
@@ -426,3 +456,5 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         resp = setup_redirect()
         resp.delete_cookie(SESSION_COOKIE, path="/setup")
         return resp
+
+    return signin

@@ -1,17 +1,18 @@
-"""The setup guide at /guide: from an invitation to asking Claude about a tank.
+"""The setup guide at /guide: from asking for access to asking Claude about a tank.
 
 A public, static page like the home and privacy pages: no sign-in, no cookies,
 nothing read from the request, the same look and security headers (it goes
 through `render`). The home page links to it. The code and the issues page
-stay on GitHub; this is the page to send an invited person.
+stay on GitHub; this is the page to send someone who wants to use the server.
 
 Three things keep it easy to keep right:
 
 - Addresses. Every address on the page comes from `addresses`, which builds
   them from `Settings.site` (the BASE_URL setting) and `MCP_PATH`. Moving the
   server to another domain changes BASE_URL and nothing here.
-- The steps people take on the setup page are quoted from the setup page: its
-  button names and messages are the constants below, and
+- The steps people take on the request page and the setup page are quoted
+  from those pages: their button names and messages are the constants below
+  (the request page's own are imported from `request_page.py`), and
   `tests/test_guide_page.py` fails if the setup page or the server stops
   saying them. If you change those words, change them here too.
 - Reading versus changing has its own function, `_changes_section`, because
@@ -28,8 +29,8 @@ number, a reading, a key or its name, or an account. Look at every pixel of a
 new one before it is committed.
 
 The other steps show sketches (`_sketch`) drawn by the page itself, with no
-image file: the setup page before and after sign-in, what to type in Claude,
-and a first question. A sketch is plain text in a frame, never a real link,
+image file: the request page, the setup page before and after sign-in, what
+to type in Claude, and a first question. A sketch is plain text in a frame, never a real link,
 button or box, so nothing in it can be pressed or typed in. The setup page
 sketches use the quoted constants below, so they change with the setup page.
 The Claude sketch is deliberately not a copy of Claude's own screen, which
@@ -47,6 +48,7 @@ from starlette.responses import Response
 from .brand import _HEADERS as _PICTURE_HEADERS, SVG_PATH, _asset
 from .config import DEFAULT_PROVIDER_NAME, MCP_PATH, Settings
 from .public_pages import TITLE, UNOFFICIAL, _CAN_CHANGE, _source_links
+from .request_page import ASK_BUTTON, NOTE_LABEL, ON_THE_LIST, REQUEST_PATH, REQUEST_TITLE, SENT
 from .setup_page import render
 
 GUIDE_PATH = "/guide"
@@ -68,6 +70,7 @@ NO_KEY_SAVED = "No device key is saved for your account yet."
 QUOTED = {
     "setup_page.py": (SIGN_IN_BUTTON, SAVE_BUTTON, DELETE_BUTTON, SAVED_NOTE,
                       NOT_ON_LIST, KEY_REFUSED, SESSION_EXPIRED, SETUP_TITLE, NO_KEY_SAVED),
+    "request_page.py": (ASK_BUTTON, NOTE_LABEL, SENT, ON_THE_LIST, REQUEST_TITLE),
     "tenants.py": (NO_KEY_YET,),
     "hydros.py": (READ_ONLY_KEY,),
 }
@@ -162,6 +165,17 @@ def _setup_sketches() -> tuple[str, str, str]:
     return before, box, saved
 
 
+def _request_sketch() -> str:
+    """The request page as it opens: the note box and the one button."""
+    return _sketch(
+        f"The request page: a box for an optional note and the {ASK_BUTTON} button, which is outlined.",
+        f"<span class=head><img src='{SVG_PATH}' width=24 height=24 alt=''>{REQUEST_TITLE}</span>"
+        f"<span class=line>{NOTE_LABEL}</span>"
+        "<span class=box>&nbsp;</span>"
+        f"<span class='press mark'>{ASK_BUTTON}</span>",
+        "The request page. The note is optional.")
+
+
 def _claude_sketch(connector: str) -> str:
     return _sketch(
         "A sketch of what to type in Claude: the name Hydros and this server's connector "
@@ -187,6 +201,7 @@ def addresses(settings: Settings) -> dict[str, str]:
     return {
         "home": f"{site}/",
         "guide": f"{site}{GUIDE_PATH}",
+        "request": f"{site}{REQUEST_PATH}",
         "setup": f"{site}/setup",
         "connector": f"{site}{MCP_PATH}",
         "privacy": f"{site}/privacy",
@@ -202,8 +217,8 @@ def _provider(settings: Settings) -> str:
     name = _provider_name(settings)
     if name:
         return f"pick <b>{html.escape(name)}</b> from the list of providers, which is in alphabetical order"
-    return ("pick this server's provider from the list of providers (the person who invited you "
-            "can tell you its name)")
+    return ("pick this server's provider from the list of providers (the person who runs this "
+            "server can tell you its name)")
 
 
 def _changes_section(settings: Settings) -> str:
@@ -280,12 +295,14 @@ def guide_body(settings: Settings) -> str:
     form_shot = _shot("form") if ours else ""
     before, box, saved = _setup_sketches()
     return (
-        "<p>This guide is for people invited to this server. It takes you from an invitation "
-        "to asking Claude about your tank.</p>"
+        "<p>This guide is for people who want to use this server with their own HYDROS "
+        "controller. It takes you from asking for access to asking Claude about your tank.</p>"
         + UNOFFICIAL +
 
         "<h2>Addresses</h2>"
         "<table>"
+        f"<tr><th>Request page</th><td><a href='{REQUEST_PATH}'>{a['request']}</a><br>"
+        "<span class=note>Where you ask to be let in, and see whether you have been.</span></td></tr>"
         f"<tr><th>Setup page</th><td><a href='/setup'>{a['setup']}</a><br>"
         "<span class=note>Where you save your device key.</span></td></tr>"
         f"<tr><th>Connector address</th><td><code>{a['connector']}</code><br>"
@@ -297,14 +314,23 @@ def guide_body(settings: Settings) -> str:
         "<h2>What you need</h2><ul>"
         "<li>A CoralVue HYDROS controller, and the HYDROS app signed in to the account that "
         "owns it.</li>"
-        "<li>A Google account. The person who runs this server adds it to the server's list; "
-        "until then nothing here lets you in.</li>"
+        "<li>A Google account. You ask for access with it in step 1, and the person who runs "
+        "this server adds it to the server's list; until then nothing here lets you in.</li>"
         "<li>A Claude account that can add a custom connector.</li>"
         "</ul>"
 
         "<h2>Set it up</h2><ol class=steps>"
-        "<li><b>Get on the list.</b> Tell the person who invited you which Google address you "
-        "will sign in with, and wait until they say it is added.</li>"
+        "<li><b>Get on the list.</b>"
+        f"<p>Open the <a href='{REQUEST_PATH}'>request page</a>. Type a note if you like, saying "
+        f"who you are, then press <b>{ASK_BUTTON}</b> and sign in with the Google account you "
+        "will use with Claude. That sends your address to the person who runs this server as "
+        "a request.</p>"
+        + _request_sketch() +
+        f"<p>You should see &ldquo;{SENT}&rdquo; The page sends no email. To see where your "
+        "request stands, come back and press the same button with the same Google account; it "
+        f"never sends a second request. When it says &ldquo;{ON_THE_LIST}&rdquo; go on to step "
+        "2. If the person who runs the server told you they already added your address, the "
+        "page says so the first time.</p></li>"
         "<li><b>Make a device key in the HYDROS app.</b> One key covers a whole collective."
         "<p>On the app's main screen open the menu at the top right and tap "
         "<b>Device Properties</b>.</p>"
@@ -322,7 +348,7 @@ def guide_body(settings: Settings) -> str:
         "<p>Then press <b>Issue Key</b> and copy the key.</p></li>"
         "<li><b>Save the key on the setup page.</b>"
         f"<p>Open the <a href='/setup'>setup page</a>, press <b>{SIGN_IN_BUTTON}</b> and sign "
-        "in with the address from step 1.</p>"
+        "in with the Google account from step 1.</p>"
         + before +
         f"<p>Paste the key and press <b>{SAVE_BUTTON}</b>. The server checks the key with one "
         "read and stores it encrypted.</p>"
@@ -370,8 +396,8 @@ def guide_body(settings: Settings) -> str:
         "<h2>If something goes wrong</h2>"
         "<table>"
         f"<tr><td>The setup page says &ldquo;{NOT_ON_LIST}&rdquo;</td><td>You signed in with "
-        "a different Google address from the one you gave, or it hasn't been added yet. Ask "
-        "the person who invited you.</td></tr>"
+        "a different Google account from the one you asked with, or your request hasn't been "
+        f"approved yet. The <a href='{REQUEST_PATH}'>request page</a> shows where it stands.</td></tr>"
         f"<tr><td>The setup page says &ldquo;{KEY_REFUSED}&rdquo;</td><td>The key was made for "
         "another provider, or it was revoked. Make a new key in the HYDROS app and pick the "
         "provider again in step 2.</td></tr>"
@@ -387,7 +413,7 @@ def guide_body(settings: Settings) -> str:
         "</table>"
 
         "<h2>Questions</h2>"
-        "<p>Ask the person who invited you first. For a bug or an idea, open an issue on the "
+        "<p>If someone invited you, ask them first. For a bug or an idea, open an issue on the "
         f"project's <a href='{contact}'>GitHub page</a>. Issues are public, so don't put keys "
         "or personal details in one.</p>"
         "<p class=note>HYDROS is a trademark of CoralVue. Claude is made by Anthropic.</p>"

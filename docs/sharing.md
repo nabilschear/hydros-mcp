@@ -33,10 +33,16 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
 - Rate limits are per device, not per provider, so friends don't eat into your
   allowance.
 
-**Letting a friend in** (about five minutes):
+**Letting a friend in** (about five minutes, and never a deploy):
 
-1. **Add their Google account** on the [admin page](#the-admin-page):
-   type it under *Add a Google account*. It works at once.
+1. **Put their Google account on the list.** Either way works at once:
+   - **They ask.** Send them `https://…run.app/request` (the home page and
+     the setup guide link to it). They sign in with Google and you find
+     their request on the [admin page](#the-admin-page) under *Access
+     requests*, where you press **Approve** or **Decline**. See
+     [Requests for access](#requests-for-access).
+   - **You add them.** Type their address on the admin page under *Add a
+     Google account*.
 2. **Only if your Google sign-in app is still in *Testing*:** also add them as
    a test user in the console (**Google Auth Platform → Audience → Test
    users**; the admin page links there). Google has no API for this list.
@@ -58,7 +64,7 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    **Permissions** to **Read only** (or **Read & write**, if they want Claude
    to be able to change things on their controller) and press **Issue Key**.
    Permissions starts on Read & write, so it is worth a look before pressing.
-5. **They open the setup page**, sign in with the Google account you added,
+5. **They open the setup page**, sign in with the Google account on the list,
    and paste the key. The server checks it with one read call, then stores it
    encrypted. They can replace or delete it there any time, and can revoke it
    in the HYDROS app.
@@ -85,6 +91,87 @@ Showing a logo would need brand verification, which this setup skips, so
 Google's consent screen may show the server's address instead of "Hydros
 MCP". That's cosmetic.
 
+## Requests for access
+
+`https://…run.app/request` is a public page with one button, **Sign in with
+Google to ask**, and an optional one-line note. The sign-in is what files
+the request, so the address on it is one Google verified, not one somebody
+typed. The page then tells the person where they stand: the request is in,
+it is still waiting, the account is already on the list, or it was turned
+down. Asking never lets anyone in: only your **Approve** does.
+
+On the admin page, *Access requests* lists who is waiting, with the note
+(shown as plain text) and when they asked:
+
+- **Approve** puts the address on the list at once and deletes the request.
+  Tell the person they are in and send them the setup guide; the server
+  sends no mail to them. Approve waits while every device key is in use
+  (`MAX_DEVICE_KEYS`), because that person couldn't save a key.
+- **Decline** deletes the request and its note and keeps the address under
+  *Turned down* for 90 days, so the same account can't ask over and over.
+  **Forget** there removes it sooner and lets them ask again.
+- **Stop taking requests** closes the page to new requests until you press
+  **Take requests again**. Nothing needs a deploy.
+
+The limits that keep the page from being abused: only an address Google
+verified, one request per address, at most 25 waiting at a time, at most 10
+new ones an hour, a note of at most 200 characters, and a request nobody
+answers is deleted after 30 days.
+
+**The request page only works for everyone once the Google sign-in app is
+published** ([how](setup.md#publish-the-sign-in-app)). While the app is in
+*Testing*, Google itself turns away anyone who isn't a listed test user
+before the server ever sees them.
+
+### An email when someone asks
+
+The server sends no mail itself, which keeps mail passwords and a mail
+service out of it. Instead it writes one log line per new request,
+`access_request`, holding only how many are waiting, and Cloud Monitoring
+emails you when that line appears. The email says a request is waiting and
+carries whatever you put in the policy's note, such as your admin page
+address. It never holds the person's address or their note; those are on
+the admin page only.
+
+Run this once in Cloud Shell. It uses an email notification channel, so
+make one first if you have none (**Monitoring → Alerting → Edit
+notification channels → Email**; any address or group you can read):
+
+```bash
+gcloud beta monitoring channels list --format="table(name,type,labels.email_address)"
+
+cat > request-alert.json <<'JSON'
+{
+  "displayName": "Hydros MCP: access request waiting",
+  "documentation": {
+    "content": "Someone asked for access to your Hydros MCP server. Open its admin page to approve or decline.",
+    "mimeType": "text/markdown"
+  },
+  "conditions": [{
+    "displayName": "A new access request was logged",
+    "conditionMatchedLog": {
+      "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"hydros-mcp\" AND jsonPayload.message=\"access_request\""
+    }
+  }],
+  "combiner": "OR",
+  "alertStrategy": {
+    "notificationRateLimit": {"period": "300s"},
+    "autoClose": "1800s"
+  },
+  "notificationChannels": ["PASTE_THE_CHANNEL_NAME_FROM_THE_LIST"]
+}
+JSON
+gcloud monitoring policies create --policy-from-file=request-alert.json
+```
+
+Add your admin page address to the `content` line if you want a link in the
+email; it stays in your project, not in this repository. At most one email
+goes out every five minutes, however many requests arrive. Alerting is free
+as of December 2026. Google has said it will start charging for alerting no
+sooner than September 2027 ($0.35 a month for each metric an alerting
+policy names); its pricing page doesn't say plainly whether an alert on a
+log line like this one counts, so look again before then.
+
 ## The admin page
 
 `https://…run.app/admin`, from any browser. Only admins can open it:
@@ -95,7 +182,9 @@ page, so it needs no extra redirect URI, and an admin session lasts an hour.
 | You can | How |
 |---|---|
 | See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), and when they last used a tool |
-| Let someone in | *Add a Google account*. Works at once |
+| Answer a request for access | **Approve** or **Decline** under *Access requests* ([more](#requests-for-access)) |
+| Let someone in without a request | *Add a Google account*. Works at once |
+| Stop or restart taking requests | **Stop taking requests** / **Take requests again** |
 | Take someone out | **Remove**. Stops their tool calls at once and deletes their saved key |
 | Delete someone's saved key without removing them | **Delete key** |
 | Replace the HYDROS provider key | Paste it under *HYDROS provider key*. It's checked with one read of your controller first |
