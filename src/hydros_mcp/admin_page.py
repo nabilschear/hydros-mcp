@@ -6,6 +6,8 @@ nothing done on this page can make someone else an admin.
 
 What it can do:
 * add and remove Google accounts on the allow-list (takes effect at once);
+* approve or turn down the requests made on the request page (/request), stop
+  and start taking them, and forget an address that was turned down;
 * see, for each person, whether a device key is saved and when they last used
   a tool;
 * delete a person's saved device key, or remove them together with their key;
@@ -31,7 +33,7 @@ from zoneinfo import ZoneInfo
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from .access import AccessList, check_provider_key_format
+from .access import MAX_PENDING, AccessList, AccessRequests, check_provider_key_format
 from .hydros import HydrosError
 from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, origin_ok, read_form, render
 from .tenants import Tenants, known_access
@@ -51,7 +53,7 @@ def _when(ts: int | None, tz: str) -> str:
     return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d, %Y %-I:%M %p")
 
 
-def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
+def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRequests) -> None:
     settings = tenants.settings
     base_url = (settings.base_url or "").rstrip("/")
     origin = "{0.scheme}://{0.netloc}".format(urlparse(base_url))
@@ -112,6 +114,12 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         "keydeleted": "<p class=ok>Their saved device key is deleted.</p>",
         "provider": "<p class=ok>New provider key saved. Tools use it from now on.</p>",
         "providerreset": "<p class=ok>Back to the provider key in Secret Manager.</p>",
+        "approved": "<p class=ok>Approved. They can set up now; the request page tells them so "
+                    "the next time they check.</p>",
+        "declined": "<p class=ok>Turned down. That account can't ask again unless you forget it below.</p>",
+        "forgotten": "<p class=ok>Forgotten. That account can ask again.</p>",
+        "requestsoff": "<p class=ok>The request page has stopped taking requests.</p>",
+        "requestson": "<p class=ok>The request page is taking requests again.</p>",
     }
     # Errors travel as codes, so a crafted link can't put words on this page.
     errors = {
@@ -122,6 +130,10 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         "refused": "HYDROS didn't accept that provider key with your device key. A device key only works "
                    "with the provider it was made for, so you may need a new device key for this provider.",
         "unreachable": "Couldn't check the key with HYDROS just now. Try again in a minute.",
+        "norequest": "That request isn't waiting any more.",
+        "nokeyroom": "Every device key this server may hold is in use, so a new person couldn't save "
+                     "one. Delete a key or remove someone first, then approve.",
+        "listfull": "The list is full, so nobody can be added.",
     }
 
     @mcp.custom_route("/admin", methods=["GET"])
@@ -137,6 +149,57 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         parts = [f"<p>Signed in as <b>{html.escape(me)}</b>.</p>", messages.get(msg, "")]
         if err in errors:
             parts.append(f"<p class=err>{html.escape(errors[err])}</p>")
+
+        limit = settings.max_device_keys
+        keys_saved = await tenants.saved_key_count(access)
+
+        # Requests from the request page
+        waiting = await requests.pending()
+        turned_down = await requests.declined()
+        taking = await requests.is_open()
+        asked = []
+        for req in waiting:
+            who = str(req.get("email", ""))
+            # The note is a stranger's text: shown as plain escaped words, never as a link.
+            note = html.escape(str(req.get("note") or "")) or "<span class=note>none</span>"
+            asked.append(
+                f"<tr><td>{html.escape(who)}</td><td>{note}</td><td>{_when(req.get('at'), tz)}</td><td>"
+                + button("/admin/requests/approve", csrf, "Approve", email=who) + " "
+                + button("/admin/requests/decline", csrf, "Decline", email=who) + "</td></tr>"
+            )
+        if asked:
+            parts.append(
+                f"<h2>Access requests</h2><p>{len(asked)} waiting. Each address was verified by "
+                "Google when the person signed in to ask; the note is whatever they typed.</p>"
+                "<table><tr><th>Google account</th><th>Note</th><th>Asked</th><th></th></tr>"
+                + "".join(asked) + "</table>"
+            )
+            if limit and keys_saved >= limit:
+                parts.append(f"<p class=err>All {limit} device keys are in use, so approving waits "
+                             "until one is deleted.</p>")
+        else:
+            parts.append("<h2>Access requests</h2><p>No requests are waiting.</p>")
+        if taking:
+            parts.append(
+                "<p class=note>People ask on the <a href='/request'>request page</a>. Approve adds "
+                "the account to the list below at once. Decline keeps the address for 90 days so "
+                f"it can't ask again. At most {MAX_PENDING} requests wait at a time, and one that "
+                "isn't answered is deleted after 30 days.</p>"
+                + button("/admin/requests/open", csrf, "Stop taking requests", open="no"))
+        else:
+            parts.append(
+                "<p class=err>The <a href='/request'>request page</a> is not taking requests.</p>"
+                + button("/admin/requests/open", csrf, "Take requests again", open="yes"))
+        if turned_down:
+            parts.append(
+                "<h3>Turned down</h3><table>"
+                + "".join(
+                    f"<tr><td>{html.escape(str(r.get('email', '')))}</td><td>{_when(r.get('at'), tz)}</td>"
+                    f"<td>{button('/admin/requests/forget', csrf, 'Forget', email=str(r.get('email', '')))}"
+                    "</td></tr>" for r in turned_down)
+                + "</table><p class=note>Forget lets the account ask again. To let someone in "
+                "directly, add their account below.</p>"
+            )
 
         # People
         rows = []
@@ -155,8 +218,6 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
                 f"<td><code>{log_id(email)}</code></td>"
                 f"<td>{' '.join(actions)}</td></tr>"
             )
-        limit = settings.max_device_keys
-        keys_saved = await tenants.saved_key_count(access)
         room = f"{keys_saved} of {limit} device keys saved." if limit else f"{keys_saved} device keys saved."
         if limit and keys_saved >= limit:
             room = f"<span class=err>{room} Nobody new can save a key until one is deleted.</span>"
@@ -215,11 +276,67 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList) -> None:
         if isinstance(got, Response):
             return got
         _, form = got
-        _, problem = await access.add(form.get("email", ""))
-        if problem:
-            return page(f"<p class=err>{html.escape(problem)}</p><p><a href='/admin'>Back</a></p>", 400)
+        added, problem = await access.add(form.get("email", ""))
+        if problem or added is None:
+            return page(f"<p class=err>{html.escape(problem or '')}</p><p><a href='/admin'>Back</a></p>", 400)
+        # If they had asked on the request page, that request is answered now.
+        await requests.resolve(added)
         log.info("An admin added an account to the allow-list")
         return back(msg="added")
+
+    @mcp.custom_route("/admin/requests/approve", methods=["POST"])
+    async def admin_approve(request: Request) -> Response:
+        got = await checked(request)
+        if isinstance(got, Response):
+            return got
+        _, form = got
+        email = form.get("email", "").strip().lower()
+        # Only an address that is waiting can be approved here, so this button can
+        # never add anyone who didn't sign in with Google to ask.
+        if email not in [str(r.get("email")) for r in await requests.pending()]:
+            return back(err="norequest")
+        limit = settings.max_device_keys
+        if limit and await tenants.saved_key_count(access) >= limit:
+            return back(err="nokeyroom")
+        added, problem = await access.add(email)
+        if problem or added is None:
+            return back(err="listfull")
+        await requests.resolve(email)
+        log.info("An admin approved an access request")
+        return back(msg="approved")
+
+    @mcp.custom_route("/admin/requests/decline", methods=["POST"])
+    async def admin_decline(request: Request) -> Response:
+        got = await checked(request)
+        if isinstance(got, Response):
+            return got
+        _, form = got
+        if not await requests.decline(form.get("email", "")):
+            return back(err="norequest")
+        log.info("An admin turned down an access request")
+        return back(msg="declined")
+
+    @mcp.custom_route("/admin/requests/forget", methods=["POST"])
+    async def admin_forget(request: Request) -> Response:
+        got = await checked(request)
+        if isinstance(got, Response):
+            return got
+        _, form = got
+        if not await requests.forget(form.get("email", "")):
+            return back(err="norequest")
+        log.info("An admin forgot a turned-down access request")
+        return back(msg="forgotten")
+
+    @mcp.custom_route("/admin/requests/open", methods=["POST"])
+    async def admin_requests_open(request: Request) -> Response:
+        got = await checked(request)
+        if isinstance(got, Response):
+            return got
+        _, form = got
+        taking = form.get("open") == "yes"
+        await requests.set_open(taking)
+        log.info("An admin %s access requests", "reopened" if taking else "stopped")
+        return back(msg="requestson" if taking else "requestsoff")
 
     @mcp.custom_route("/admin/users/remove", methods=["POST"])
     async def admin_remove(request: Request) -> Response:

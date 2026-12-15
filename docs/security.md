@@ -44,7 +44,15 @@
   than a few kilobytes is dropped while it is being read, before sign-in is
   even checked. Messages on the
   admin page come from fixed codes, so a crafted link can't put words on it.
-- **Allow-list and admin data:** the allow-list, any replacement provider key
+- **Request page:** public, and it keeps no session. The sign-in press is
+  the request, so the only address ever filed is one Google verified, and
+  asking lets nobody in. What the page says after sign-in comes from fixed
+  codes, the optional note is cut to 200 plain characters and shown to the
+  admin as text, and the page takes one request per address, 25 waiting and
+  10 new ones an hour at most. The note rides in the signed sign-in cookie
+  for up to ten minutes; it never goes to Google.
+- **Allow-list and admin data:** the allow-list, requests for access, any
+  replacement provider key
   and last-used times are in Firestore (`hydros_admin`, `hydros_usage`),
   encrypted with their own key derived from the server secret. Last-used times
   are stored under the same keyed hash as device keys, not the address. Logs
@@ -155,12 +163,16 @@ filter on it and an alert can watch for errors:
   read-only, so it called nobody) or `crash`. In the Logs page, the filter
   `jsonPayload.message="write"` lists them all.
 
+- `access_request` (Info): someone filed a new request for access, with how
+  many are waiting. An alert on this line is how the owner gets an email
+  ([how](sharing.md#an-email-when-someone-asks)).
+
 A person appears in a `write` line as a log ID, the first 12 characters of a
 keyed hash of their email address. The admin page shows each person's log ID
 next to their address, so only an admin can tell whose line it is.
 
-No line carries an email address, a key, a sensor or output name, or a
-reading. Set `LOG_FORMAT=text` for plain lines, or `LOG_FORMAT=json` to get
+No line carries an email address, a request's note, a key, a sensor or
+output name, or a reading. Set `LOG_FORMAT=text` for plain lines, or `LOG_FORMAT=json` to get
 JSON when running locally. Cloud Logging keeps these logs for 30 days unless
 you change the bucket's retention.
 

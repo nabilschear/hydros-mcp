@@ -102,6 +102,7 @@ published allowances; check the pricing pages if they matter to you.
 | Cloud Build | About 2 to 4 minutes per push | 2,500 build-minutes on the default machine |
 | Artifact Registry | 3 images kept, about 0.2 GB | 0.5 GB |
 | Cloud Logging | Small | 50 GiB |
+| Cloud Monitoring | Only if you set it up: an alert that emails you when someone asks for access | Alerting is free until at least September 2027 ([more](sharing.md#an-email-when-someone-asks)) |
 | Cloud Shell | Editing and setup | Free, with a weekly hours limit |
 
 What could cost money:

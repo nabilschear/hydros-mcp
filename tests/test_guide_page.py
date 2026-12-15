@@ -73,6 +73,7 @@ def test_addresses_are_built_in_one_place():
     assert a == {
         "home": "https://reef.example.org/",
         "guide": "https://reef.example.org/guide",
+        "request": "https://reef.example.org/request",
         "setup": "https://reef.example.org/setup",
         "connector": "https://reef.example.org/mcp",
         "privacy": "https://reef.example.org/privacy",
@@ -231,17 +232,17 @@ def test_pictures_naming_this_projects_provider_are_left_out_for_another_one():
         assert ("HYDROS MCP" in shot.alt + shot.caption) == (key in ("provider", "form")), key
 
 
-def test_every_step_after_the_first_has_a_picture():
+def test_every_step_has_a_picture():
     for over in ({}, {"write_tools": False}, {"provider_name": "Reef Helper"}):
         text = page(**over)
         per_step = [step.count("<figure class=shot>") for step in _steps(text).split("</li>")[:5]]
-        # Step 1 is a message to the person who invited you: nothing to show.
-        assert per_step[0] == 0
+        # Step 1 shows the request page.
+        assert per_step[0] == 1
         assert per_step[1] == (3 if over.get("provider_name") else 5)
         assert per_step[2:] == [3, 1, 1], over
         # Every picture or sketch has words for someone who can't see it, and a caption.
         assert text.count("<figure class=shot>") == text.count("<figcaption>") == sum(per_step)
-        assert text.count("<div class=sketch role=img aria-label='") == sum(per_step[2:])
+        assert text.count("<div class=sketch role=img aria-label='") == per_step[0] + sum(per_step[2:])
 
 
 def test_sketches_are_drawings_and_nothing_in_them_works():
@@ -269,6 +270,26 @@ def test_setup_page_sketches_use_the_setup_pages_own_words():
         f"mark'>{guide_page.SIGN_IN_BUTTON}</span>", f"mark'>{guide_page.SAVE_BUTTON}</span>",
         f"ok'>{guide_page.SAVED_NOTE}</span>")]
     assert places == sorted(places)
+
+
+def test_first_step_sends_people_to_the_request_page_in_its_own_words():
+    from hydros_mcp import request_page
+    step = _steps(page()).split("</li>")[0]
+    assert "href='/request'" in step
+    for words in (request_page.REQUEST_TITLE, request_page.NOTE_LABEL):
+        assert f">{words}</span>" in step, words
+    assert f"mark'>{request_page.ASK_BUTTON}</span>" in step
+    assert f"&ldquo;{request_page.SENT}&rdquo;" in step and f"&ldquo;{request_page.ON_THE_LIST}&rdquo;" in step
+    # The words the guide quotes are what the request page itself shows.
+    with TestClient(app_for(), base_url=BASE) as tc:
+        asking = tc.get("/request").text
+        assert f">{request_page.ASK_BUTTON}</button>" in asking and request_page.NOTE_LABEL in asking
+        assert f"<h1>{request_page.REQUEST_TITLE}</h1>" in asking
+        assert request_page.SENT in tc.get("/request?r=sent").text
+        assert request_page.ON_THE_LIST in tc.get("/request?r=in").text
+    text = page()
+    assert f"<a href='/request'>{BASE}/request</a>" in text
+    assert "https://reef.example.org/request" in page(base_url="https://reef.example.org/")
 
 
 def test_claude_sketch_shows_this_servers_connector_address():
