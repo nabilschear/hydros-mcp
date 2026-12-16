@@ -98,7 +98,7 @@ published allowances; check the pricing pages if they matter to you.
 | Service | Your use | Free each month |
 |---|---|---|
 | Cloud Run | A few hundred requests; scales to zero, 1 instance max | 2 million requests, 180,000 vCPU-seconds, 360,000 GiB-seconds |
-| Firestore | A few reads and writes per sign-in and per state session, one read per tool call to find the caller's key, an allow-list read at most every 30 seconds, and a last-used write at most every 10 minutes per person | 1 GiB stored, 50,000 reads and 20,000 writes a day |
+| Firestore | A few reads and writes per sign-in and per state session, one read per tool call to find the caller's key, an allow-list read at most every 30 seconds, and a last-used read and write at most every 10 minutes per person | 1 GiB stored, 50,000 reads and 20,000 writes a day |
 | Secret Manager | 3 secrets, read when the server starts | 6 active secret versions, 10,000 accesses |
 | Cloud Build | About 2 to 4 minutes per push | 2,500 build-minutes on the default machine |
 | Artifact Registry | 3 images kept, about 0.2 GB | 0.5 GB |

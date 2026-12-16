@@ -17,7 +17,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
 - `src/hydros_mcp/request_page.py`: the public /request page, where someone not on the list asks for access by signing in with Google; it borrows the setup page's sign-in (`SignIn` in `setup_page.py`) and files the request in `AccessRequests`
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
-- `src/hydros_mcp/access.py`: runtime allow-list, requests for access, replacement provider key, last-used times (encrypted Firestore)
+- `src/hydros_mcp/access.py`: runtime allow-list, requests for access, replacement provider key, last-used times and which keys were used each quarter (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
 - `src/hydros_mcp/logs.py`: log lines (JSON with a severity on Cloud Run); `call` in `server.py` logs one line per tool call
 - `src/hydros_mcp/write_guard.py`: the per-person limit on changes (in memory); `change` in `_add_write_tools` applies it and logs the record of each change
@@ -32,6 +32,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
 - `tests/test_key_access.py`: the key decides read or write; what the server learns about it and shows
+- `tests/test_key_use.py`: each key's last use and the count of keys used in a quarter, on the admin page
 - `tests/test_pacing.py`: reads paced under the HYDROS limits, on a fake clock
 - `tests/test_hardening.py`: oversized form posts, the cap on saved device keys, the revision on `/health`
 - `tests/test_expiry.py`: records that expire carry a timestamp for Firestore's TTL policy; records kept for good never do
@@ -129,6 +130,16 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   logged, and only stored through `DeviceKeyStore` (encrypted, keyed by a hash
   of the email). A tool must only ever use the signed-in caller's own key, so
   a write can only reach the caller's own controller.
+- **Keys used in a quarter are counted by fingerprint.** CoralVue bills a
+  provider by the device keys that make a request in a quarter, so `UsageLog`
+  in `access.py` notes each key's use as `key_print(key)`, a short hash kept
+  only inside the encrypted usage record, never the key. `Tenants.client_for`
+  notes a tool's use and the setup page notes its check of a new key. Call
+  `UsageLog.keep` before a saved key is replaced or deleted and pass the saved
+  record to `UsageLog.forget`, so a key that is gone still counts for its
+  quarter. The fingerprint is not derived from `SERVER_SECRET`, so replacing
+  the secret doesn't change it. If what is kept changes, update the privacy
+  page and `docs/security.md`.
 - **No default device key.** With Google sign-in on, every account, the
   owner's and admins' included, uses only the key it saved at `/setup`.
   `HYDROS_DEVICE_KEY` is read only in the local modes (stdio, `AUTH_MODE=none`),

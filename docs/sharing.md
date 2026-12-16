@@ -27,9 +27,11 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
 - Individuals can get an *unlisted* provider key. It isn't documented whether
   other owners can pick an unlisted provider when they make a device key in
   the HYDROS app. If they can't, ask CoralVue to make yours selectable by them.
-- API access is free for up to **20 billable device keys per provider key**
-  (a key counts once it makes a call), and the free access is stated through
-  **December 31, 2026**. What applies after that isn't published.
+- API access is free for any number of keys through **December 31, 2026**.
+  After that it stays free while **20 or fewer device keys** make a request
+  with your provider key in a billing quarter; a key that makes no request
+  doesn't count. The [admin page](#the-admin-page) shows how many were used
+  this quarter. Read CoralVue's API terms for what more than 20 costs.
 - Rate limits are per device, not per provider, so friends don't eat into your
   allowance.
 
@@ -184,7 +186,8 @@ page, so it needs no extra redirect URI, and an admin session lasts an hour.
 
 | You can | How |
 |---|---|
-| See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), and when they last used a tool |
+| See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), and when a tool last used that key |
+| See how many keys CoralVue would count | Above the list: the device keys used this quarter, and last quarter's number. A key that was replaced, deleted or removed still counts for the quarter it was used in |
 | Answer a request for access | **Approve** or **Decline** under *Access requests* ([more](#requests-for-access)) |
 | Let someone in without a request | *Add a Google account*. Works at once |
 | Stop or restart taking requests | **Stop taking requests** / **Take requests again** |
