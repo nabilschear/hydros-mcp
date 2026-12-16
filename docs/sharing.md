@@ -144,6 +144,7 @@ cat > request-alert.json <<'JSON'
 {
   "displayName": "Hydros MCP: access request waiting",
   "documentation": {
+    "subject": "Someone asked for access to Hydros MCP",
     "content": "Someone asked for access to your Hydros MCP server. Open its admin page to approve or decline.",
     "mimeType": "text/markdown"
   },
@@ -164,8 +165,10 @@ JSON
 gcloud monitoring policies create --policy-from-file=request-alert.json
 ```
 
-Add your admin page address to the `content` line if you want a link in the
-email; it stays in your project, not in this repository. At most one email
+The `subject` line is the email's subject; without it Google writes a long
+one of its own. Add your admin page address to the `content` line if you
+want a link in the email (`[Open the admin page](https://…/admin)` works);
+it stays in your project, not in this repository. At most one email
 goes out every five minutes, however many requests arrive. Alerting is free
 as of December 2026. Google has said it will start charging for alerting no
 sooner than September 2027 ($0.35 a month for each metric an alerting
