@@ -1,6 +1,6 @@
 """Runtime-editable settings that the admin page manages.
 
-Four small records, all in Firestore and encrypted with a key derived from
+A few small records, all in Firestore and encrypted with a key derived from
 SERVER_SECRET (the same way device keys are):
 
 * the allow-list of Google accounts that may sign in. ALLOWED_EMAILS seeds it
@@ -10,7 +10,10 @@ SERVER_SECRET (the same way device keys are):
 * an optional replacement HYDROS provider key, which wins over the one in
   Secret Manager until it's removed.
 * when each person last used a tool, stored under a keyed hash of their email
-  (not the address), written at most every few minutes per person.
+  (not the address), written at most every few minutes per person. With it,
+  which device keys were used in which quarter, each as a short fingerprint
+  and never the key, because CoralVue bills a provider by the number of
+  device keys that make a request in a quarter.
 * the requests for access made on the request page (/request): the addresses
   waiting for an answer, each with an optional short note and the time, the
   addresses that were turned down, and whether the page is taking requests.
@@ -24,10 +27,12 @@ variables, so a change made through the page can't widen who is an admin.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 import unicodedata
 from collections import deque
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 from key_value.aio.protocols import AsyncKeyValue
@@ -37,6 +42,13 @@ _USAGE_COLLECTION = "hydros_usage"
 _ALLOWLIST_KEY = "allowlist"
 _PROVIDER_KEY = "provider_key"
 _REQUESTS_KEY = "requests"
+_GONE_KEY = "removed-keys"  # in the usage collection, beside the per-person records
+
+# CoralVue's API terms: a provider key stays free while 20 or fewer device keys
+# make a request in a billing quarter.
+FREE_KEYS_PER_QUARTER = 20
+_MAX_PRINTS = 12  # fingerprints kept for one person; far more than anyone replaces a key
+_MAX_GONE = 400   # fingerprints kept for keys whose owners were removed
 
 MAX_USERS = 100  # Google's limit on test users; far more than this server is meant for
 _EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
@@ -177,41 +189,95 @@ def check_provider_key_format(provider_key: str) -> str | None:
     return None
 
 
-class UsageLog:
-    """When each person last used a tool. Keyed by a hash of the email.
+def key_print(device_key: str) -> str:
+    """A short fingerprint of a device key: enough to tell two keys apart and
+    to see that a key saved again is the same one, never enough to get the key
+    back. It is only ever stored inside an encrypted usage record."""
+    return hashlib.sha256(f"hydros-mcp/key-use/v1\0{device_key}".encode()).hexdigest()[:16]
 
-    `previous_user_id` says where a person's time was filed before the server
-    secret was replaced (None when it wasn't); a time found there is moved."""
+
+def quarter_of(ts: float) -> str:
+    """The calendar quarter (UTC) a time falls in, like "2027Q1"."""
+    day = datetime.fromtimestamp(float(ts), timezone.utc)
+    return f"{day.year}Q{(day.month - 1) // 3 + 1}"
+
+
+def quarter_before(quarter: str) -> str:
+    year, number = int(quarter[:4]), int(quarter[5:])
+    return f"{year - 1}Q4" if number == 1 else f"{year}Q{number - 1}"
+
+
+def quarter_start(quarter: str) -> datetime:
+    return datetime(int(quarter[:4]), 3 * int(quarter[5:]) - 2, 1, tzinfo=timezone.utc)
+
+
+def _prints(record: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """The fingerprints in a usage record: {print: {"at": last tool use, "q": [quarters]}}."""
+    found = (record or {}).get("keys")
+    if not isinstance(found, dict):
+        return {}
+    return {str(fp): {"at": e.get("at"), "q": [str(q) for q in e.get("q") or []]}
+            for fp, e in found.items() if isinstance(e, dict)}
+
+
+def _seen(record: dict[str, Any] | None, saved: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """A person's fingerprints, with what is known of their saved key filled in.
+
+    A saved key made a request in the quarter it was saved (the setup page
+    checks a key with HYDROS before saving it), and any tool call since then
+    used that key. That holds for records written before fingerprints were
+    kept, so those keys are counted too."""
+    prints = _prints(record)
+    key = str((saved or {}).get("deviceKey") or "")
+    if not key:
+        return prints
+    entry = prints.setdefault(key_print(key), {"at": None, "q": []})
+    saved_at = int((saved or {}).get("savedAt") or 0)
+    last = int((record or {}).get("lastUsed") or 0)
+    if saved_at and last >= saved_at and not entry["at"]:
+        entry["at"] = last
+    for ts in (saved_at, entry["at"]):
+        if ts and quarter_of(ts) not in entry["q"]:
+            entry["q"].append(quarter_of(ts))
+    return prints
+
+
+def _trim(prints: dict[str, dict[str, Any]], now: float, keep: str = "",
+          most: int = _MAX_PRINTS) -> dict[str, dict[str, Any]]:
+    """Drop fingerprints not used this quarter or the last one (never `keep`)."""
+    wanted = {quarter_of(now), quarter_before(quarter_of(now))}
+    kept = {}
+    for fp, entry in prints.items():
+        quarters = [q for q in entry["q"] if q in wanted]
+        if quarters or fp == keep:
+            kept[fp] = {"at": entry["at"], "q": quarters}
+    while len(kept) > most:
+        oldest = min((fp for fp in kept if fp != keep), key=lambda fp: kept[fp]["at"] or 0)
+        del kept[oldest]
+    return kept
+
+
+class UsageLog:
+    """When each person last used a tool, and which device keys were used in
+    which quarter. Keyed by a hash of the email; a key is only a fingerprint.
+
+    `previous_user_id` says where a person's record was filed before the server
+    secret was replaced (None when it wasn't); a record found there is moved."""
 
     def __init__(self, store: AsyncKeyValue | None, user_id: Callable[[str], str], every: float = 600.0,
-                 previous_user_id: Callable[[str], str | None] | None = None) -> None:
+                 previous_user_id: Callable[[str], str | None] | None = None,
+                 clock: Callable[[], float] = time.time) -> None:
         self._store = store
         self._user_id = user_id
         self._previous_user_id = previous_user_id or (lambda email: None)
         self._every = every
-        self._written: dict[str, float] = {}
+        self._clock = clock
+        self._written: dict[tuple[str, str, str], float] = {}
 
-    async def touch(self, email: str) -> None:
+    async def record(self, email: str) -> dict[str, Any]:
+        """A person's usage record ({} when there is none)."""
         if self._store is None:
-            return
-        uid = self._user_id(email)
-        now = time.time()
-        if now - self._written.get(uid, 0) < self._every:
-            return
-        self._written[uid] = now
-        if len(self._written) > 500:
-            self._written.clear()
-        try:
-            await self._store.put(key=uid, collection=_USAGE_COLLECTION, value={"lastUsed": int(now)})
-            old = self._previous_user_id(email)
-            if old is not None:
-                await self._store.delete(key=old, collection=_USAGE_COLLECTION)
-        except Exception:  # noqa: BLE001 - usage notes must never break a tool call
-            self._written.pop(uid, None)
-
-    async def last_used(self, email: str) -> int | None:
-        if self._store is None:
-            return None
+            return {}
         uid = self._user_id(email)
         record = await self._store.get(key=uid, collection=_USAGE_COLLECTION)
         old = self._previous_user_id(email)
@@ -220,16 +286,121 @@ class UsageLog:
             if record is not None:
                 await self._store.put(key=uid, collection=_USAGE_COLLECTION, value=record)
                 await self._store.delete(key=old, collection=_USAGE_COLLECTION)
-        return int(record["lastUsed"]) if record and record.get("lastUsed") else None
+        return dict(record) if record else {}
 
-    async def forget(self, email: str) -> None:
+    async def _note(self, email: str, device_key: str | None, *, tool: bool, always: bool) -> None:
+        if self._store is None:
+            return
         uid = self._user_id(email)
-        self._written.pop(uid, None)
-        if self._store is not None:
-            await self._store.delete(key=uid, collection=_USAGE_COLLECTION)
-            old = self._previous_user_id(email)
-            if old is not None:
-                await self._store.delete(key=old, collection=_USAGE_COLLECTION)
+        now = self._clock()
+        fp = key_print(device_key) if device_key else ""
+        # A new key or a new quarter is written at once; otherwise at most every `every` seconds.
+        slot = (uid, fp, quarter_of(now))
+        if not always:
+            if now - self._written.get(slot, 0) < self._every:
+                return
+            self._written[slot] = now
+            if len(self._written) > 500:
+                self._written = {slot: now}
+        try:
+            record = await self.record(email)
+            if tool:
+                record["lastUsed"] = int(now)
+            if fp:
+                prints = _prints(record)
+                entry = prints.setdefault(fp, {"at": None, "q": []})
+                if tool:
+                    entry["at"] = int(now)
+                if quarter_of(now) not in entry["q"]:
+                    entry["q"].append(quarter_of(now))
+                record["keys"] = _trim(prints, now, keep=fp)
+            await self._store.put(key=uid, collection=_USAGE_COLLECTION, value=record)
+        except Exception:  # noqa: BLE001 - usage notes must never break a tool call
+            if not always:
+                self._written.pop(slot, None)
+
+    async def touch(self, email: str, device_key: str | None = None) -> None:
+        """A tool was called by this person, with this device key if they have one."""
+        await self._note(email, device_key, tool=True, always=False)
+
+    async def checked(self, email: str, device_key: str) -> None:
+        """HYDROS was asked about this key (the setup page's check before saving
+        it). That is a request by the key, though not a use of a tool."""
+        await self._note(email, device_key, tool=False, always=True)
+
+    async def keep(self, email: str, saved: dict[str, Any] | None) -> None:
+        """Before a saved key is replaced or deleted: write down what its record
+        showed about its use, so it still counts for the quarter."""
+        if self._store is None or not (saved or {}).get("deviceKey"):
+            return
+        try:
+            record = await self.record(email)
+            record["keys"] = _trim(_seen(record, saved), self._clock())
+            await self._store.put(key=self._user_id(email), collection=_USAGE_COLLECTION, value=record)
+        except Exception:  # noqa: BLE001 - never in the way of deleting a key
+            pass
+
+    async def last_used(self, email: str) -> int | None:
+        record = await self.record(email)
+        return int(record["lastUsed"]) if record.get("lastUsed") else None
+
+    async def key_last_used(self, email: str, saved: dict[str, Any] | None) -> int | None:
+        """When a tool last used the device key this person has saved now."""
+        key = str((saved or {}).get("deviceKey") or "")
+        if not key:
+            return None
+        at = _seen(await self.record(email), saved).get(key_print(key), {}).get("at")
+        return int(at) if at else None
+
+    async def keys_used(self, people: list[tuple[str, dict[str, Any] | None]], quarter: str) -> int:
+        """How many different device keys made a request in a quarter.
+
+        `people` is everyone on the list with their saved key record. Keys that
+        were replaced, deleted or removed with their owner during the quarter
+        still count, as they do for CoralVue."""
+        used: set[str] = set()
+        for email, saved in people:
+            used.update(fp for fp, e in _seen(await self.record(email), saved).items() if quarter in e["q"])
+        used.update(fp for fp, e in (await self._gone()).items() if quarter in e["q"])
+        return len(used)
+
+    async def _gone(self) -> dict[str, dict[str, Any]]:
+        """Fingerprints of keys whose owners were removed. One that is two
+        quarters old is deleted here, on the way past."""
+        if self._store is None:
+            return {}
+        found = _prints(await self._store.get(key=_GONE_KEY, collection=_USAGE_COLLECTION))
+        gone = _trim(found, self._clock(), most=_MAX_GONE)
+        if len(gone) != len(found):
+            if gone:
+                await self._store.put(key=_GONE_KEY, collection=_USAGE_COLLECTION, value={"keys": gone})
+            else:
+                await self._store.delete(key=_GONE_KEY, collection=_USAGE_COLLECTION)
+        return gone
+
+    async def forget(self, email: str, saved: dict[str, Any] | None = None) -> None:
+        """Delete a person's usage record. The fingerprints of keys they used
+        this quarter or the last are kept, with nothing that says whose they
+        were, so the count of keys used stays right. `saved` is their saved key
+        record, if they have one."""
+        uid = self._user_id(email)
+        self._written = {slot: at for slot, at in self._written.items() if slot[0] != uid}
+        if self._store is None:
+            return
+        now = self._clock()
+        theirs = _trim(_seen(await self.record(email), saved), now)
+        if theirs:
+            gone = await self._gone()
+            for fp, entry in theirs.items():
+                kept = gone.setdefault(fp, {"at": None, "q": []})
+                kept["q"] = sorted(set(kept["q"]) | set(entry["q"]))
+                kept["at"] = max(kept["at"] or 0, entry["at"] or 0) or None
+            await self._store.put(key=_GONE_KEY, collection=_USAGE_COLLECTION,
+                                  value={"keys": _trim(gone, now, most=_MAX_GONE)})
+        await self._store.delete(key=uid, collection=_USAGE_COLLECTION)
+        old = self._previous_user_id(email)
+        if old is not None:
+            await self._store.delete(key=old, collection=_USAGE_COLLECTION)
 
 
 # ------------------------------------------------------------ access requests

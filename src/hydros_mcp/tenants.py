@@ -226,6 +226,10 @@ class Tenants:
 
     async def client_for(self, email: str | None) -> HydrosClient:
         device_key, _ = await self.device_key_for(email)
+        if email is not None:
+            # Noted per key, so the admin page can show when each key was last
+            # used and how many keys were used this quarter.
+            await self.usage.touch(email, device_key)
         if not device_key and email is None:
             raise HydrosError(None, "HYDROS_DEVICE_KEY is not set. Without sign-in the server reads one "
                                     "controller, with the device key from that setting (see README, Running locally).")

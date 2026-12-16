@@ -26,8 +26,9 @@
 - **How many keys:** the server holds at most `MAX_DEVICE_KEYS` device keys
   (20 unless you change it), one per person. When it is full, nobody new can
   save a key until one is deleted; replacing your own key always works. The
-  admin page shows the count. CoralVue's API terms count device keys per
-  provider key, so read them before raising the number.
+  admin page shows the count. CoralVue's API terms count the device keys used
+  with a provider key in a quarter (the admin page shows that number too), so
+  read them before raising the limit.
 - **Home, guide and privacy pages** (`/`, `/guide`, `/privacy`): static, public, no cookies,
   nothing read from the request, same security headers as the other pages.
   They show no addresses, keys or project details.
@@ -57,6 +58,13 @@
   encrypted with their own key derived from the server secret. Last-used times
   are stored under the same keyed hash as device keys, not the address. Logs
   record that an admin did something, never which address or key.
+- **Which keys were used:** each person's last-used record also holds a short
+  fingerprint (16 hex characters of a hash) of every device key they used this
+  quarter or last, with the quarters. That is how the admin page shows when a
+  key was last used and how many keys CoralVue would count for a quarter. A
+  fingerprint is never the key and can't be turned back into one. When someone
+  is removed, their fingerprints move to one record that names nobody
+  (`removed-keys`) and are deleted two quarters on.
 - **Read or write:** use a **Read only** device key unless you want Claude to
   change things. Then nothing, including a bug or a mistaken request, can
   change your tank, because HYDROS itself refuses. With a write key, see

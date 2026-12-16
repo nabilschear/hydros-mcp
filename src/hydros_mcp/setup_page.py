@@ -418,6 +418,8 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         if problem is None:
             try:
                 name = await tenants.check_key(device_key)
+                # HYDROS answered for this key, so CoralVue counts it this quarter.
+                await tenants.usage.checked(str(user["email"]), device_key)
             except HydrosError as exc:
                 problem = (
                     "HYDROS didn't accept that key with this server's provider. Check that you picked "
@@ -432,6 +434,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             )
         if problem:
             return page(f"<p class=err>{html.escape(problem)}</p><p><a href='/setup'>Back</a></p>", 400)
+        await tenants.usage.keep(str(user["email"]), await tenants.keys.get(str(user["email"])))
         await tenants.keys.put(str(user["email"]), device_key, name)
         log.info("A user saved a device key")
         return setup_redirect(msg="saved")
@@ -442,6 +445,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         form = await read_form(request)
         if user is None or form is None or not csrf_ok(request, user, form):
             return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
+        await tenants.usage.keep(str(user["email"]), await tenants.keys.get(str(user["email"])))
         await tenants.keys.delete(str(user["email"]))
         log.info("A user deleted their device key")
         return setup_redirect(msg="deleted")

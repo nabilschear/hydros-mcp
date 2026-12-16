@@ -265,7 +265,6 @@ def create_server(
         email = caller_email()
         if not email:
             raise HydrosError(401, "No signed-in account on this request.")
-        await tenants.usage.touch(email)
         return await tenants.client_for(email)
 
     name = "HYDROS reef controller" if settings.write_tools else "HYDROS reef controller (read-only)"

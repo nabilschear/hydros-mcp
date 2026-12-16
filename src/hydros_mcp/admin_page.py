@@ -8,8 +8,8 @@ What it can do:
 * add and remove Google accounts on the allow-list (takes effect at once);
 * approve or turn down the requests made on the request page (/request), stop
   and start taking them, and forget an address that was turned down;
-* see, for each person, whether a device key is saved and when they last used
-  a tool;
+* see, for each person, whether a device key is saved and when that key was
+  last used, and how many keys were used this quarter (what CoralVue bills by);
 * delete a person's saved device key, or remove them together with their key;
 * replace the HYDROS provider key. The new key is checked with one read-only
   call first, then stored encrypted in Firestore and used instead of the one in
@@ -25,6 +25,7 @@ from __future__ import annotations
 import hmac
 import html
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlencode, urlparse
@@ -33,7 +34,16 @@ from zoneinfo import ZoneInfo
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from .access import MAX_PENDING, AccessList, AccessRequests, check_provider_key_format
+from .access import (
+    FREE_KEYS_PER_QUARTER,
+    MAX_PENDING,
+    AccessList,
+    AccessRequests,
+    check_provider_key_format,
+    quarter_before,
+    quarter_of,
+    quarter_start,
+)
 from .hydros import HydrosError
 from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, origin_ok, read_form, render
 from .tenants import Tenants, known_access
@@ -99,8 +109,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     def log_id(email: str) -> str:
         return html.escape(tenants.keys.log_id(email)) if tenants.keys else ""
 
-    async def key_status(email: str) -> str:
-        saved = await tenants.keys.get(email) if tenants.keys else None
+    def key_status(saved: dict[str, Any] | None) -> str:
         if saved and saved.get("deviceKey"):
             name = html.escape(str(saved.get("deviceName") or "a controller"))
             # Which kind of key it is, once HYDROS has shown it (see DeviceKeyStore.note_access).
@@ -202,29 +211,48 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             )
 
         # People
+        people = [(email, await tenants.keys.get(email) if tenants.keys else None)
+                  for email in await access.everyone()]
         rows = []
-        for email in await access.everyone():
+        for email, saved in people:
             is_admin = access.is_admin(email)
-            saved = await tenants.keys.get(email) if tenants.keys else None
+            has_key = bool(saved and saved.get("deviceKey"))
+            used = await tenants.usage.key_last_used(email, saved)
             actions = []
-            if saved and saved.get("deviceKey"):
+            if has_key:
                 actions.append(button("/admin/users/key/delete", csrf, "Delete key", email=email))
             if not is_admin:
                 actions.append(button("/admin/users/remove", csrf, "Remove", email=email))
             rows.append(
                 f"<tr><td>{html.escape(email)}{' <b>(admin)</b>' if is_admin else ''}</td>"
-                f"<td>{await key_status(email)}</td>"
-                f"<td>{_when(await tenants.usage.last_used(email), tz)}</td>"
+                f"<td>{key_status(saved)}</td>"
+                f"<td>{(_when(used, tz) if used else 'Not yet') if has_key else ''}</td>"
                 f"<td><code>{log_id(email)}</code></td>"
                 f"<td>{' '.join(actions)}</td></tr>"
             )
         room = f"{keys_saved} of {limit} device keys saved." if limit else f"{keys_saved} device keys saved."
         if limit and keys_saved >= limit:
             room = f"<span class=err>{room} Nobody new can save a key until one is deleted.</span>"
+        # What CoralVue bills by: the keys that made a request this quarter.
+        quarter = quarter_of(time.time())
+        used_now = await tenants.usage.keys_used(people, quarter)
+        used_before = await tenants.usage.keys_used(people, quarter_before(quarter))
+        first = quarter_start(quarter)
+        since = f"{first:%b} {first.day}"
+        used_line = f"{used_now} {'key' if used_now == 1 else 'keys'} used since {since}."
+        if used_now > FREE_KEYS_PER_QUARTER:
+            used_line = (f"<span class=err>{used_line} That is over CoralVue's "
+                         f"{FREE_KEYS_PER_QUARTER} free keys for a quarter.</span>")
+        if used_before:
+            used_line += f" Last quarter: {used_before}."
         parts.append(
-            f"<h2>People</h2><p>{room}</p><table><tr><th>Google account</th><th>Device key</th><th>Last used</th>"
+            f"<h2>People</h2><p>{room}</p><p>{used_line}</p>"
+            "<table><tr><th>Google account</th><th>Device key</th><th>Key last used</th>"
             "<th>Log ID</th><th></th></tr>"
             + "".join(rows) + "</table>"
+            "<p class=note>CoralVue counts the keys that make a request in a quarter, and up to "
+            f"{FREE_KEYS_PER_QUARTER} are free. A key that was replaced, deleted or removed still "
+            "counts for that quarter.</p>"
             "<form method=post action='/admin/users/add'>"
             f"<input type=hidden name=csrf value='{csrf}'>"
             "<label for=e>Add a Google account</label><br>"
@@ -350,9 +378,10 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         if email not in await access.emails():
             return back(err="notlisted")
         await access.remove(email)
+        saved = await tenants.keys.get(email) if tenants.keys is not None else None
         if tenants.keys is not None:
             await tenants.keys.delete(email)
-        await tenants.usage.forget(email)
+        await tenants.usage.forget(email, saved)
         log.info("An admin removed an account and its saved device key")
         return back(msg="removed")
 
@@ -366,6 +395,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         if email not in await access.everyone():
             return back(err="notlisted")
         if tenants.keys is not None:
+            await tenants.usage.keep(email, await tenants.keys.get(email))
             await tenants.keys.delete(email)
         log.info("An admin deleted a saved device key")
         return back(msg="keydeleted")
