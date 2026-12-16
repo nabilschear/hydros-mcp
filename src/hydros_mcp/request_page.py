@@ -89,7 +89,7 @@ def request_body(outcome: str = "", contact: str = "") -> str:
     top = f"<p class={kind}>{words}</p>" if words else ""
     return (
         top +
-        "<p>Want to use your HYDROS controller with Claude? This is a small private server, "
+        "<p>Want to use your HYDROS controller with an AI assistant? This is a small private server, "
         "so ask here to be added.</p>"
         f"<form method=post action='{REQUEST_PATH}/login'>"
         f"<label for=n>{NOTE_LABEL}</label><br>"
@@ -97,7 +97,7 @@ def request_body(outcome: str = "", contact: str = "") -> str:
         "placeholder='Who you are, or how you heard about this'>"
         f"<button type=submit>{ASK_BUTTON}</button></form>"
         "<p class=note>Google shares only your email address with this server. Use the Google "
-        "account you'll use with Claude. Already asked? Press the button again to check.</p>"
+        "account you'll sign in with when you connect your assistant. Already asked? Press the button again to check.</p>"
         "<p class=note><a href='/privacy'>Privacy policy</a> &middot; "
         "<a href='/guide'>Setup guide</a>"
         + (f" &middot; Contact: {contact}" if contact else "") + "</p>"

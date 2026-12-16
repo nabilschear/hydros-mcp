@@ -748,7 +748,7 @@ _OUTCOMES = {"hydros_refused": "refused", "hydros_error": "refused", "not_sent":
 
 _KNOWN_READ_ONLY = (
     "This device key is read-only, so nothing was sent: HYDROS refused an earlier change from it for "
-    "that reason, and a key's access never changes. To let Claude change things, the person creates a "
+    "that reason, and a key's access never changes. To allow changes, the person creates a "
     "new device key with write access in the HYDROS app (their controller, Device Properties, Manage "
     "API Keys), saves it on this server's setup page in place of the old one, then revokes the old key "
     "in the app. Tell them that; do not try another way."

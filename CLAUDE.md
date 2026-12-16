@@ -10,10 +10,11 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/hydros.py`: HYDROS public API client (api.coralvuehydros.com), including the three write calls and their checks
 - `src/hydros_mcp/analysis.py`: summaries (stats, on/off runs, flapping)
 - `src/hydros_mcp/auth.py`: Google sign-in with an email allow-list, encrypted Firestore storage
+- `src/hydros_mcp/clients.py`: which assistants may finish a sign-in: each known assistant's return address, the person's own computer, and what `EXTRA_REDIRECT_URIS` adds
 - `src/hydros_mcp/tenants.py`: which device key each signed-in user gets (only the one they saved); per-user encrypted key store
 - `src/hydros_mcp/setup_page.py`: the /setup page where each user, the owner included, saves or deletes their own device key
 - `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
-- `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. Pictures and sketches carry alt text and no caption. The setup page, Claude and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of Claude's own screen; the setup page sketches use the quoted words, so `QUOTED` catches a change
+- `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. Pictures and sketches carry alt text and no caption. The setup page, add-the-connector and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of an assistant's own screen. Step 4's table (`CONNECT`) says where each assistant keeps its "add a connector" screen; the setup page sketches use the quoted words, so `QUOTED` catches a change
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
 - `src/hydros_mcp/request_page.py`: the public /request page, where someone not on the list asks for access by signing in with Google; it borrows the setup page's sign-in (`SignIn` in `setup_page.py`) and files the request in `AccessRequests`
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
@@ -28,6 +29,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_admin.py`: admin page tests
 - `tests/test_requests.py`: request page tests (only a Google-verified address can ask, the limits, approve and decline on the admin page, what is stored and logged)
 - `tests/test_public_pages.py`: home and privacy page tests
+- `tests/test_clients.py`: sign-in return addresses (every known assistant gets through with what it sends, strangers and look-alikes don't, a loose extra address stops the server)
 - `tests/test_guide_page.py`: setup guide tests (addresses from BASE_URL, that the words it quotes are still in the code, and the pictures)
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
@@ -194,6 +196,17 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   no mail service, address or password is ever needed in this repo.
   Approve works only for an address that is waiting and only while there is
   room under `MAX_DEVICE_KEYS`.
+- **The sign-in's return addresses are a closed list.** A sign-in code goes
+  only to an address in `clients.py` (`KNOWN`, `THIS_COMPUTER`) or one the
+  owner set in `EXTRA_REDIRECT_URIS`; never pass `None` (which accepts any
+  address a client registers) or a host or scheme wildcard, and keep
+  FastMCP's consent page on. An assistant's registration is refused if any
+  one of its addresses is missing, so an entry holds every address that
+  assistant sends, with an example in `SENDS` in `tests/test_clients.py`.
+  The guide's table of assistants (`CONNECT` in `guide_page.py`) may list only
+  assistants in `KNOWN`, and the pages say "your assistant" except where a
+  step is one assistant's own. If the list changes, update the guide table,
+  `docs/security.md`, `docs/reference.md` and the guide Claude Doc.
 - **Admins** come only from environment variables (`ADMIN_EMAILS`, default
   the owner). Nothing on the admin page may grant admin rights. Admin page
   messages come from fixed codes, never from query text.

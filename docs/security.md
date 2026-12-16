@@ -1,16 +1,32 @@
 # Security notes
 
-- **Who can use it:** Claude registers with the server and sends you through
-  Google sign-in. The server accepts only verified Google accounts listed in
-  the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin page).
-  Everyone else gets 401. The setup page uses its own
+- **Who can use it:** your assistant registers with the server and sends you
+  through Google sign-in. The server accepts only verified Google accounts
+  listed in the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin
+  page). Everyone else gets 401. The setup page uses its own
   Google sign-in (with PKCE) and the same allow-list. Cloud Run must allow
-  unauthenticated *network* access so Claude's servers can reach it; the sign-in
-  check happens inside the app.
+  unauthenticated *network* access so the assistant's servers can reach it;
+  the sign-in check happens inside the app.
+- **Which assistants can sign you in:** a sign-in ends with the server sending
+  a one-time code to the assistant's return address (its OAuth redirect URI).
+  Whoever gets that code can act as you, so the server sends it only to the
+  addresses in `src/hydros_mcp/clients.py`: each known assistant's own address
+  (Claude, ChatGPT, Gemini, Mistral, Perplexity, Grok, Copilot Studio, Cursor,
+  VS Code), your own computer for desktop and command-line tools, and anything
+  you add with `EXTRA_REDIRECT_URIS`. The list is not open on purpose: with an
+  open list, anyone could register a client that returns to their own site
+  and send you a sign-in link that ends there. An assistant that isn't listed
+  is refused when it registers. The page that asks you to allow the assistant
+  stays on as a second check: it names the assistant and where the code goes.
+  A hosted assistant uses one return address for all its users, so the server
+  relies on the assistant to hand a sign-in back only to the account that
+  started it. That was already true with Claude alone.
+  Gemini Enterprise can't connect: it needs a fixed client secret, which this
+  server doesn't give out.
 - **Why Google sign-in, not something simpler:** a static bearer token is
-  simpler, but Claude's custom connector expects OAuth, and a long-lived token
-  would sit in config. Cloud Run's built-in IAM auth needs Google ID tokens,
-  which Claude can't send. Putting Identity-Aware Proxy in front adds a load
+  simpler, but assistants' custom connectors expect OAuth, and a long-lived
+  token would sit in config. Cloud Run's built-in IAM auth needs Google ID
+  tokens, which an assistant can't send. Putting Identity-Aware Proxy in front adds a load
   balancer, which isn't free. The built-in Google OAuth proxy costs nothing
   and uses accounts you already have.
 - **Where secrets live:** the HYDROS provider key, the OAuth client secret and

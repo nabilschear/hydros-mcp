@@ -273,6 +273,14 @@ Good to know:
 Try: *"Using Hydros, show me which inputs changed state the most in the last
 two weeks."*
 
+**Other assistants.** ChatGPT, Gemini, Grok, Perplexity, Mistral, Copilot
+Studio, Cursor and VS Code connect the same way: give them the same address
+and sign in with Google. Your server's setup guide (`/guide`, step 4) says
+where each one keeps its "add a connector" screen. Only Claude has been tried
+from start to finish so far. An assistant that isn't on the built-in list
+needs its return address in `EXTRA_REDIRECT_URIS`
+([Settings](reference.md), [Security](security.md)).
+
 ## Running locally (optional)
 
 For Claude Desktop or Claude Code on a computer, without Cloud Run or sign-in.
