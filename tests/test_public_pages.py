@@ -204,3 +204,18 @@ def test_contact_address_comes_from_the_environment(monkeypatch):
     assert Settings.from_env().contact_email == ""
     monkeypatch.setenv("CONTACT_EMAIL", " reef-help@example.org ")
     assert Settings.from_env().contact_email == "reef-help@example.org"
+
+
+def test_pages_speak_of_your_assistant_and_say_who_gets_the_answers():
+    for over in ({}, {"write_tools": False}):
+        with TestClient(app_for(**over), base_url=BASE) as tc:
+            home, privacy, asking = tc.get("/").text, tc.get("/privacy").text, tc.get("/request").text
+        assert "an AI assistant (Claude, ChatGPT, Gemini and others)" in home
+        assert "your assistant" in home and "your assistant" in privacy
+        assert "with an AI assistant?" in asking and "Claude" not in asking
+        # Whichever assistant someone connects, its maker receives what the server answers.
+        assert "<b>The company behind your assistant</b>" in privacy
+        for maker in ("Anthropic for Claude", "OpenAI for ChatGPT", "Google for Gemini"):
+            assert maker in privacy, maker
+        assert "under the terms of your own account with it" in privacy
+        assert "Sign-in records for your assistant" in privacy

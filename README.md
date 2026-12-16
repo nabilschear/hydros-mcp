@@ -3,7 +3,8 @@
 # hydros-mcp
 
 An [MCP](https://modelcontextprotocol.io) server for CoralVue HYDROS reef
-controllers. It lets Claude read your controller's live state, sensor
+controllers. It lets an AI assistant (Claude, ChatGPT, Gemini and others)
+read your controller's live state, sensor
 history, and event log, so you can ask things like *"which level sensors have
 been flapping this month?"* or *"how long did each water change drain run last
 week?"*. With a device key that has write access it can also change a few
@@ -16,13 +17,12 @@ affiliated with, made by or endorsed by CoralVue
 (see [Not affiliated](#not-affiliated)).
 
 It runs on Google Cloud Run behind Google sign-in that only lets in the Google
-accounts you list, and you add it to Claude as a custom connector (web, phone,
-desktop). One server can also serve a few friends: each signs in with Google
+accounts you list, and you add it to your assistant as a custom connector. One server can also serve a few friends: each signs in with Google
 and saves their own device key, so each reaches only their own tank.
 
 - **Read-only unless you choose otherwise:** HYDROS fixes each device key as
   read or write when you create it. With a **Read only** key the API itself
-  refuses every change, whatever the code or Claude does.
+  refuses every change, whatever the code or the assistant does.
 - **Official API:** it uses CoralVue's public HYDROS API
   (`api.coralvuehydros.com`). It does not use your HYDROS app password.
 - **Only Google Cloud:** hosting, sign-in, secrets and builds all run in

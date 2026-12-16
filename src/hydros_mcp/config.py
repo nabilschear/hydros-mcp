@@ -11,9 +11,11 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from .clients import split_extra
+
 DEFAULT_SOURCE_URL = "https://github.com/nabilschear/hydros-mcp"
 
-# The path of the MCP endpoint, the one address people paste into Claude.
+# The path of the MCP endpoint, the one address people paste into their assistant.
 MCP_PATH = "/mcp"
 
 # This project's own entry in the HYDROS app's list of providers, as the app
@@ -143,6 +145,13 @@ class Settings:
     # the repo. Anything that isn't one plain address is ignored.
     contact_email: str = ""
 
+    # More places a sign-in may end, on top of the built-in list of known
+    # assistants in clients.py: the return address (OAuth redirect URI) of an
+    # assistant that list doesn't have yet. Each must be a full https address;
+    # anything looser stops the server. Whoever controls an address here can
+    # receive a person's sign-in, so add only an assistant's own documented one.
+    extra_redirect_uris: list[str] = field(default_factory=list)
+
     @classmethod
     def from_env(cls) -> "Settings":
         _load_dotenv()
@@ -177,6 +186,7 @@ class Settings:
             # Unset means this project's own listing; set but empty means "don't name one".
             provider_name=os.environ.get("PROVIDER_NAME", DEFAULT_PROVIDER_NAME).strip(),
             contact_email=_env("CONTACT_EMAIL", "") or "",
+            extra_redirect_uris=split_extra(_env("EXTRA_REDIRECT_URIS")),
         )
 
     @property

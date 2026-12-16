@@ -32,6 +32,10 @@ UNOFFICIAL = (
     "affiliated with, made by or endorsed by CoralVue.</p>"
 )
 
+# The assistants named on the public pages: the ones the setup guide has steps for.
+ASSISTANTS = "Claude, ChatGPT, Gemini and others"
+MARKS = "HYDROS is a trademark of CoralVue. The assistants named here belong to their makers."
+
 _CAN_CHANGE = (
     "override an output (force it on, off or to a level), clear an override, send an "
     "output's one-off command, or switch the operating mode"
@@ -66,12 +70,13 @@ def home_body(settings: Settings) -> str:
     if settings.write_tools:
         what = (
             "<p>Hydros MCP is a connector between a CoralVue HYDROS reef aquarium controller "
-            "and Claude. It lets Claude look at a tank's live readings, logged history, output "
+            f"and an AI assistant ({ASSISTANTS}). It lets your assistant look at a tank's live "
+            "readings, logged history, output "
             "run times and event log through CoralVue's official HYDROS API, so you can ask "
             "questions like &ldquo;why is my water change taking so long?&rdquo;</p>"
             "<p>With a <b>Read only</b> HYDROS device key it is read-only: it can't change "
             "anything on the controller. If you choose to make your device key with write "
-            "access, Claude can "
+            "access, your assistant can "
             f"also, when you ask it to, {_CAN_CHANGE}. It can't change "
             "schedules or settings.</p>"
         )
@@ -79,7 +84,8 @@ def home_body(settings: Settings) -> str:
     else:
         what = (
             "<p>Hydros MCP is a <b>read-only</b> connector between a CoralVue HYDROS reef "
-            "aquarium controller and Claude. It lets Claude look at a tank's live readings, "
+            f"aquarium controller and an AI assistant ({ASSISTANTS}). It lets your assistant "
+            "look at a tank's live readings, "
             "logged history, output run times and event log through CoralVue's official "
             "HYDROS API, so you can ask questions like &ldquo;why is my water change taking so "
             "long?&rdquo; It can't change outputs, modes or settings on the controller.</p>"
@@ -90,19 +96,19 @@ def home_body(settings: Settings) -> str:
         "<p>This copy is run by an individual reef keeper for their own tank and a few people "
         "they invite. Only Google accounts on its allow-list can use it; if you have a HYDROS "
         "controller you can <a href='/request'>ask for access</a>. It isn't made or run "
-        "by CoralVue, Google or Anthropic.</p>"
+        "by CoralVue, Google or the maker of any assistant.</p>"
         "<h2>Links</h2><ul>"
         "<li><a href='/request'>Ask for access</a>: sign in with Google to ask the person who "
         "runs this server to add you, and see where your request stands.</li>"
         "<li><a href='/guide'>Setup guide</a>: step by step, from asking for access to asking "
-        "Claude about your tank.</li>"
+        "your assistant about your tank.</li>"
         "<li><a href='/privacy'>Privacy policy</a></li>"
         "<li><a href='/setup'>Setup page</a>: people on the list sign in here to save their own "
         f"{key}.</li>"
         f"<li><a href='{source}'>Source code</a>: the whole server is open source.</li>"
         + (f"<li>Contact: {mail}</li>" if mail else "") +
         "</ul>"
-        "<p class=note>HYDROS is a trademark of CoralVue. Claude is made by Anthropic.</p>"
+        f"<p class=note>{MARKS}</p>"
     )
 
 
@@ -116,7 +122,7 @@ def privacy_body(settings: Settings) -> str:
             "can't change anything on your controller; HYDROS itself refuses. The access you "
             "pick when you make the key is the whole choice, and to change it you replace the "
             "key. If you saved a key "
-            f"with write access, then when you ask Claude to, the server can {_CAN_CHANGE} on "
+            f"with write access, then when you ask your assistant to, the server can {_CAN_CHANGE} on "
             "your controller, through the same API. It sends CoralVue the change you asked for "
             "(which output, and the value, command or mode). So that a change can be traced "
             "afterwards, each one is also written to the server's log: the time, a keyed hash "
@@ -147,9 +153,9 @@ def privacy_body(settings: Settings) -> str:
     return (
         f"<p class=note>Last updated {POLICY_UPDATED}.</p>"
         f"<p>This policy covers this Hydros MCP server, the {kind} between a HYDROS "
-        "reef controller and Claude at this address. It's run by an individual for their own "
-        "tank and a few people they invite (the &ldquo;operator&rdquo; below), not by CoralVue, "
-        "Google or Anthropic.</p>"
+        "reef controller and your AI assistant at this address. It's run by an individual for "
+        "their own tank and a few people they invite (the &ldquo;operator&rdquo; below), not by "
+        "CoralVue, Google or the maker of any assistant.</p>"
 
         "<h2>What the server keeps</h2><ul>"
         "<li><b>Your email address.</b> Google sign-in asks only for your email address "
@@ -161,8 +167,9 @@ def privacy_body(settings: Settings) -> str:
         "address onto the list and deletes the note. A request nobody answers is deleted after "
         "30 days. If it is turned down, your address is kept for 90 days, without the note, "
         "so the page can refuse a repeat; the operator can delete it sooner.</li>"
-        "<li><b>Sign-in records for Claude.</b> When you add the connector, Claude registers "
-        "with the server and gets tokens to call it; the tokens Google issues for your sign-in "
+        "<li><b>Sign-in records for your assistant.</b> When you add the connector, your "
+        "assistant registers with the server (its name and the address your sign-in returns "
+        "to) and gets tokens to call it; the tokens Google issues for your sign-in "
         "are kept with them. All of this is stored encrypted and expires on its own.</li>"
         "<li><b>Your HYDROS device key</b>, if you save one on the setup page, with your "
         "controller's name, the date you saved it and, once you have asked for a change, "
@@ -188,10 +195,10 @@ def privacy_body(settings: Settings) -> str:
         f"readings or sensor names.{logged_changes}</p>"
 
         f"<h2>{does_title}</h2>"
-        "<p>When you ask Claude something that needs your tank's data, the server reads it from "
+        "<p>When you ask your assistant something that needs your tank's data, the server reads it from "
         "CoralVue's official HYDROS API with your device key: live readings, output "
         "levels, logged history, the event log and the list of what can be controlled. It "
-        "passes the answer to Claude and doesn't store it; the latest state is held in memory "
+        "passes the answer to your assistant and doesn't store it; the latest state is held in memory "
         "for up to 30 seconds, and the list of what can be controlled for up to 5 minutes, to "
         f"avoid repeat calls.{changes}</p>"
 
@@ -199,8 +206,10 @@ def privacy_body(settings: Settings) -> str:
         "<li><b>Google</b> handles sign-in and hosts the server and its storage.</li>"
         "<li><b>CoralVue</b> receives your device key and the server's provider key with each "
         f"{sent}, as its API requires.</li>"
-        "<li><b>Anthropic</b> receives the answers the server gives Claude in your conversations, "
-        "under the terms of your own Claude account.</li>"
+        "<li><b>The company behind your assistant</b> (Anthropic for Claude, OpenAI for "
+        "ChatGPT, Google for Gemini, and so on) receives the answers the server gives your "
+        "assistant in your conversations, under the terms of your own account with it. The "
+        "server answers only the assistant you connected and signed in from.</li>"
         "</ul>"
         "<p>Nothing is sold, used for advertising, or shared with anyone else.</p>"
         "<p>The operator holds the server's secret, so in principle could decrypt the keys it "
@@ -216,7 +225,7 @@ def privacy_body(settings: Settings) -> str:
         "quarter and the next, with nothing that says it was yours, so the count of keys "
         "stays right.</li>"
         "<li>To cut off access completely, also revoke the device key in the HYDROS app, remove "
-        "the connector in Claude, and remove this app's access in your Google Account's "
+        "the connector in your assistant, and remove this app's access in your Google Account's "
         "security settings.</li>"
         "</ul>"
 

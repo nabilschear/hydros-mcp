@@ -1,7 +1,8 @@
 """Sign-in for the remote server: Google accounts, limited to an allow-list.
 
-Claude's custom connectors use the MCP OAuth flow. FastMCP's GoogleProvider
-acts as the OAuth server Claude talks to and sends you to Google to sign in.
+Assistants (Claude, ChatGPT and the others listed in clients.py) connect with
+the MCP OAuth flow. FastMCP's GoogleProvider acts as the OAuth server the
+assistant talks to and sends you to Google to sign in.
 This subclass adds one rule: only the Google accounts on the allow-list (with a
 verified address) get in. The list starts as ALLOWED_EMAILS and is edited on
 the admin page (see access.py); admins are always on it. Anyone else who finds the URL can start the sign-in
@@ -10,10 +11,11 @@ but every tool call is rejected.
 OAuth state (client registrations, token mappings) is stored encrypted in
 Firestore so it survives Cloud Run scaling to zero.
 
-Record names are made safe for Firestore first (firestore_id below). Claude's
-published identity is a web address, which the sign-in code uses as a record
-name as it is; with its slashes Firestore refuses it, and the sign-in page
-answers "Internal Server Error".
+Record names are made safe for Firestore first (firestore_id below). Some
+assistants (Claude and ChatGPT among them) identify themselves by a web
+address, which the sign-in code uses as a record name as it is; with its
+slashes Firestore refuses it, and the sign-in page answers "Internal Server
+Error".
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ from fastmcp.server.auth.auth import AccessToken
 from fastmcp.server.auth.providers.google import GoogleProvider
 
 from .access import AccessList
+from .clients import allowed_redirects
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -262,13 +265,12 @@ def build_auth(settings: Settings, storage: AsyncKeyValue, access: AccessList) -
         required_scopes=["openid", "email"],
         client_storage=storage,
         jwt_signing_key=settings.server_secret,
-        # Only Claude's own redirect addresses may receive sign-in codes.
-        allowed_client_redirect_uris=[
-            "https://claude.ai/api/mcp/auth_callback",
-            "https://claude.com/api/mcp/auth_callback",
-            "http://localhost:*",
-            "http://127.0.0.1:*",
-        ],
+        # Sign-in codes go only to known assistants' own return addresses, the
+        # person's own computer, and what the owner added (clients.py says why).
+        allowed_client_redirect_uris=allowed_redirects(settings.extra_redirect_uris),
+        # The page that asks the person to allow the assistant, naming it and
+        # where the code goes. FastMCP's default; said here so it stays on.
+        require_authorization_consent=True,
         extra_authorize_params={"prompt": "select_account consent", "access_type": "offline"},
     )
 

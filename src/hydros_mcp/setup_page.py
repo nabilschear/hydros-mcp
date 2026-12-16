@@ -196,8 +196,8 @@ def _decode_id_token(id_token: str) -> dict[str, Any]:
 _ACCESS_NOTE = {
     False: "<b>Read only</b> is all this server uses: it can't change anything on a controller.",
     True: (
-        "<b>Read only</b> is the safe choice: Claude can then look but never change anything. "
-        "Pick write access only if you want Claude to be able to override outputs, send "
+        "<b>Read only</b> is the safe choice: your assistant can then look but never change anything. "
+        "Pick write access only if you want your assistant to be able to override outputs, send "
         "commands and switch modes on your controller when you ask; HYDROS applies an override "
         "without the controller's usual safety checks, and it stays until it's cleared. "
         "A key's access can't be changed later, only replaced by a new key. The access you pick "
@@ -209,19 +209,19 @@ _ACCESS_NOTE = {
 _ACCESS_SEEN = {
     "write": (
         "<p><b>This key can make changes.</b> HYDROS accepted a change from it, so when you ask, "
-        "Claude can override outputs, send commands and switch modes on this controller. To go "
+        "your assistant can override outputs, send commands and switch modes on this controller. To go "
         "back to reading only, replace it with a Read only key and revoke this one in the HYDROS app.</p>"
     ),
     "read": (
-        "<p><b>This key is read only.</b> HYDROS refused a change from it, so Claude can only read "
-        "this controller. To let Claude change things, make a key with write access in the HYDROS "
+        "<p><b>This key is read only.</b> HYDROS refused a change from it, so your assistant can only read "
+        "this controller. To let your assistant change things, make a key with write access in the HYDROS "
         "app and save it here in place of this one.</p>"
     ),
     None: (
-        "<p><b>Read only or write: the key decides.</b> If you made it as Read only, Claude can only "
-        "look. If you made it with write access, Claude can change things on this controller when "
+        "<p><b>Read only or write: the key decides.</b> If you made it as Read only, your assistant can only "
+        "look. If you made it with write access, your assistant can change things on this controller when "
         "you ask. HYDROS doesn't tell this server which kind a key is until a change is asked for, "
-        "so this page shows it after the first time you ask Claude to change something.</p>"
+        "so this page shows it after the first time you ask your assistant to change something.</p>"
     ),
 }
 
@@ -269,7 +269,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         saved = await tenants.keys.get(email) if tenants.keys else None
         msg = request.query_params.get("msg", "")
         notes = {
-            "saved": "<p class=ok>Saved. Claude now reads this controller for your account.</p>",
+            "saved": "<p class=ok>Saved. Your assistant now reads this controller for your account.</p>",
             "deleted": "<p class=ok>Your device key is deleted from this server.</p>",
         }
         can_write = bool(settings.write_tools)

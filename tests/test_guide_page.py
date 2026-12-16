@@ -129,14 +129,14 @@ def test_device_key_step_offers_both_kinds_of_key_and_points_to_what_write_allow
     assert "so change it to" not in step
     assert "Pick <b>Read only</b> if you only want to ask" in step
     # What write allows is said in short where the choice is made, before the reader needs it.
-    assert "Keep <b>Read &amp; write</b> if you also want Claude to act on your controller when you ask" in step
+    assert "Keep <b>Read &amp; write</b> if you also want your assistant to act on your controller when you ask" in step
     for words in ("force an output on, off or to a level until you clear it",
                   "send an output's one-off command", "switch the operating mode",
                   "can't change schedules or settings"):
         assert words in step, words
     assert "A key's access can't be changed later" in step
     # The fuller account stays in the section the step points to.
-    assert "<a href='#changes'>Letting Claude change things</a> says what can go wrong" in step
+    assert "<a href='#changes'>Letting your assistant change things</a> says what can go wrong" in step
     section = text.split("<div id=changes>")[1].split("</div>")[0]
     for words in (guide_page._CAN_CHANGE, "can't change schedules or settings",
                   "without the controller's usual safety checks", "stays until it is cleared"):
@@ -293,27 +293,59 @@ def test_first_step_sends_people_to_the_request_page_in_its_own_words():
     assert "https://reef.example.org/request" in page(base_url="https://reef.example.org/")
 
 
-def test_claude_sketch_shows_this_servers_connector_address():
+def test_connector_sketch_shows_this_servers_connector_address():
     step = _steps(page()).split("</li>")[3]
     assert f"<span class='box mono'>{BASE}/mcp</span>" in step
     assert "<span class=box>Hydros</span>" in step
     moved = _steps(page(base_url="https://reef.example.org/")).split("</li>")[3]
     assert "<span class='box mono'>https://reef.example.org/mcp</span>" in moved
     assert BASE not in moved
-    # It says it is not a copy of Claude's screen.
-    assert "Claude's own screens may look different" in step
+    # It says the assistant's own screens may differ, and which one has been tried.
+    assert "Menus change" in step and "Only Claude has been tried from start to finish so far" in step
+
+
+def test_connect_step_lists_each_assistant_and_only_ones_the_sign_in_accepts():
+    from hydros_mcp import clients
+    step = _steps(page()).split("</li>")[3]
+    assert "<b>Add the connector in your assistant.</b>" in step
+    assert len(guide_page.CONNECT) >= 6
+    for known, name, way in guide_page.CONNECT:
+        # A row is only ever for an assistant whose return address the sign-in accepts.
+        assert known in clients.KNOWN, known
+        assert f"<tr><th>{name}</th><td>{way}</td></tr>" in step, name
+    for name in ("Claude", "ChatGPT", "Gemini", "Grok", "Perplexity", "Mistral"):
+        assert f"<th>{name}" in step, name
+    # The sign-in is the same everywhere, and nobody is asked for a client secret.
+    assert "Leave any client ID or secret box empty" in step
+    assert "sign in with the same Google account" in step
+    # The table holds no links: nothing on the guide points at another site's sign-in.
+    table = step.split("<table>")[1].split("</table>")[0]
+    assert "<a " not in table and "href" not in table and "http" not in table
+
+
+def test_guide_names_an_assistant_only_where_the_step_is_its_own():
+    for over in ({}, {"write_tools": False}):
+        text = page(**over)
+        body = text.split("<h1>")[1]
+        table = body.split("<p>Where to add it:</p>")[1].split("</table>")[0]
+        rest = body.replace(table, "")
+        # Outside the table of assistants: the list of what you need, and the one line
+        # that says which assistant has been tried.
+        assert rest.count("Claude") == 2, rest.count("Claude")
+        assert "Anthropic" not in text
+        assert "your assistant" in rest
 
 
 def test_guide_follows_the_write_tools_setting():
     on = page()
-    assert "Letting Claude change things" in on and "this server has no switch of its own" in on
+    assert "Letting your assistant change things" in on and "this server has no switch of its own" in on
     assert "this device key is read-only" in on
     # The switch is gone: the key's access is the whole choice.
     for words in ("Allow changes", "Switch changes off", "unticked", "Changes are switched off"):
         assert words not in on, words
     off = page(write_tools=False)
     assert "This server only reads" in off
-    for words in ("Letting Claude change things", "write access", "this device key is read-only",
+    for words in ("Letting your assistant change things", "write access", "this device key is read-only",
                   "no switch of its own"):
         assert words not in off, words
     # Either way Read only is named; only a server that changes things offers the other kind.
