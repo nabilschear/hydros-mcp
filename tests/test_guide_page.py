@@ -106,7 +106,7 @@ def test_guide_names_the_provider_the_app_lists(monkeypatch):
 
 def test_guide_walks_the_app_screens_as_they_are_labelled():
     for text in (page(), page(write_tools=False)):
-        for words in ("<b>Device Properties</b>", "<b>Manage Device Keys</b>", "Manage API Keys",
+        for words in ("<b>Device Properties</b>", "<b>Manage Device Keys</b>",
                       "<b>Issue Device Key</b>", "<b>Key Name</b>", "<b>Permissions</b>",
                       "<b>Read only</b>", "<b>Issue Key</b>", "Read &amp; write"):
             assert words in text, words
@@ -115,7 +115,7 @@ def test_guide_walks_the_app_screens_as_they_are_labelled():
 def test_guide_says_how_to_add_a_key_and_where_permissions_start():
     for text in (page(), page(write_tools=False)):
         assert "<b>Device Keys</b> screen" in text
-        assert "Tap the round <b>+</b> at the bottom right" in text
+        assert "tap the <b>+</b> at the bottom." in text
     # A server that only reads sends everyone to Read only.
     assert ("<b>Permissions</b> starts on Read &amp; write, so change it to <b>Read only</b>"
             in page(write_tools=False))
@@ -136,7 +136,7 @@ def test_device_key_step_offers_both_kinds_of_key_and_points_to_what_write_allow
         assert words in step, words
     assert "A key's access can't be changed later" in step
     # The fuller account stays in the section the step points to.
-    assert "<a href='#changes'>Letting Claude change things</a>, further down" in step
+    assert "<a href='#changes'>Letting Claude change things</a> says what can go wrong" in step
     section = text.split("<div id=changes>")[1].split("</div>")[0]
     for words in (guide_page._CAN_CHANGE, "can't change schedules or settings",
                   "without the controller's usual safety checks", "stays until it is cleared"):
@@ -199,13 +199,13 @@ def test_guide_shows_a_picture_of_each_app_screen_in_order():
             height = round(shot.height * guide_page.SHOT_WIDTH / shot.width)
             assert f"width={guide_page.SHOT_WIDTH} height={height} " in tag, shot.file
             assert "loading=lazy" in tag
-            # Words for someone who can't see the picture, and a caption under it.
+            # Words for someone who can't see the picture; no caption under it.
             alt = tag.split("alt='")[1].split("'")[0]
             assert len(alt) > 20 and "<" not in alt, shot.file
-            assert f"<figcaption>{shot.caption}</figcaption>" in text, shot.file
+        assert "<figcaption>" not in text
         # Each picture sits after the words for its screen and before the next screen's.
         order = ["tap <b>Device Properties</b>", shots["menu"].path, "tap <b>Manage Device Keys</b>",
-                 shots["manage"].path, "Tap the round <b>+</b>", shots["add"].path,
+                 shots["manage"].path, "tap the <b>+</b>", shots["add"].path,
                  "<b>Issue Device Key</b> screen", shots["provider"].path, "<b>Key Name</b>",
                  shots["form"].path, "press <b>Issue Key</b>"]
         places = [text.index(words) for words in order]
@@ -229,7 +229,7 @@ def test_pictures_naming_this_projects_provider_are_left_out_for_another_one():
         assert "<b>Issue Device Key</b> screen" in text and "<b>Key Name</b>" in text
     # Only those two name a provider at all.
     for key, shot in shots.items():
-        assert ("HYDROS MCP" in shot.alt + shot.caption) == (key in ("provider", "form")), key
+        assert ("HYDROS MCP" in shot.alt) == (key in ("provider", "form")), key
 
 
 def test_every_step_has_a_picture():
@@ -240,8 +240,9 @@ def test_every_step_has_a_picture():
         assert per_step[0] == 1
         assert per_step[1] == (3 if over.get("provider_name") else 5)
         assert per_step[2:] == [3, 1, 1], over
-        # Every picture or sketch has words for someone who can't see it, and a caption.
-        assert text.count("<figure class=shot>") == text.count("<figcaption>") == sum(per_step)
+        # Every picture or sketch has words for someone who can't see it.
+        assert text.count("<figure class=shot>") == sum(per_step)
+        assert text.count("alt='") + text.count("aria-label='") >= sum(per_step)
         assert text.count("<div class=sketch role=img aria-label='") == per_step[0] + sum(per_step[2:])
 
 
@@ -300,7 +301,7 @@ def test_claude_sketch_shows_this_servers_connector_address():
     assert "<span class='box mono'>https://reef.example.org/mcp</span>" in moved
     assert BASE not in moved
     # It says it is not a copy of Claude's screen.
-    assert "Claude's own box looks different" in step
+    assert "Claude's own screens may look different" in step
 
 
 def test_guide_follows_the_write_tools_setting():

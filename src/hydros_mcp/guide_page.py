@@ -47,7 +47,7 @@ from starlette.responses import Response
 
 from .brand import _HEADERS as _PICTURE_HEADERS, SVG_PATH, _asset
 from .config import DEFAULT_PROVIDER_NAME, MCP_PATH, Settings
-from .public_pages import TITLE, UNOFFICIAL, _CAN_CHANGE, _source_links
+from .public_pages import TITLE, UNOFFICIAL, _CAN_CHANGE, _source_links, contact_link
 from .request_page import ASK_BUTTON, NOTE_LABEL, ON_THE_LIST, REQUEST_PATH, REQUEST_TITLE, SENT
 from .setup_page import render
 
@@ -83,7 +83,6 @@ class Shot(NamedTuple):
     width: int
     height: int
     alt: str
-    caption: str
 
     @property
     def path(self) -> str:
@@ -97,26 +96,21 @@ SHOTS = {
     "menu": Shot(
         "guide-app-menu.png", 762, 390,
         "The HYDROS app's main screen with the menu at the top right open. Device Properties, "
-        "the second entry under Account, is outlined.",
-        "The menu at the top right of the main screen."),
+        "the second entry under Account, is outlined."),
     "manage": Shot(
         "guide-app-manage-keys.png", 744, 508,
         "The buttons at the bottom of the Device Properties screen. Manage Device Keys, the "
-        "last one on the right, is outlined.",
-        "The bottom of the Device Properties screen."),
+        "last one on the right, is outlined."),
     "add": Shot(
         "guide-app-add-key.png", 593, 196,
-        "The bottom right corner of the Device Keys screen, with the round plus button outlined.",
-        "The bottom right corner of the Device Keys screen."),
+        "The bottom of the Device Keys screen, with the plus button outlined."),
     "provider": Shot(
         "guide-app-provider.png", 762, 138,
-        "HYDROS MCP as it appears in the list of providers.",
-        "This server's entry in the list of providers."),
+        "HYDROS MCP as it appears in the list of providers."),
     "form": Shot(
         "guide-app-issue-key.png", 762, 740,
         "The Issue Device Key screen: the provider HYDROS MCP at the top, then Key Name, then "
-        "Permissions showing Read and write, which is outlined, then the Issue Key button.",
-        "The form as it opens. Permissions shows Read &amp; write until you change it."),
+        "Permissions showing Read and write, which is outlined, then the Issue Key button."),
 }
 SHOT_WIDTH = 360  # shown this wide (CSS pixels) or narrower; the files are about twice that
 
@@ -126,16 +120,15 @@ def _shot(key: str) -> str:
     height = round(shot.height * SHOT_WIDTH / shot.width)
     return (
         f"<figure class=shot><img src='{shot.path}' width={SHOT_WIDTH} height={height} "
-        f"loading=lazy alt='{html.escape(shot.alt, quote=True)}'>"
-        f"<figcaption>{shot.caption}</figcaption></figure>"
+        f"loading=lazy alt='{html.escape(shot.alt, quote=True)}'></figure>"
     )
 
 
-def _sketch(label: str, body: str, caption: str) -> str:
+def _sketch(label: str, body: str) -> str:
     """A drawing made of page markup: read aloud as one picture, nothing in it works."""
     return (
         f"<figure class=shot><div class=sketch role=img aria-label='{html.escape(label, quote=True)}'>"
-        f"{body}</div><figcaption>{caption}</figcaption></figure>"
+        f"{body}</div></figure>"
     )
 
 
@@ -147,8 +140,7 @@ def _setup_sketches() -> tuple[str, str, str]:
     """The setup page before sign-in, with the key box, and after saving."""
     before = _sketch(
         f"The setup page before you sign in, with the {SIGN_IN_BUTTON} link outlined.",
-        _SETUP_HEAD + f"<span class='line link mark'>{SIGN_IN_BUTTON}</span>",
-        "The setup page before you sign in.")
+        _SETUP_HEAD + f"<span class='line link mark'>{SIGN_IN_BUTTON}</span>")
     box = _sketch(
         f"The setup page after you sign in: a box for your device key and the {SAVE_BUTTON} "
         "button, which is outlined.",
@@ -156,12 +148,10 @@ def _setup_sketches() -> tuple[str, str, str]:
         "<span class=line>Your device key</span>"
         "<span class=box>&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;"
         "&bull;&bull;&bull;&bull;</span>"
-        f"<span class='press mark'>{SAVE_BUTTON}</span>",
-        "After you sign in. The key shows as dots when you paste it.")
+        f"<span class='press mark'>{SAVE_BUTTON}</span>")
     saved = _sketch(
         "The setup page after saving, with a green line that says the key is saved.",
-        _SETUP_HEAD + f"<span class='line ok'>{SAVED_NOTE}</span>",
-        "After you save.")
+        _SETUP_HEAD + f"<span class='line ok'>{SAVED_NOTE}</span>")
     return before, box, saved
 
 
@@ -172,8 +162,7 @@ def _request_sketch() -> str:
         f"<span class=head><img src='{SVG_PATH}' width=24 height=24 alt=''>{REQUEST_TITLE}</span>"
         f"<span class=line>{NOTE_LABEL}</span>"
         "<span class=box>&nbsp;</span>"
-        f"<span class='press mark'>{ASK_BUTTON}</span>",
-        "The request page. The note is optional.")
+        f"<span class='press mark'>{ASK_BUTTON}</span>")
 
 
 def _claude_sketch(connector: str) -> str:
@@ -183,16 +172,14 @@ def _claude_sketch(connector: str) -> str:
         "<span class=head>Add custom connector</span>"
         "<span class=line>Name</span><span class=box>Hydros</span>"
         f"<span class=line>Server address</span><span class='box mono'>{connector}</span>"
-        "<span class='press mark'>Add</span>",
-        "What to type. Claude's own box looks different, and it may ask for the address first.")
+        "<span class='press mark'>Add</span>")
 
 
 _TRY_SKETCH = _sketch(
-    "A chat with Claude. The question asks for the tank's temperature right now, and Claude "
-    "answers with a reading.",
-    "<span class='bubble me'>What is my tank's temperature right now?</span>"
-    "<span class=bubble>Your tank is at 25.5 &deg;C right now.</span>",
-    "An example. Your answer has your own controller's reading.")
+    "A chat with Claude. The question asks for the tank's temperature in Fahrenheit, and "
+    "Claude answers with a reading.",
+    "<span class='bubble me'>What is my tank's temperature right now, in Fahrenheit?</span>"
+    "<span class=bubble>Your tank is at 77.9 &deg;F right now.</span>")
 
 
 def addresses(settings: Settings) -> dict[str, str]:
@@ -216,7 +203,7 @@ def _provider(settings: Settings) -> str:
     """How the guide names the provider to pick in the HYDROS app."""
     name = _provider_name(settings)
     if name:
-        return f"pick <b>{html.escape(name)}</b> from the list of providers, which is in alphabetical order"
+        return f"pick <b>{html.escape(name)}</b> from the list of providers"
     return ("pick this server's provider from the list of providers (the person who runs this "
             "server can tell you its name)")
 
@@ -269,16 +256,16 @@ def _changes_section(settings: Settings) -> str:
 def guide_body(settings: Settings) -> str:
     a = addresses(settings)
     _, contact = _source_links(settings)
+    mail = contact_link(settings)
     if settings.write_tools:
         access = (
             "<p>Then choose <b>Permissions</b>, which starts on Read &amp; write. Pick "
-            "<b>Read only</b> if you only want to ask Claude about your tank: it can look but "
-            "never change anything. Keep <b>Read &amp; write</b> if you also want Claude to "
+            "<b>Read only</b> if you only want to ask Claude about your tank. "
+            "Keep <b>Read &amp; write</b> if you also want Claude to "
             "act on your controller when you ask: force an output on, off or to a level until "
             "you clear it, send an output's one-off command, or switch the operating mode. It "
             "can't change schedules or settings. <a href='#changes'>Letting Claude change "
-            "things</a>, further down, has the detail and what can go wrong. A key's access "
-            "can't be changed later, only replaced by a new key.</p>"
+            "things</a> says what can go wrong. A key's access can't be changed later.</p>"
         )
         changes_row = (
             f"<tr><td>Claude says &ldquo;{READ_ONLY_KEY}&rdquo;</td><td>You asked for a change "
@@ -295,63 +282,53 @@ def guide_body(settings: Settings) -> str:
     form_shot = _shot("form") if ours else ""
     before, box, saved = _setup_sketches()
     return (
-        "<p>This guide is for people who want to use this server with their own HYDROS "
-        "controller. It takes you from asking for access to asking Claude about your tank.</p>"
+        "<p>How to connect your own HYDROS controller to Claude through this server.</p>"
         + UNOFFICIAL +
 
         "<h2>Addresses</h2>"
         "<table>"
         f"<tr><th>Request page</th><td><a href='{REQUEST_PATH}'>{a['request']}</a><br>"
-        "<span class=note>Where you ask to be let in, and see whether you have been.</span></td></tr>"
+        "<span class=note>Where you ask for access and check on it.</span></td></tr>"
         f"<tr><th>Setup page</th><td><a href='/setup'>{a['setup']}</a><br>"
         "<span class=note>Where you save your device key.</span></td></tr>"
         f"<tr><th>Connector address</th><td><code>{a['connector']}</code><br>"
-        "<span class=note>The one you paste into Claude. It isn't a page to open in a "
-        "browser.</span></td></tr>"
+        "<span class=note>The one you paste into Claude in step 4.</span></td></tr>"
         f"<tr><th>Privacy policy</th><td><a href='/privacy'>{a['privacy']}</a></td></tr>"
         "</table>"
 
         "<h2>What you need</h2><ul>"
-        "<li>A CoralVue HYDROS controller, and the HYDROS app signed in to the account that "
-        "owns it.</li>"
-        "<li>A Google account. You ask for access with it in step 1, and the person who runs "
-        "this server adds it to the server's list; until then nothing here lets you in.</li>"
-        "<li>A Claude account that can add a custom connector.</li>"
+        "<li>A CoralVue HYDROS controller and the HYDROS app.</li>"
+        "<li>A Google account. You ask for access with it in step 1.</li>"
+        "<li>A Claude account that can add a custom connector. This server is set up for "
+        "Claude; other assistants haven't been tried.</li>"
         "</ul>"
 
         "<h2>Set it up</h2><ol class=steps>"
         "<li><b>Get on the list.</b>"
-        f"<p>Open the <a href='{REQUEST_PATH}'>request page</a>. Type a note if you like, saying "
-        f"who you are, then press <b>{ASK_BUTTON}</b> and sign in with the Google account you "
-        "will use with Claude. That sends your address to the person who runs this server as "
-        "a request.</p>"
+        f"<p>Open the <a href='{REQUEST_PATH}'>request page</a>, add a note if you like, and "
+        f"press <b>{ASK_BUTTON}</b>. Use the Google account you'll use with Claude.</p>"
         + _request_sketch() +
-        f"<p>You should see &ldquo;{SENT}&rdquo; The page sends no email. To see where your "
-        "request stands, come back and press the same button with the same Google account; it "
-        f"never sends a second request. When it says &ldquo;{ON_THE_LIST}&rdquo; go on to step "
-        "2. If the person who runs the server told you they already added your address, the "
-        "page says so the first time.</p></li>"
-        "<li><b>Make a device key in the HYDROS app.</b> One key covers a whole collective."
+        f"<p>You'll see &ldquo;{SENT}&rdquo; No email comes, so check back: press the same "
+        f"button again. Once it says &ldquo;{ON_THE_LIST}&rdquo; go to step 2.</p></li>"
+        "<li><b>Make a device key in the HYDROS app.</b> If you have a collective, one key "
+        "covers the whole thing. If you have a single controller, the key covers that one."
         "<p>On the app's main screen open the menu at the top right and tap "
         "<b>Device Properties</b>.</p>"
         + _shot("menu") +
-        "<p>Scroll to the bottom of that screen and tap <b>Manage Device Keys</b> (some "
-        "versions of the app call it Manage API Keys).</p>"
+        "<p>Scroll to the bottom of that screen and tap <b>Manage Device Keys</b>.</p>"
         + _shot("manage") +
-        "<p>The <b>Device Keys</b> screen lists any keys you have already made. Tap the round "
-        "<b>+</b> at the bottom right to add one.</p>"
+        "<p>On the <b>Device Keys</b> screen, tap the <b>+</b> at the bottom.</p>"
         + _shot("add") +
         f"<p>On the <b>Issue Device Key</b> screen, {_provider(settings)}.</p>"
         + provider_shot +
-        "<p>Type a <b>Key Name</b> such as Claude.</p>"
+        "<p>Pick a <b>Key Name</b>, anything that helps you remember it.</p>"
         + form_shot + access +
         "<p>Then press <b>Issue Key</b> and copy the key.</p></li>"
         "<li><b>Save the key on the setup page.</b>"
         f"<p>Open the <a href='/setup'>setup page</a>, press <b>{SIGN_IN_BUTTON}</b> and sign "
         "in with the Google account from step 1.</p>"
         + before +
-        f"<p>Paste the key and press <b>{SAVE_BUTTON}</b>. The server checks the key with one "
-        "read and stores it encrypted.</p>"
+        f"<p>Paste the key and press <b>{SAVE_BUTTON}</b>.</p>"
         + box +
         f"<p>You should see &ldquo;{SAVED_NOTE}&rdquo;</p>"
         + saved +
@@ -361,30 +338,32 @@ def guide_body(settings: Settings) -> str:
         "connector</b>. Name it Hydros, paste the connector address from the table above, and "
         "add it. If Claude shows a choice of how to sign in, keep the one it picked.</p>"
         + _claude_sketch(a["connector"]) +
-        "<p>Then press <b>Connect</b> and sign in with the same Google account. Claude moves "
-        "these menus now and then; look for Connectors in its settings if yours differ.</p></li>"
+        "<p>Then press <b>Connect</b> and sign in with the same Google account. Claude's own "
+        "screens may look different; if so, look for Connectors in its settings.</p></li>"
         "<li><b>Try it.</b>"
-        "<p>In a new chat, ask &ldquo;What is my tank's temperature right now?&rdquo; Claude "
-        "should answer with your controller's own reading.</p>"
+        "<p>In a new chat, ask &ldquo;What is my tank's temperature right now, in Fahrenheit?&rdquo; "
+        "Claude should answer with your controller's own reading.</p>"
         + _TRY_SKETCH +
         "</li>"
         "</ol>"
 
-        "<h2>Things to ask</h2><ul>"
-        "<li>&ldquo;Are any alerts active on my controller?&rdquo;</li>"
-        "<li>&ldquo;How has my pH moved over the last week?&rdquo;</li>"
-        "<li>&ldquo;Which level sensors have been flapping this month?&rdquo;</li>"
-        "<li>&ldquo;How long did each water change drain run last week?&rdquo;</li>"
-        "<li>&ldquo;What did the event log record last night?&rdquo;</li>"
+        "<h2>Things to try</h2><ul>"
+        "<li>&ldquo;Look at my water changes over the last month. Are the drain and fill "
+        "getting slower, and what's the likely cause?&rdquo;</li>"
+        "<li>&ldquo;Is my top-off pump short cycling? Suggest minimum on and off times and a "
+        "maximum on time I could set in the HYDROS app.&rdquo;</li>"
+        "<li>&ldquo;My alkalinity has been drifting down. Does it line up with my "
+        "dosing?&rdquo;</li>"
+        "<li>&ldquo;Which of my level sensors look stuck, bouncing or dead?&rdquo;</li>"
+        "<li>&ldquo;How has my pH moved over the last week, and does anything look off?&rdquo;</li>"
         "</ul>"
-        "<p>Claude can read live readings and output levels, the alerts active now, logged "
-        "history, how long each output or switch stayed on, and the event log. HYDROS keeps no "
-        "history of past alerts, so Claude can't list those.</p>"
+        "<p>Claude works from live readings, logged history, how long each output ran and the "
+        "event log. HYDROS keeps no history of past alerts.</p>"
 
         "<div id=changes>" + _changes_section(settings) + "</div>"
 
         "<h2>What the server keeps</h2>"
-        "<p>Your email address (to check it against the list), your device key (encrypted, "
+        "<p>Your email address, your device key (encrypted, "
         "and never shown back to anyone) and when you last used the connector. It passes your "
         "tank's readings to Claude and doesn't store them. The "
         "<a href='/privacy'>privacy policy</a> has the details, including who else sees "
@@ -395,9 +374,9 @@ def guide_body(settings: Settings) -> str:
 
         "<h2>If something goes wrong</h2>"
         "<table>"
-        f"<tr><td>The setup page says &ldquo;{NOT_ON_LIST}&rdquo;</td><td>You signed in with "
-        "a different Google account from the one you asked with, or your request hasn't been "
-        f"approved yet. The <a href='{REQUEST_PATH}'>request page</a> shows where it stands.</td></tr>"
+        f"<tr><td>The setup page says &ldquo;{NOT_ON_LIST}&rdquo;</td><td>Your request hasn't "
+        "been approved yet, or you signed in with a different Google account. Check on the "
+        f"<a href='{REQUEST_PATH}'>request page</a>.</td></tr>"
         f"<tr><td>The setup page says &ldquo;{KEY_REFUSED}&rdquo;</td><td>The key was made for "
         "another provider, or it was revoked. Make a new key in the HYDROS app and pick the "
         "provider again in step 2.</td></tr>"
@@ -413,7 +392,9 @@ def guide_body(settings: Settings) -> str:
         "</table>"
 
         "<h2>Questions</h2>"
-        "<p>If someone invited you, ask them first. For a bug or an idea, open an issue on the "
+        + (f"<p>Email {mail}. For a bug or an idea, you can also open an issue on the "
+           if mail else
+           "<p>If someone invited you, ask them first. For a bug or an idea, open an issue on the ") +
         f"project's <a href='{contact}'>GitHub page</a>. Issues are public, so don't put keys "
         "or personal details in one.</p>"
         "<p class=note>HYDROS is a trademark of CoralVue. Claude is made by Anthropic.</p>"
