@@ -179,3 +179,28 @@ async def test_server_tells_clients_its_icon_only_when_it_has_a_public_address()
     async with Client(make_server()) as c:
         info = c.server_info
     assert not info.icons and not info.website_url
+
+
+def test_contact_address_shows_only_when_set_and_only_a_plain_address():
+    paths = ("/", "/privacy", "/guide", "/request")
+    with TestClient(app_for(), base_url=BASE) as tc:
+        for path in paths:
+            assert "mailto:" not in tc.get(path).text, path
+    link = "<a href='mailto:reef-help@example.org'>reef-help@example.org</a>"
+    with TestClient(app_for(contact_email=" reef-help@example.org "), base_url=BASE) as tc:
+        for path in paths:
+            assert link in tc.get(path).text, path
+    # Anything that isn't one plain address is left out, so it can't put markup on a page.
+    for bad in ("not an address", "a@b", "x@example.org, y@example.org", "x@example.org'><b>",
+                "<script>@example.org", "x" * 300 + "@example.org"):
+        with TestClient(app_for(contact_email=bad), base_url=BASE) as tc:
+            for path in paths:
+                text = tc.get(path).text
+                assert "mailto:" not in text and "<b>'" not in text, (bad, path)
+
+
+def test_contact_address_comes_from_the_environment(monkeypatch):
+    monkeypatch.delenv("CONTACT_EMAIL", raising=False)
+    assert Settings.from_env().contact_email == ""
+    monkeypatch.setenv("CONTACT_EMAIL", " reef-help@example.org ")
+    assert Settings.from_env().contact_email == "reef-help@example.org"

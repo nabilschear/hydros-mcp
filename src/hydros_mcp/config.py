@@ -138,6 +138,11 @@ class Settings:
     # says "this server's provider" instead.
     provider_name: str = DEFAULT_PROVIDER_NAME
 
+    # An address people can write to about this copy of the server (a support
+    # group or mailbox). Shown on the public pages when set; never put one in
+    # the repo. Anything that isn't one plain address is ignored.
+    contact_email: str = ""
+
     @classmethod
     def from_env(cls) -> "Settings":
         _load_dotenv()
@@ -171,6 +176,7 @@ class Settings:
             source_url=_env("SOURCE_URL", DEFAULT_SOURCE_URL) or DEFAULT_SOURCE_URL,
             # Unset means this project's own listing; set but empty means "don't name one".
             provider_name=os.environ.get("PROVIDER_NAME", DEFAULT_PROVIDER_NAME).strip(),
+            contact_email=_env("CONTACT_EMAIL", "") or "",
         )
 
     @property

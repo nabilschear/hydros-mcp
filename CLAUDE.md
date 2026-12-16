@@ -13,7 +13,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/tenants.py`: which device key each signed-in user gets (only the one they saved); per-user encrypted key store
 - `src/hydros_mcp/setup_page.py`: the /setup page where each user, the owner included, saves or deletes their own device key
 - `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
-- `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. The setup page, Claude and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of Claude's own screen; the setup page sketches use the quoted words, so `QUOTED` catches a change
+- `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. Pictures and sketches carry alt text and no caption. The setup page, Claude and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of Claude's own screen; the setup page sketches use the quoted words, so `QUOTED` catches a change
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
 - `src/hydros_mcp/request_page.py`: the public /request page, where someone not on the list asks for access by signing in with Google; it borrows the setup page's sign-in (`SignIn` in `setup_page.py`) and files the request in `AccessRequests`
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
@@ -99,6 +99,9 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   addresses, Cloud Run URLs or real tank data. Config comes only from
   environment variables (Secret Manager on Cloud Run, `.env` locally, which is
   git-ignored). Test data uses obvious fakes like `hydros_provider_TESTONLY`.
+  The contact address the public pages show comes from `CONTACT_EMAIL`
+  (`contact_link` in `public_pages.py`), which shows nothing unless it is one
+  plain address.
 - Only send credentials to https hosts under `coralvuehydros.com`; keep
   `follow_redirects=False`.
 - Respect the API's rate limits (`docs/reference.md`). Cache instead of polling. Every read

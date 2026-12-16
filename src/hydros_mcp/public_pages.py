@@ -14,6 +14,7 @@ on a controller (the write tools in server.py), update it and POLICY_UPDATED.
 from __future__ import annotations
 
 import html
+import re
 from urllib.parse import urlparse
 
 from starlette.requests import Request
@@ -23,7 +24,7 @@ from .config import DEFAULT_SOURCE_URL, Settings
 from .setup_page import render
 
 TITLE = "Hydros MCP"
-POLICY_UPDATED = "December 14, 2026"
+POLICY_UPDATED = "December 16, 2026"
 
 # Said in plain words on the home page and the setup guide (and in the README).
 UNOFFICIAL = (
@@ -48,8 +49,20 @@ def _source_links(settings: Settings) -> tuple[str, str]:
     return html.escape(url, quote=True), html.escape(contact, quote=True)
 
 
+_ADDRESS = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+
+
+def contact_link(settings: Settings) -> str:
+    """A mail link to CONTACT_EMAIL, or "" when it is unset or not one plain address."""
+    address = (settings.contact_email or "").strip()
+    if len(address) > 254 or not _ADDRESS.fullmatch(address):
+        return ""
+    return f"<a href='mailto:{address}'>{address}</a>"
+
+
 def home_body(settings: Settings) -> str:
     source, _ = _source_links(settings)
+    mail = contact_link(settings)
     if settings.write_tools:
         what = (
             "<p>Hydros MCP is a connector between a CoralVue HYDROS reef aquarium controller "
@@ -87,6 +100,7 @@ def home_body(settings: Settings) -> str:
         "<li><a href='/setup'>Setup page</a>: people on the list sign in here to save their own "
         f"{key}.</li>"
         f"<li><a href='{source}'>Source code</a>: the whole server is open source.</li>"
+        + (f"<li>Contact: {mail}</li>" if mail else "") +
         "</ul>"
         "<p class=note>HYDROS is a trademark of CoralVue. Claude is made by Anthropic.</p>"
     )
@@ -94,6 +108,7 @@ def home_body(settings: Settings) -> str:
 
 def privacy_body(settings: Settings) -> str:
     source, contact = _source_links(settings)
+    mail = contact_link(settings)
     if settings.write_tools:
         does_title = "What the server reads and changes"
         changes = (
@@ -202,9 +217,13 @@ def privacy_body(settings: Settings) -> str:
         "</ul>"
 
         "<h2>Contact</h2>"
-        f"<p>Questions about this policy: open an issue on the project's "
-        f"<a href='{contact}'>GitHub page</a>. Issues are public, so don't put keys or personal "
-        "details in one. If you were invited, you can also ask the person who invited you.</p>"
+        + (f"<p>Questions about this policy, or to ask the operator for something above: email "
+           f"{mail}. You can also open an issue on the project's "
+           f"<a href='{contact}'>GitHub page</a>. Issues are public, so don't put keys or "
+           "personal details in one.</p>" if mail else
+           f"<p>Questions about this policy: open an issue on the project's "
+           f"<a href='{contact}'>GitHub page</a>. Issues are public, so don't put keys or personal "
+           "details in one. If you were invited, you can also ask the person who invited you.</p>") +
         f"<p class=note>The server's full source code is <a href='{source}'>public</a>, so you "
         "can check everything above against what it actually does.</p>"
     )

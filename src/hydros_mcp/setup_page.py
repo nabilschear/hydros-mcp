@@ -117,7 +117,6 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector") -> HTM
         ".shot{margin:.5rem 0 1.25rem;max-width:22.5rem}"
         ".shot>img,.sketch{display:block;max-width:100%;border:1px solid #ccc;border-radius:.5rem;"
         "box-shadow:0 1px 5px rgba(0,0,0,.15)}.shot>img{height:auto}"
-        ".shot figcaption{color:#555;font-size:.9rem;margin-top:.4rem}"
         ".sketch{box-sizing:border-box;padding:.75rem 1rem 1rem;background:#fff;font-size:.9rem}"
         ".sketch span{display:block}.sketch .line{margin:.5rem 0 .2rem}"
         ".sketch .head{display:flex;align-items:center;gap:.5rem;font-weight:700;font-size:1.05rem;"
