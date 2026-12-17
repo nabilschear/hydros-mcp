@@ -223,3 +223,14 @@ def test_the_page_says_so_when_more_keys_were_used_than_are_free(monkeypatch):
         tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": FRIEND_DEVICE})
         admin_sign_in(tc, OWNER)
         assert "That is over CoralVue's 0 free keys for a quarter." in tc.get("/admin").text
+
+
+def test_last_used_reads_as_time_ago():
+    from hydros_mcp.admin_page import _ago
+    now = 1_800_000_000
+    assert _ago(now - 5, now) == "just now"
+    assert _ago(now - 5 * 60, now) == "5 min ago"
+    assert _ago(now - 3600, now) == "1 hour ago"
+    assert _ago(now - 30 * 3600, now) == "30 hours ago"
+    assert _ago(now - 3 * 86400, now) == "3 days ago"
+    assert _ago(now + 60, now) == "just now"  # a clock a little ahead never shows a negative time

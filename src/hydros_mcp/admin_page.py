@@ -66,6 +66,19 @@ def _when(ts: int | None, tz: str) -> str:
     return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d, %Y %-I:%M %p")
 
 
+def _ago(ts: int | float, now: float | None = None) -> str:
+    """How long ago, in plain words: "just now", "5 min ago", "3 hours ago", "2 days ago"."""
+    seconds = max(0, int((time.time() if now is None else now) - ts))
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{seconds // 60} min ago"
+    if seconds < 2 * 86400:
+        hours = seconds // 3600
+        return f"{hours} hour{'' if hours == 1 else 's'} ago"
+    return f"{seconds // 86400} days ago"
+
+
 def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRequests,
                      mailer: Mailer | None = None) -> None:
     settings = tenants.settings
@@ -255,7 +268,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
                 actions.append(button("/admin/users/key/delete", csrf, "Delete key", "plain small", email=email))
             if not is_admin:
                 actions.append(button("/admin/users/remove", csrf, "Remove", "danger small", email=email))
-            last = (_when(used, tz) if used else "<span class=note>Not yet</span>") if has_key else ""
+            last = ((f"<span title='{html.escape(_when(used, tz))}'>{_ago(used)}</span>") if used
+                    else "<span class=note>Not yet</span>") if has_key else ""
             rows.append(
                 f"<tr>{cell('Google account', f'<b>{html.escape(email)}</b>' + (' <span class=pill>admin</span>' if is_admin else ''))}"
                 f"{cell('Device key', key_status(saved))}"
