@@ -492,6 +492,17 @@ class AccessRequests:
         async with self._lock:
             return (await self._load())["declined"]
 
+    async def status(self, email: str) -> str | None:
+        """Where an address's request stands: "waiting", "declined" or None (no request)."""
+        email = email.strip().lower()
+        async with self._lock:
+            data = await self._load()
+        if any(r.get("email") == email for r in data["pending"]):
+            return "waiting"
+        if any(r.get("email") == email for r in data["declined"]):
+            return "declined"
+        return None
+
     async def ask(self, raw_email: str, note: str | None = None) -> str:
         """File a request for a Google-verified address. Returns what happened:
 

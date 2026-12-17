@@ -32,6 +32,7 @@ from starlette.responses import JSONResponse
 from . import analysis, logs
 from .access import AccessRequests, AccessList, ProviderKeyStore, UsageLog
 from .admin_page import add_admin_routes
+from .app_page import add_app_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
 from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
 from .config import MCP_PATH, Settings
@@ -285,7 +286,8 @@ def create_server(
         add_admin_routes(mcp, tenants, access, requests, mailer)
         add_request_routes(mcp, settings, access, requests, signin, mailer)
         add_public_routes(mcp, settings)
-        add_guide_routes(mcp, settings, mail_on=mailer.on)
+        add_guide_routes(mcp, settings)
+        add_app_routes(mcp, tenants, access, requests, signin, mailer)
 
     async def call(fn, *args, **kwargs) -> Any:
         """Run one tool's work, log how it went and turn any failure into a plain answer.

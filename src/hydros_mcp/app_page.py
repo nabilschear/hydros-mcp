@@ -1,0 +1,448 @@
+"""The app page at /: one page that takes a person from asking to using it.
+
+Everything a person does happens here, as a step-by-step wizard:
+
+1. Ask: sign in with Google (request_page.py files a request when the
+   address isn't on the list yet).
+2. Approval: waiting, or turned down.
+3. Device key: pictures of the HYDROS app, then the box to save the key.
+4. Connect: the connector address and where each assistant keeps it.
+5. Try it: a first question and things to ask.
+
+The sign-in is remembered for SESSION_COOKIE's 30 days (`SignIn.remember`),
+so a person who comes back lands on their own step. The cookie only says who
+Google verified; the allow-list, the saved key and admin rights are read
+afresh on every request. Admins also see an Admin tab (admin_page.py).
+
+Signed out, the page is the server's public home page (Google's Branding page
+needs one): what it is, the sign-in button, and links to the privacy policy
+and the source.
+
+/setup, /request and /guide are kept as addresses (old links, emails, the
+error message a tool gives) and lead here. Saving, deleting and signing out
+post to /setup/key, /setup/key/delete and /setup/logout.
+
+The page never shows a saved key back, never logs one, and only accepts a key
+after one read-only call to HYDROS succeeds with it. It never changes anything
+on a controller, whatever access the key has. What it says comes from fixed
+words and codes, never from text in the address.
+"""
+
+from __future__ import annotations
+
+import html
+import logging
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import urlencode
+
+from starlette.requests import Request
+from starlette.responses import RedirectResponse, Response
+
+from .access import MAX_NOTE, AccessList, AccessRequests
+from .guide_page import (NO_KEY_YET, READ_ONLY_KEY, THINGS_TO_TRY, TRY_SKETCH, addresses, changes_section,
+                         connect_table, connector_sketch, key_slides)
+from .hydros import HydrosError
+from .mailer import Mailer
+from .public_pages import ASSISTANTS, MARKS, TITLE, UNOFFICIAL, _source_links, contact_link
+from .request_page import (CLOSED, DECLINED, NOTE_LABEL, ON_THE_LIST, OUTCOMES, OUTCOMES_WITH_MAIL, REQUEST_PATH,
+                           WAITING)
+from .setup_page import _HEADERS, OLD_SESSION_COOKIE, SignIn, read_form, render, tabs
+from .tenants import Tenants, check_device_key_format, known_access
+
+log = logging.getLogger(__name__)
+
+SIGN_IN_BUTTON = "Sign in with Google"
+ASK_BUTTON = "Ask for access"
+SAVE_BUTTON = "Save key"
+DELETE_BUTTON = "Delete my key"
+SAVED_NOTE = "Saved! Your assistant can read your controller now."
+KEY_REFUSED = "HYDROS didn't accept that key with this server's provider."
+SESSION_EXPIRED = "Your session expired."
+NOT_ON_LIST = "This Google account isn't on the list yet."
+
+# The wizard's steps: (id, label, icon).
+STEPS = (
+    ("ask", "Ask", "ask"),
+    ("approve", "Approval", "wait"),
+    ("key", "Device key", "key"),
+    ("connect", "Connect", "plug"),
+    ("try", "Try it", "spark"),
+)
+_LABEL = {sid: label for sid, label, _ in STEPS}
+
+# Simple line icons drawn in the page itself (24x24, stroke only).
+_ICONS = {
+    "ask": "<circle cx='9' cy='8' r='4'/><path d='M2 21c0-4 3-6 7-6s7 2 7 6M19 7v6M16 10h6'/>",
+    "wait": "<path d='M6 3h12M6 21h12M7 3c0 5 10 6 10 9s-10 4-10 9M17 3c0 5-10 6-10 9s10 4 10 9'/>",
+    "key": "<circle cx='7.5' cy='12' r='4.5'/><path d='M12 12h10M18 12v4M21 12v3'/>",
+    "plug": "<path d='M9 2v5M15 2v5M5 7h14v4a7 7 0 0 1-14 0zM12 18v4'/>",
+    "spark": "<path d='M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3 3M16 16l3 3M5 19l3-3M16 8l3-3'/>",
+    "check": "<path d='M5 12.5l4.5 4.5L19 7'/>",
+    "x": "<path d='M6 6l12 12M18 6L6 18'/>",
+    "chat": "<path d='M4 5h16v11H10l-5 4v-4H4z'/><path d='M8 9h8M8 12h5'/>",
+    "eye": "<path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/>",
+    "shield": "<path d='M12 2l8 3v6c0 5.5-3.5 9-8 11-4.5-2-8-5.5-8-11V5z'/><path d='M8.5 12l2.5 2.5 4.5-5'/>",
+    "wave": "<path d='M2 9c3 0 3-2 5-2s2 2 5 2 3-2 5-2 3 2 5 2M2 15c3 0 3-2 5-2s2 2 5 2 3-2 5-2 3 2 5 2'/>",
+}
+
+
+def icon(name: str, size: int = 24, cls: str = "ic") -> str:
+    return (f"<svg class='{cls}' viewBox='0 0 24 24' width={size} height={size} aria-hidden=true fill=none "
+            f"stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round>"
+            f"{_ICONS[name]}</svg>")
+
+
+def stepper(current: str, done: set[str], open_steps: set[str]) -> str:
+    """The row of steps at the top: done ones ticked, the current one lit."""
+    items = []
+    for n, (sid, label, _) in enumerate(STEPS, 1):
+        state = "now" if sid == current else "done" if sid in done else ""
+        dot = icon("check", 16) if sid in done and sid != current else str(n)
+        inner = f"<span class=dot>{dot}</span><span class=lbl>{label}</span>"
+        if sid in open_steps and sid != current:
+            inner = f"<a href='/?step={sid}'>{inner}</a>"
+        aria = " aria-current=step" if sid == current else ""
+        items.append(f"<li class='{state}'{aria}>{inner}</li>")
+    return f"<ol class=stepper>{''.join(items)}</ol>"
+
+
+def panel(name: str, title: str, body: str, tone: str = "") -> str:
+    """One step's card: a big icon, a short title, then the step itself."""
+    return (f"<section class='card step {tone}'><div class=hero>{icon(name, 40, 'big')}"
+            f"<h2>{title}</h2></div>{body}</section>")
+
+
+# What a saved key was seen to allow (DeviceKeyStore.note_access), as a short badge.
+_ACCESS_PILL = {
+    "write": "<span class='pill good'>can make changes</span>",
+    "read": "<span class=pill>read only</span>",
+    None: "",
+}
+
+# Messages after a redirect, by code.
+_NOTES = {
+    "saved": ("ok", SAVED_NOTE),
+    "deleted": ("ok", "Your device key is deleted from this server."),
+}
+
+
+def _banner(kind: str, words: str) -> str:
+    return f"<p class={kind}>{words}</p>"
+
+
+def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRequests,
+                   signin: SignIn, mailer: Mailer | None = None) -> None:
+    settings = tenants.settings
+    a = addresses(settings)
+    source, issues = _source_links(settings)
+    mail_on = bool(mailer and mailer.on)
+    outcomes = OUTCOMES_WITH_MAIL if mail_on else OUTCOMES
+
+    def footer() -> str:
+        contact = contact_link(settings)
+        return (
+            "<footer class=foot><a href='/privacy'>Privacy</a>"
+            f"<a href='{source}'>Source code</a>"
+            + (f"<span>Contact: {contact}</span>" if contact else "")
+            + f"</footer><p class='note center'>{MARKS}</p>"
+        )
+
+    def note_box(label: str) -> str:
+        return (f"<details class=note-box><summary>{label}</summary>"
+                f"<input id=n type=text name=note autocomplete=off maxlength={MAX_NOTE} "
+                "aria-label='Note for the owner' placeholder='Who you are, or how you heard about this'>"
+                "</details>")
+
+    # ------------------------------------------------------------ signed out
+
+    def signed_out(top: str = "") -> str:
+        if settings.write_tools:
+            safe = ("Read only, unless you choose", "Your key decides. Changes only when you ask.")
+        else:
+            safe = ("Read only", "It can't change anything on your controller.")
+        tiles = (
+            ("chat", "Ask about your tank", f"{ASSISTANTS} can read your HYDROS controller."),
+            ("wave", "Live and past data", "Readings, history, run times and the event log."),
+            ("shield", safe[0], safe[1]),
+        )
+        return (
+            top +
+            "<section class='card welcome'>"
+            "<p class=lead>Talk to your reef tank.</p>"
+            "<p>Hydros MCP connects a CoralVue HYDROS controller to your AI assistant, through "
+            "CoralVue's official API.</p>"
+            "<ul class=tiles>"
+            + "".join(f"<li>{icon(i, 28, 'big')}<b>{t}</b><span>{d}</span></li>" for i, t, d in tiles)
+            + "</ul>"
+            f"<form method=post action='{REQUEST_PATH}/login' class=go>"
+            f"<button type=submit class=wide>{SIGN_IN_BUTTON}</button>"
+            + note_box("New here? Add a note for the owner") +
+            "</form>"
+            "<p class='note center'>New here? Signing in asks the owner to add you. "
+            "Google shares only your email address.</p>"
+            "</section>"
+            "<section class=card><h2>How it works</h2><ol class=mini>"
+            + "".join(f"<li>{icon(ic, 22)}<span>{label}</span></li>" for _, label, ic in STEPS)
+            + "</ol></section>"
+            + UNOFFICIAL.replace("<p>", "<p class='note center'>", 1)
+            + footer()
+        )
+
+    # ------------------------------------------------------------ the steps
+
+    def ask_step(top: str) -> str:
+        return top + panel("ask", "Ask to join", (
+            f"<p class=center>{NOT_ON_LIST} This is a small private server, so the owner lets "
+            "people in.</p>"
+            f"<form method=post action='{REQUEST_PATH}/login' class=go>"
+            f"<button type=submit class=wide>{ASK_BUTTON}</button>"
+            + note_box(NOTE_LABEL) +
+            "</form>"
+            "<p class='note center'>Google will ask which account to use. Pick this one.</p>"
+        ))
+
+    def waiting_step(top: str) -> str:
+        then = ("You'll get an email when it's looked at." if mail_on else
+                "Come back any time. You'll stay signed in on this browser.")
+        return top + panel("wait", WAITING, (
+            f"<p class=center>{then}</p>"
+            "<div class=next>" + icon("key", 22) +
+            "<span>Next you'll make a device key in the HYDROS app. Nothing to do yet.</span></div>"
+        ))
+
+    def declined_step() -> str:
+        contact = contact_link(settings)
+        return panel("x", DECLINED, (
+            "<p class=center>If that seems wrong, "
+            + (f"email {contact}." if contact else "talk to the person who runs this server.")
+            + "</p>"
+        ), "bad")
+
+    def key_form(csrf: str, saved: bool) -> str:
+        return (
+            "<form method=post action='/setup/key' class=keybox>"
+            f"<input type=hidden name=csrf value='{csrf}'>"
+            f"<label for=k>{'Paste a new key' if saved else 'Paste your key'}</label>"
+            "<div class=add><input id=k type=password name=device_key autocomplete=off required "
+            f"minlength=8 maxlength=512><button type=submit>{SAVE_BUTTON}</button></div>"
+            "<p class=note>Checked with one read, then stored encrypted. Never shown again.</p>"
+            "</form>"
+        )
+
+    def access_choice() -> str:
+        if not settings.write_tools:
+            return ("<p class=tip>" + icon("eye", 20) + "<span>Choose <b>Read only</b>. "
+                    "That's all this server uses.</span></p>")
+        return (
+            "<div class=choice>"
+            f"<div>{icon('eye', 28, 'big')}<b>Read only</b><span>Look, never change. "
+            "The safe pick.</span></div>"
+            f"<div>{icon('spark', 28, 'big')}<b>Read &amp; write</b><span>Also change outputs and "
+            "modes, only when you ask.</span></div>"
+            "</div>"
+            "<details><summary>What can write access do?</summary>"
+            + changes_section(settings) + "</details>"
+        )
+
+    def key_step(csrf: str, saved: dict[str, Any] | None, top: str) -> str:
+        if saved:
+            return top + panel("key", "Your device key", saved_key(csrf, saved) + (
+                "<details><summary>Replace it</summary>" + key_slides(settings) + access_choice()
+                + key_form(csrf, True) + "</details>"
+                f"<p class=center><a class=btn href='/?step=connect'>Next: connect {icon('plug', 18)}</a></p>"
+            ))
+        return top + panel("key", "Make a device key", (
+            f"<p class=center>{ON_THE_LIST} Now make a key in the HYDROS app. Swipe through:</p>"
+            + key_slides(settings) + access_choice() + key_form(csrf, False)
+        ))
+
+    def saved_key(csrf: str, saved: dict[str, Any]) -> str:
+        when = datetime.fromtimestamp(int(saved.get("savedAt", 0)), timezone.utc).strftime("%b %-d, %Y")
+        name = html.escape(str(saved.get("deviceName") or "your controller"))
+        pill = _ACCESS_PILL[known_access(saved)] if settings.write_tools else ""
+        return (
+            f"<div class=saved>{icon('check', 22)}<span><b>{name}</b> {pill}"
+            f"<span class=note>Saved {when}</span></span>"
+            "<form method=post action='/setup/key/delete' class=inline>"
+            f"<input type=hidden name=csrf value='{csrf}'>"
+            f"<button type=submit class='danger small'>{DELETE_BUTTON}</button></form></div>"
+        )
+
+    def connect_step() -> str:
+        return panel("plug", "Add Hydros to your assistant", (
+            "<p class=center>Make a custom connector named <b>Hydros</b> with this address:</p>"
+            f"<p class=address><code>{a['connector']}</code></p>"
+            + connector_sketch(a["connector"]) +
+            "<ol class=mini-steps>"
+            "<li>Leave any client ID or secret empty.</li>"
+            "<li>Connect, then sign in with <b>this same Google account</b>.</li>"
+            "<li>Check that the page names your assistant, then allow it.</li>"
+            "</ol>"
+            "<details><summary>Where is it in my assistant?</summary>" + connect_table() +
+            "<p class=note>Menus change. If yours looks different, look for connectors, apps or MCP "
+            "in its settings. Only Claude has been tried from start to finish so far.</p></details>"
+            f"<p class=center><a class=btn href='/?step=try'>Done: try it {icon('spark', 18)}</a></p>"
+        ))
+
+    def try_step(used: bool) -> str:
+        chips = "".join(f"<li>&ldquo;{html.escape(q)}&rdquo;</li>" for q in THINGS_TO_TRY)
+        lead = ("You're all set." if used else
+                "In a new chat, ask your assistant:")
+        return panel("spark", "Ask your tank anything", (
+            f"<p class=center>{lead}</p>" + TRY_SKETCH +
+            f"<h3>More to try</h3><ul class=chips>{chips}</ul>"
+        ), "good" if used else "")
+
+    def help_box() -> str:
+        rows = [
+            (f"Your assistant says &ldquo;{NO_KEY_YET}&rdquo;",
+             "You signed in to the connector with another Google account. Use this one."),
+            ("Your assistant can't connect, or keeps asking you to sign in",
+             "Check the address, then remove the connector and add it again."),
+            ("Your assistant isn't in the list", "Ask the person who runs this server to add it."),
+        ]
+        if settings.write_tools:
+            rows.insert(1, (f"Your assistant says &ldquo;{READ_ONLY_KEY}&rdquo;",
+                            "Your key is Read only. Save a Read &amp; write key to allow changes."))
+        body = "".join(f"<tr><th>{q}</th><td>{fix}</td></tr>" for q, fix in rows)
+        return f"<details class=help><summary>Something not working?</summary><table class=where>{body}</table></details>"
+
+    # ------------------------------------------------------------ the page
+
+    async def page_for(request: Request, session: dict[str, Any] | None, top: str = "",
+                       status: int = 200) -> Response:
+        if session is None:
+            outcome = request.query_params.get("r", "")
+            if outcome in outcomes and not top:
+                top = _banner(*outcomes[outcome])
+            return render(signed_out(top), status, TITLE)
+        email = str(session["email"])
+        csrf = signin.csrf(session)
+        is_admin = access.is_admin(email)
+        bar = (
+            "<div class=me><span>" + html.escape(email) + "</span>"
+            "<form method=post action='/setup/logout' class=inline>"
+            f"<input type=hidden name=csrf value='{csrf}'>"
+            "<button type=submit class='plain small'>Sign out</button></form></div>"
+        )
+        msg = request.query_params.get("msg", "")
+        if not top and msg in _NOTES:
+            top = _banner(*_NOTES[msg])
+        outcome = request.query_params.get("r", "")
+        if not top and outcome in outcomes:
+            top = _banner(*outcomes[outcome])
+
+        if not await access.is_allowed(email):
+            state = await requests.status(email)
+            if state == "waiting":
+                body = stepper("approve", {"ask"}, set()) + waiting_step(top)
+            elif state == "declined":
+                body = stepper("approve", {"ask"}, set()) + top + declined_step()
+            else:
+                if not top and not await requests.is_open():
+                    top = _banner("err", f"<b>{CLOSED}</b>")
+                body = stepper("ask", set(), set()) + ask_step(top)
+            return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer(), status, TITLE)
+
+        saved = await tenants.keys.get(email) if tenants.keys else None
+        used = bool(saved) and (await tenants.usage.last_used(email)) is not None
+        if not saved:
+            current, done, open_steps = "key", {"ask", "approve"}, {"key"}
+        else:
+            current = "try" if used else "connect"
+            done = {"ask", "approve", "key"} | ({"connect", "try"} if used else set())
+            open_steps = {"key", "connect", "try"}
+        wanted = request.query_params.get("step", "")
+        if wanted in open_steps:
+            current = wanted
+        if current == "key":
+            step = key_step(csrf, saved, top)
+        elif current == "connect":
+            step = top + connect_step()
+        else:
+            step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + (
+                "<p class=center><a href='/?step=key'>Replace it</a> &middot; "
+                "<a href='/?step=connect'>Add to another assistant</a></p>"))
+        body = stepper(current, done, open_steps) + step
+        return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer(), status, TITLE)
+
+    async def current_user(request: Request) -> dict[str, Any] | None:
+        session = signin.session(request)
+        if not session or not await access.is_allowed(str(session["email"])):
+            return None
+        return session
+
+    def home(**query: str) -> RedirectResponse:
+        target = "/" + (f"?{urlencode(query)}" if query else "")
+        return RedirectResponse(target, status_code=303, headers=_HEADERS)
+
+    def expired() -> Response:
+        return render(f"<p class=err>{SESSION_EXPIRED} <a href='/'>Start again</a>.</p>", 403, TITLE)
+
+    @mcp.custom_route("/", methods=["GET"])
+    async def app_home(request: Request) -> Response:
+        resp = await page_for(request, signin.session(request))
+        if request.cookies.get(OLD_SESSION_COOKIE):
+            resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
+        return resp
+
+    @mcp.custom_route("/setup", methods=["GET"])
+    async def setup_home(request: Request) -> Response:
+        # Old links and the tools' "save a key at /setup" message: it all happens on / now.
+        msg = request.query_params.get("msg", "")
+        return home(msg=msg) if msg in _NOTES else home()
+
+    @mcp.custom_route("/setup/key", methods=["POST"])
+    async def setup_save_key(request: Request) -> Response:
+        user = await current_user(request)
+        form = await read_form(request)
+        if user is None or form is None or not signin.csrf_ok(request, user, form):
+            return expired()
+        email = str(user["email"])
+        device_key = form.get("device_key", "").strip()
+        problem = check_device_key_format(device_key)
+        if problem is None:
+            try:
+                name = await tenants.check_key(device_key)
+                # HYDROS answered for this key, so CoralVue counts it this quarter.
+                await tenants.usage.checked(email, device_key)
+            except HydrosError as exc:
+                problem = (
+                    f"{KEY_REFUSED} Check that you picked this server's provider when you made "
+                    "the key, and that it wasn't revoked."
+                    if exc.status in (401, 403) else
+                    "Couldn't check the key with HYDROS just now. Try again in a minute."
+                )
+        if problem is None and not await tenants.room_for_new_key(email, access):
+            problem = (
+                f"This server has reached its limit of {settings.max_device_keys} saved device keys, "
+                "so it can't take a new one. Ask the server's owner."
+            )
+        if problem:
+            return await page_for(request, user, _banner("err", html.escape(problem)), 400)
+        await tenants.usage.keep(email, await tenants.keys.get(email))
+        await tenants.keys.put(email, device_key, name)
+        log.info("A user saved a device key")
+        return home(msg="saved", step="connect")
+
+    @mcp.custom_route("/setup/key/delete", methods=["POST"])
+    async def setup_delete_key(request: Request) -> Response:
+        user = await current_user(request)
+        form = await read_form(request)
+        if user is None or form is None or not signin.csrf_ok(request, user, form):
+            return expired()
+        email = str(user["email"])
+        await tenants.usage.keep(email, await tenants.keys.get(email))
+        await tenants.keys.delete(email)
+        log.info("A user deleted their device key")
+        return home(msg="deleted")
+
+    @mcp.custom_route("/setup/logout", methods=["POST"])
+    async def setup_logout(request: Request) -> Response:
+        session = signin.session(request)
+        form = await read_form(request)
+        if session is None or form is None or not signin.csrf_ok(request, session, form):
+            return home()
+        return signin.forget(home())
+

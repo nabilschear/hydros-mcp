@@ -6,7 +6,7 @@ nothing done on this page can make someone else an admin.
 
 What it can do:
 * add and remove Google accounts on the allow-list (takes effect at once);
-* approve or turn down the requests made on the request page (/request), stop
+* approve or turn down the requests made from the app page (/), stop
   and start taking them, and forget an address that was turned down;
 * see, for each person, whether a device key is saved and when that key was
   last used, and how many keys were used this quarter (what CoralVue bills by);
@@ -48,7 +48,8 @@ from .access import (
 )
 from .hydros import HydrosError
 from .mailer import Mailer
-from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, origin_ok, read_form, render
+from .setup_page import (_HEADERS, ADMIN_COOKIE, OLD_SESSION_COOKIE, SESSION_COOKIE, admin_signer, origin_ok,
+                         read_form, render, tabs)
 from .tenants import Tenants, known_access
 
 log = logging.getLogger(__name__)
@@ -135,8 +136,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         "keydeleted": "<p class=ok>Their saved device key is deleted.</p>",
         "provider": "<p class=ok>New provider key saved. Tools use it from now on.</p>",
         "providerreset": "<p class=ok>Back to the provider key in Secret Manager.</p>",
-        "approved": "<p class=ok>Approved. They can set up now; the request page tells them so "
-                    "the next time they check.</p>",
+        "approved": "<p class=ok>Approved. They can set up now; the app shows them the next step "
+                    "when they come back.</p>",
         "declined": "<p class=ok>Turned down. That account can't ask again unless you forget it below.</p>",
         "forgotten": "<p class=ok>Forgotten. That account can ask again.</p>",
         "requestsoff": "<p class=ok>The request page has stopped taking requests.</p>",
@@ -152,7 +153,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     errors = {
         "notlisted": "That account isn't on the list.",
         "admin": "Admins are set in ADMIN_EMAILS on the Cloud Run service and can't be removed here.",
-        "nodevice": "Save your own device key on the setup page first, so the new provider key can be "
+        "nodevice": "Save your own device key on the Setup tab first, so the new provider key can be "
                     "checked against your controller.",
         "refused": "HYDROS didn't accept that provider key with your device key. A device key only works "
                    "with the provider it was made for, so you may need a new device key for this provider.",
@@ -167,13 +168,15 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     async def admin_home(request: Request) -> Response:
         admin = current_admin(request)
         if admin is None:
-            return page("<section class=card><p>Sign in with an admin Google account.</p>"
-                        "<p><a class=btn href='/admin/login'>Sign in with Google</a></p></section>")
+            return page(tabs("admin") + "<section class=card><p>Admin needs a fresh Google sign-in "
+                        "every hour.</p><p><a class=btn href='/admin/login'>Sign in with Google</a></p>"
+                        "</section>")
         csrf = csrf_of(admin)
         me = str(admin["email"])
         msg = request.query_params.get("msg", "")
         err = request.query_params.get("err", "")
         parts = [
+            tabs("admin"),
             f"<div class=bar><p class=note>Signed in as <b>{html.escape(me)}</b></p>"
             + button("/admin/logout", csrf, "Sign out", "plain small") + "</div>",
             messages.get(msg, ""),
@@ -474,5 +477,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         got = await checked(request)
         resp = back()
         if not isinstance(got, Response):
+            # One sign-in opens both tabs, so signing out of one signs out of both.
             resp.delete_cookie(ADMIN_COOKIE, path="/admin")
+            resp.delete_cookie(SESSION_COOKIE, path="/")
+            resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
         return resp

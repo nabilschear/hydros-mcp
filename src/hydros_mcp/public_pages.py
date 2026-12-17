@@ -1,11 +1,12 @@
-"""Public pages: a home page at / and a privacy policy at /privacy.
+"""The privacy policy at /privacy, and words the app page (/) shares.
 
-Google asks for both before an OAuth sign-in app can be published (Google
-Auth Platform > Branding: "Application home page" and "Application privacy
-policy link"). They have to be on an authorized domain, so the server serves
-them itself on its own Cloud Run address.
+Google asks for a home page and a privacy policy before an OAuth sign-in app
+can be published (Google Auth Platform > Branding: "Application home page" and
+"Application privacy policy link"). They have to be on an authorized domain,
+so the server serves them itself on its own Cloud Run address. The home page
+is the app page (app_page.py) as a signed-out visitor sees it.
 
-Both pages are static: no sign-in, no cookies, nothing read from the request.
+The privacy page is static: no sign-in, no cookies, nothing read from the request.
 Keep the privacy policy in step with what the code stores and does; if you
 change what's kept (auth.py, tenants.py, access.py) or what the server can do
 on a controller (the write tools in server.py), update it and POLICY_UPDATED.
@@ -64,54 +65,6 @@ def contact_link(settings: Settings) -> str:
     return f"<a href='mailto:{address}'>{address}</a>"
 
 
-def home_body(settings: Settings) -> str:
-    source, _ = _source_links(settings)
-    mail = contact_link(settings)
-    if settings.write_tools:
-        what = (
-            "<p>Hydros MCP is a connector between a CoralVue HYDROS reef aquarium controller "
-            f"and an AI assistant ({ASSISTANTS}). It lets your assistant look at a tank's live "
-            "readings, logged history, output "
-            "run times and event log through CoralVue's official HYDROS API, so you can ask "
-            "questions like &ldquo;why is my water change taking so long?&rdquo;</p>"
-            "<p>With a <b>Read only</b> HYDROS device key it is read-only: it can't change "
-            "anything on the controller. If you choose to make your device key with write "
-            "access, your assistant can "
-            f"also, when you ask it to, {_CAN_CHANGE}. It can't change "
-            "schedules or settings.</p>"
-        )
-        key = "HYDROS device key (read-only unless they choose write access)"
-    else:
-        what = (
-            "<p>Hydros MCP is a <b>read-only</b> connector between a CoralVue HYDROS reef "
-            f"aquarium controller and an AI assistant ({ASSISTANTS}). It lets your assistant "
-            "look at a tank's live readings, "
-            "logged history, output run times and event log through CoralVue's official "
-            "HYDROS API, so you can ask questions like &ldquo;why is my water change taking so "
-            "long?&rdquo; It can't change outputs, modes or settings on the controller.</p>"
-        )
-        key = "read-only HYDROS device key"
-    return (
-        what + UNOFFICIAL +
-        "<p>This copy is run by an individual reef keeper for their own tank and a few people "
-        "they invite. Only Google accounts on its allow-list can use it; if you have a HYDROS "
-        "controller you can <a href='/request'>ask for access</a>. It isn't made or run "
-        "by CoralVue, Google or the maker of any assistant.</p>"
-        "<h2>Links</h2><ul>"
-        "<li><a href='/request'>Ask for access</a>: sign in with Google to ask the person who "
-        "runs this server to add you, and see where your request stands.</li>"
-        "<li><a href='/guide'>Setup guide</a>: step by step, from asking for access to asking "
-        "your assistant about your tank.</li>"
-        "<li><a href='/privacy'>Privacy policy</a></li>"
-        "<li><a href='/setup'>Setup page</a>: people on the list sign in here to save their own "
-        f"{key}.</li>"
-        f"<li><a href='{source}'>Source code</a>: the whole server is open source.</li>"
-        + (f"<li>Contact: {mail}</li>" if mail else "") +
-        "</ul>"
-        f"<p class=note>{MARKS}</p>"
-    )
-
-
 def privacy_body(settings: Settings) -> str:
     source, contact = _source_links(settings)
     mail = contact_link(settings)
@@ -161,8 +114,7 @@ def privacy_body(settings: Settings) -> str:
         "<li><b>Your email address.</b> Google sign-in asks only for your email address "
         "(the <code>openid</code> and <code>email</code> scopes), which is checked against the "
         "list of accounts the operator allowed. That list of addresses is stored encrypted.</li>"
-        "<li><b>Your request for access</b>, if you make one on the <a href='/request'>request "
-        "page</a>: your email address as Google gave it, the note you typed (if any) and the "
+        "<li><b>Your request for access</b>, if you make one on the <a href='/'>app page</a>: your email address as Google gave it, the note you typed (if any) and the "
         "time, stored encrypted and shown only to the operator. Approving it moves your "
         "address onto the list and deletes the note. A request nobody answers is deleted after "
         "30 days. If it is turned down, your address is kept for 90 days, without the note, "
@@ -171,7 +123,7 @@ def privacy_body(settings: Settings) -> str:
         "assistant registers with the server (its name and the address your sign-in returns "
         "to) and gets tokens to call it; the tokens Google issues for your sign-in "
         "are kept with them. All of this is stored encrypted and expires on its own.</li>"
-        "<li><b>Your HYDROS device key</b>, if you save one on the setup page, with your "
+        "<li><b>Your HYDROS device key</b>, if you save one on this site, with your "
         "controller's name, the date you saved it and, once you have asked for a change, "
         "whether HYDROS showed the key to be read only or able to make changes. "
         "It's stored encrypted, filed under a "
@@ -182,10 +134,12 @@ def privacy_body(settings: Settings) -> str:
         "used in a quarter. A fingerprint can't be turned back into a key.</li>"
         "<li><b>A short-lived HYDROS session</b> for your controller, stored encrypted until "
         "it expires, so the server doesn't have to open a new one on every question.</li>"
-        "<li><b>Cookies</b>, only to keep you signed in to the setup page (up to 8 hours) or "
-        "the operator's admin page (up to 1 hour) and to finish a sign-in (up to 10 minutes; on "
-        "the request page this one also holds your note while you sign in; the note is not sent to Google). No analytics, "
-        "advertising or tracking cookies.</li>"
+        "<li><b>Cookies</b>, only to keep you signed in on this site (up to 30 days, so the "
+        "page shows where you are when you come back; signing out removes it), to keep the "
+        "operator signed in to the admin page (up to 1 hour), and to finish a sign-in (up to 10 "
+        "minutes; when you ask for access this one also holds your note while you sign in; the "
+        "note is not sent to Google). The sign-in cookie holds your email address and is signed "
+        "so it can't be changed. No analytics, advertising or tracking cookies.</li>"
         "</ul>"
         "<p>Stored data lives in Google Cloud (Firestore), encrypted with a key only this server "
         "holds. The logs (kept by Google Cloud) record each request's time, page and IP "
@@ -222,7 +176,7 @@ def privacy_body(settings: Settings) -> str:
         f"stores. {limit}</p>"
 
         "<h2>Deleting your data</h2><ul>"
-        "<li>Delete your saved device key yourself on the <a href='/setup'>setup page</a>.</li>"
+        "<li>Delete your saved device key yourself on the <a href='/'>app page</a>.</li>"
         "<li>A request for access that is still waiting, or was turned down: ask the operator "
         "to delete it, or wait for it to be deleted as described above.</li>"
         "<li>Ask the operator to remove your account. That deletes your allow-list entry, your "
@@ -249,12 +203,7 @@ def privacy_body(settings: Settings) -> str:
 
 
 def add_public_routes(mcp, settings: Settings) -> None:
-    home = home_body(settings)
     privacy = privacy_body(settings)
-
-    @mcp.custom_route("/", methods=["GET"])
-    async def home_page(_: Request) -> Response:
-        return render(home, title=TITLE)
 
     @mcp.custom_route("/privacy", methods=["GET"])
     async def privacy_page(_: Request) -> Response:
