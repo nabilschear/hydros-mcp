@@ -17,6 +17,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. Pictures and sketches carry alt text and no caption. The setup page, add-the-connector and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of an assistant's own screen. Step 4's table (`CONNECT`) says where each assistant keeps its "add a connector" screen; the setup page sketches use the quoted words, so `QUOTED` catches a change
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
 - `src/hydros_mcp/request_page.py`: the public /request page, where someone not on the list asks for access by signing in with Google; it borrows the setup page's sign-in (`SignIn` in `setup_page.py`) and files the request in `AccessRequests`
+- `src/hydros_mcp/mailer.py`: the optional emails to people who ask for access (received, approved, declined), sent through Gmail; off unless `MAIL_FROM` and `MAIL_APP_PASSWORD` are set
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, requests for access, replacement provider key, last-used times and which keys were used each quarter (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
@@ -27,6 +28,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
+- `tests/test_mail.py`: the access emails (off by default, only to verified addresses, Gmail over checked TLS, failures logged without details)
 - `tests/test_requests.py`: request page tests (only a Google-verified address can ask, the limits, approve and decline on the admin page, what is stored and logged)
 - `tests/test_public_pages.py`: home and privacy page tests
 - `tests/test_clients.py`: sign-in return addresses (every known assistant gets through with what it sends, strangers and look-alikes don't, a loose extra address stops the server)
@@ -191,11 +193,22 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   `OUTCOMES`, the note goes through `clean_note` and is escaped where it is
   shown, and the caps in `access.py` (`MAX_PENDING`, `NEW_PER_HOUR`,
   `MAX_NOTE`, the 30 and 90 days) stay in step with the privacy page and
-  `docs/sharing.md`. The page sends no mail: it logs `access_request` with
-  a count only, and an alert in the owner's project does the emailing, so
-  no mail service, address or password is ever needed in this repo.
-  Approve works only for an address that is waiting and only while there is
-  room under `MAX_DEVICE_KEYS`.
+  `docs/sharing.md`. The owner hears of a request through `access_request`
+  (a count only) and an alert in the owner's project. Approve works only for
+  an address that is waiting and only while there is room under
+  `MAX_DEVICE_KEYS`.
+- **Mail to people who ask is narrow and optional.** `mailer.py` sends at
+  most three kinds (request received, approved, declined), only when
+  `MAIL_FROM` and `MAIL_APP_PASSWORD` are both set, only to the address
+  Google verified for a waiting or new request, and once per event. The host
+  is fixed to smtp.gmail.com:587 with checked STARTTLS before login; don't
+  make it a setting. Nothing a visitor types (the note included) goes into a
+  mail or its headers. A send never raises into a page: it returns "sent",
+  "failed" or "off", and the `mail` log line holds the kind, the result and
+  an error class name only. The app password and the addresses never go in
+  the repo or a log. If what is mailed changes, update the privacy page
+  (`POLICY_UPDATED`), `docs/sharing.md` and the request page and guide
+  wording (`OUTCOMES_WITH_MAIL`, `guide_body`).
 - **The sign-in's return addresses are a closed list.** A sign-in code goes
   only to an address in `clients.py` (`KNOWN`, `THIS_COMPUTER`) or one the
   owner set in `EXTRA_REDIRECT_URIS`; never pass `None` (which accepts any

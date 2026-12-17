@@ -38,6 +38,7 @@ from .config import MCP_PATH, Settings
 from .guide_page import add_guide_routes
 from .hydros import MODE_KEY, READ_ONLY_KEY_MESSAGE, HydrosClient, HydrosError, check_command, now_ms
 from .public_pages import add_public_routes
+from .mailer import Mailer
 from .request_page import add_request_routes
 from .setup_page import add_setup_routes
 from .tenants import DeviceKeyStore, Tenants, known_access
@@ -280,10 +281,11 @@ def create_server(
     if signed_in:
         add_brand_routes(mcp)
         signin = add_setup_routes(mcp, tenants, access, transport=transport)
-        add_admin_routes(mcp, tenants, access, requests)
-        add_request_routes(mcp, settings, access, requests, signin)
+        mailer = Mailer(settings)
+        add_admin_routes(mcp, tenants, access, requests, mailer)
+        add_request_routes(mcp, settings, access, requests, signin, mailer)
         add_public_routes(mcp, settings)
-        add_guide_routes(mcp, settings)
+        add_guide_routes(mcp, settings, mail_on=mailer.on)
 
     async def call(fn, *args, **kwargs) -> Any:
         """Run one tool's work, log how it went and turn any failure into a plain answer.

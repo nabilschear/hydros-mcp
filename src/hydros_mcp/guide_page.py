@@ -294,7 +294,7 @@ def _changes_section(settings: Settings) -> str:
     )
 
 
-def guide_body(settings: Settings) -> str:
+def guide_body(settings: Settings, mail_on: bool = False) -> str:
     a = addresses(settings)
     _, contact = _source_links(settings)
     mail = contact_link(settings)
@@ -348,9 +348,12 @@ def guide_body(settings: Settings) -> str:
         "<li><b>Get on the list.</b>"
         f"<p>Open the <a href='{REQUEST_PATH}'>request page</a>, add a note if you like, and "
         f"press <b>{ASK_BUTTON}</b>. Use the same Google account in every step.</p>"
-        + _request_sketch() +
-        f"<p>You'll see &ldquo;{SENT}&rdquo; No email comes, so check back: press the same "
-        f"button again. Once it says &ldquo;{ON_THE_LIST}&rdquo; go to step 2.</p></li>"
+        + _request_sketch()
+        + (f"<p>You'll see &ldquo;{SENT}&rdquo; and get an email saying so. You'll get another "
+           "email once you're approved, with a link back here. Then go to step 2.</p></li>"
+           if mail_on else
+           f"<p>You'll see &ldquo;{SENT}&rdquo; No email comes, so check back: press the same "
+           f"button again. Once it says &ldquo;{ON_THE_LIST}&rdquo; go to step 2.</p></li>") +
         "<li><b>Make a device key in the HYDROS app.</b> If you have a collective, one key "
         "covers the whole thing. If you have a single controller, the key covers that one."
         "<p>On the app's main screen open the menu at the top right and tap "
@@ -448,8 +451,8 @@ def guide_body(settings: Settings) -> str:
     )
 
 
-def add_guide_routes(mcp, settings: Settings) -> None:
-    guide = guide_body(settings)
+def add_guide_routes(mcp, settings: Settings, mail_on: bool = False) -> None:
+    guide = guide_body(settings, mail_on)
 
     @mcp.custom_route(GUIDE_PATH, methods=["GET"])
     async def guide_page(_: Request) -> Response:

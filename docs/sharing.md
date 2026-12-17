@@ -106,8 +106,8 @@ On the admin page, *Access requests* lists who is waiting, with the note
 (shown as plain text) and when they asked:
 
 - **Approve** puts the address on the list at once and deletes the request.
-  Tell the person they are in and send them the setup guide; the server
-  sends no mail to them. Approve waits while every device key is in use
+  With [email set up](#emails-to-the-person-who-asked) the server emails them
+  the setup guide; without it, tell them yourself. Approve waits while every device key is in use
   (`MAX_DEVICE_KEYS`), because that person couldn't save a key.
 - **Decline** deletes the request and its note and keeps the address under
   *Turned down* for 90 days, so the same account can't ask over and over.
@@ -125,10 +125,9 @@ published** ([how](setup.md#publish-the-sign-in-app)). While the app is in
 *Testing*, Google itself turns away anyone who isn't a listed test user
 before the server ever sees them.
 
-### An email when someone asks
+### An email to you when someone asks
 
-The server sends no mail itself, which keeps mail passwords and a mail
-service out of it. Instead it writes one log line per new request,
+The server doesn't email you about a request. Instead it writes one log line per new request,
 `access_request`, holding only how many are waiting, and Cloud Monitoring
 emails you when that line appears. The email says a request is waiting and
 carries whatever you put in the policy's note, such as your admin page
@@ -176,6 +175,58 @@ as of December 2026. Google has said it will start charging for alerting no
 sooner than September 2027 ($0.35 a month for each metric an alerting
 policy names); its pricing page doesn't say plainly whether an alert on a
 log line like this one counts, so look again before then.
+
+### Emails to the person who asked
+
+Optional, and off until you set it up. Once on, the server sends three short
+plain-text emails, each only to the address Google verified when the person
+signed in to ask:
+
+- **We got your request**, when a new request comes in (asking again sends
+  nothing).
+- **You're in**, when you press Approve, with a link to the setup guide.
+- **Your request**, a short decline note, when you press Decline.
+
+The request page and the setup guide then say an email will come, and the
+admin page says whether each one went. A failed send never stops a request
+or an approval; the log gets a `mail` line with the kind of failure only.
+Replies go to `CONTACT_EMAIL` when it's set, otherwise to the sending
+account.
+
+Mail goes out through a Gmail account, so there's no mail service to pay for.
+Use a new free one made just for this, not your own:
+
+1. Make the Gmail account. Its address is what people see the mail come
+   from.
+2. Turn on 2-Step Verification for it (Google Account → **Security**). Google
+   only offers app passwords once that's on.
+3. Make an app password at <https://myaccount.google.com/apppasswords> (name
+   it "Hydros MCP"). Google shows 16 letters once; you'll paste them in the
+   next step. Don't put them anywhere else.
+4. In Cloud Shell, store it in Secret Manager, let the service read it, and
+   turn mail on (paste the app password when asked; it isn't shown):
+
+```bash
+read -rsp "App password: " P && printf '%s' "$P" | tr -d ' ' \
+  | gcloud secrets create hydros-mcp-mail-password --replication-policy=automatic --data-file=- && unset P
+RUN_SA="$(gcloud run services describe hydros-mcp --region=us-west1 --format='value(spec.template.spec.serviceAccountName)')"
+gcloud secrets add-iam-policy-binding hydros-mcp-mail-password \
+  --member="serviceAccount:$RUN_SA" --role=roles/secretmanager.secretAccessor
+gcloud run services update hydros-mcp --region=us-west1 \
+  --update-secrets=MAIL_APP_PASSWORD=hydros-mcp-mail-password:latest \
+  --update-env-vars=MAIL_FROM=YOUR-NEW-ADDRESS@gmail.com
+```
+
+To change the sending address later (say, to your own domain), make an app
+password for the new account, add it as a new version of the secret
+(`gcloud secrets versions add hydros-mcp-mail-password --data-file=-`) and
+change `MAIL_FROM`. To turn mail off, remove either setting:
+`gcloud run services update hydros-mcp --region=us-west1 --remove-env-vars=MAIL_FROM`.
+If you change the new account's password, Google cancels its app passwords,
+so make a new one and add it the same way.
+
+Gmail allows a free account a few hundred emails a day, far more than this
+server sends. One secret is within Secret Manager's free tier.
 
 ## The admin page
 

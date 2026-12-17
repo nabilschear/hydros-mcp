@@ -11,6 +11,8 @@ What it can do:
 * see, for each person, whether a device key is saved and when that key was
   last used, and how many keys were used this quarter (what CoralVue bills by);
 * delete a person's saved device key, or remove them together with their key;
+* when mail is set up (mailer.py), Approve and Decline each send the person
+  one short email, and the page says whether it went;
 * replace the HYDROS provider key. The new key is checked with one read-only
   call first, then stored encrypted in Firestore and used instead of the one in
   Secret Manager, until it's taken off again.
@@ -45,6 +47,7 @@ from .access import (
     quarter_start,
 )
 from .hydros import HydrosError
+from .mailer import Mailer
 from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, origin_ok, read_form, render
 from .tenants import Tenants, known_access
 
@@ -63,7 +66,8 @@ def _when(ts: int | None, tz: str) -> str:
     return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d, %Y %-I:%M %p")
 
 
-def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRequests) -> None:
+def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRequests,
+                     mailer: Mailer | None = None) -> None:
     settings = tenants.settings
     base_url = (settings.base_url or "").rstrip("/")
     origin = "{0.scheme}://{0.netloc}".format(urlparse(base_url))
@@ -130,6 +134,12 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         "requestsoff": "<p class=ok>The request page has stopped taking requests.</p>",
         "requestson": "<p class=ok>The request page is taking requests again.</p>",
     }
+    # Whether the email to the person went, after Approve or Decline (mail on only).
+    mail_results = {
+        "sent": "<p class=ok>We emailed them.</p>",
+        "failed": "<p class=err>The email to them didn't go. The log line \"mail\" says what kind "
+                  "of failure it was.</p>",
+    }
     # Errors travel as codes, so a crafted link can't put words on this page.
     errors = {
         "notlisted": "That account isn't on the list.",
@@ -155,7 +165,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         me = str(admin["email"])
         msg = request.query_params.get("msg", "")
         err = request.query_params.get("err", "")
-        parts = [f"<p>Signed in as <b>{html.escape(me)}</b>.</p>", messages.get(msg, "")]
+        parts = [f"<p>Signed in as <b>{html.escape(me)}</b>.</p>", messages.get(msg, ""),
+                 mail_results.get(request.query_params.get("mail", ""), "")]
         if err in errors:
             parts.append(f"<p class=err>{html.escape(errors[err])}</p>")
 
@@ -331,7 +342,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             return back(err="listfull")
         await requests.resolve(email)
         log.info("An admin approved an access request")
-        return back(msg="approved")
+        mailed = await mailer.approved(email) if mailer else "off"
+        return back(msg="approved", **({"mail": mailed} if mailed != "off" else {}))
 
     @mcp.custom_route("/admin/requests/decline", methods=["POST"])
     async def admin_decline(request: Request) -> Response:
@@ -339,10 +351,12 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         if isinstance(got, Response):
             return got
         _, form = got
-        if not await requests.decline(form.get("email", "")):
+        email = form.get("email", "").strip().lower()
+        if not await requests.decline(email):
             return back(err="norequest")
         log.info("An admin turned down an access request")
-        return back(msg="declined")
+        mailed = await mailer.declined(email) if mailer else "off"
+        return back(msg="declined", **({"mail": mailed} if mailed != "off" else {}))
 
     @mcp.custom_route("/admin/requests/forget", methods=["POST"])
     async def admin_forget(request: Request) -> Response:

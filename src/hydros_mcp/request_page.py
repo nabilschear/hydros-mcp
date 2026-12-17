@@ -21,9 +21,12 @@ What keeps it safe to leave open:
   crafted link can't put words on it. For the same reason it never shows the
   address that signed in.
 
-The page sends no mail. A new request writes one log line, `access_request`,
-with how many are waiting and nothing about who asked; an alert on that line
-(docs/sharing.md) is how the owner hears of it.
+A new request writes one log line, `access_request`, with how many are
+waiting and nothing about who asked; an alert on that line (docs/sharing.md)
+is how the owner hears of it. When mail is set up (mailer.py), the person who
+asked also gets a short "we got your request" email at the address Google
+verified, and the page's words say an email will come; otherwise they say to
+check back here.
 
 The setup guide quotes this page's button and messages (`ASK_BUTTON`,
 `OUTCOMES`), so they are constants here.
@@ -42,6 +45,7 @@ from starlette.responses import RedirectResponse, Response
 from . import logs
 from .access import MAX_NOTE, AccessList, AccessRequests, clean_note
 from .config import Settings
+from .mailer import Mailer
 from .public_pages import contact_link
 from .setup_page import _HEADERS, SignIn, origin_ok, read_form, render
 
@@ -73,6 +77,15 @@ OUTCOMES: dict[str, tuple[str, str]] = {
     "failed": ("err", "<b>Google sign-in didn't finish.</b> Nothing was sent. You can try again."),
 }
 
+# The same, for a server that sends email (MAIL_FROM set): only these two differ.
+OUTCOMES_WITH_MAIL: dict[str, tuple[str, str]] = {
+    **OUTCOMES,
+    "sent": ("ok", f"<b>{SENT}</b> You'll get an email when it's been looked at. You can also "
+                   "check back here: press the button again."),
+    "waiting": ("ok", f"<b>{WAITING}</b> There's nothing more to do. You'll get an email when "
+                      "it's been looked at."),
+}
+
 # The most room the note may take in the sign-in cookie that carries it to Google and back.
 _NOTE_COOKIE_ROOM = 1200
 
@@ -84,8 +97,8 @@ def _fits(note: str) -> str:
     return note
 
 
-def request_body(outcome: str = "", contact: str = "") -> str:
-    kind, words = OUTCOMES.get(outcome, ("", ""))
+def request_body(outcome: str = "", contact: str = "", mail_on: bool = False) -> str:
+    kind, words = (OUTCOMES_WITH_MAIL if mail_on else OUTCOMES).get(outcome, ("", ""))
     top = f"<p class={kind}>{words}</p>" if words else ""
     return (
         top +
@@ -105,7 +118,7 @@ def request_body(outcome: str = "", contact: str = "") -> str:
 
 
 def add_request_routes(mcp, settings: Settings, access: AccessList, requests: AccessRequests,
-                       signin: SignIn) -> None:
+                       signin: SignIn, mailer: Mailer | None = None) -> None:
     origin = "{0.scheme}://{0.netloc}".format(urlparse(settings.site))
     contact = contact_link(settings)
 
@@ -114,7 +127,8 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
 
     @mcp.custom_route(REQUEST_PATH, methods=["GET"])
     async def request_home(request: Request) -> Response:
-        return render(request_body(request.query_params.get("r", ""), contact), title=REQUEST_TITLE)
+        mail_on = bool(mailer and mailer.on)
+        return render(request_body(request.query_params.get("r", ""), contact, mail_on), title=REQUEST_TITLE)
 
     @mcp.custom_route(f"{REQUEST_PATH}/login", methods=["POST"])
     async def request_login(request: Request) -> Response:
@@ -135,6 +149,9 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
         if outcome == "sent":
             # No address and no note: only that one came in, and how many wait now.
             logs.event(log, logging.INFO, "access_request", waiting=len(await requests.pending()))
+            if mailer:
+                # Only to the address Google just verified, and only for a new request.
+                await mailer.request_received(email)
         return show(outcome)
 
     signin.after["request"] = after_sign_in
