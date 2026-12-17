@@ -70,7 +70,7 @@ def test_only_admins_get_the_admin_page():
         assert r.status_code == 303 and r.headers["location"] == "/admin"
         page = tc.get("/admin")
         assert page.headers["cache-control"] == "no-store"
-        assert OWNER in page.text and FRIEND in page.text and "(admin)" in page.text
+        assert OWNER in page.text and FRIEND in page.text and "<span class=pill>admin</span>" in page.text
 
 
 def test_admin_emails_setting_picks_admins():

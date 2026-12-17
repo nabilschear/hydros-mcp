@@ -76,7 +76,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     project = f"?project={settings.gcp_project}" if settings.gcp_project else ""
 
     def page(body: str, status: int = 200) -> Response:
-        return render(body, status, TITLE)
+        return render(body, status, TITLE, wide=True)
 
     def current_admin(request: Request) -> dict[str, Any] | None:
         session = sessions.loads(request.cookies.get(ADMIN_COOKIE))
@@ -103,12 +103,18 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         target = "/admin" + (f"?{urlencode(query)}" if query else "")
         return RedirectResponse(target, status_code=303, headers=_HEADERS)
 
-    def button(action: str, csrf: str, label: str, **fields: str) -> str:
+    def button(action: str, csrf: str, label: str, look: str = "", **fields: str) -> str:
+        """A one-button form. `look` is a style only: "", "plain" or "danger", plus "small"."""
         hidden = "".join(f"<input type=hidden name={k} value='{html.escape(v, quote=True)}'>"
                          for k, v in fields.items())
+        cls = f" class='{look}'" if look else ""
         return (f"<form class=inline method=post action='{action}'>"
                 f"<input type=hidden name=csrf value='{csrf}'>{hidden}"
-                f"<button type=submit>{html.escape(label)}</button></form>")
+                f"<button type=submit{cls}>{html.escape(label)}</button></form>")
+
+    def cell(label: str, content: str) -> str:
+        # The label shows above each value when the table folds into cards on a phone.
+        return f"<td data-label='{label}'>{content}</td>"
 
     def log_id(email: str) -> str:
         return html.escape(tenants.keys.log_id(email)) if tenants.keys else ""
@@ -117,9 +123,11 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         if saved and saved.get("deviceKey"):
             name = html.escape(str(saved.get("deviceName") or "a controller"))
             # Which kind of key it is, once HYDROS has shown it (see DeviceKeyStore.note_access).
-            kind = {"write": ", can make changes", "read": ", read only"}.get(known_access(saved), "")
-            return f"Saved for {name}, {_when(saved.get('savedAt'), tz)}{kind}"
-        return "<span class=err>None yet</span>"
+            kind = {"write": " <span class='pill good'>can make changes</span>",
+                    "read": " <span class=pill>read only</span>"}.get(known_access(saved), "")
+            return (f"Saved for {name}{kind}<br>"
+                    f"<span class=note>{_when(saved.get('savedAt'), tz)}</span>")
+        return "<span class='pill bad'>None yet</span>"
 
     messages = {
         "added": "<p class=ok>Added. They can sign in now.</p>",
@@ -159,14 +167,18 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     async def admin_home(request: Request) -> Response:
         admin = current_admin(request)
         if admin is None:
-            return page("<p>Sign in with an admin Google account.</p>"
-                        "<p><a class=btn href='/admin/login'>Sign in with Google</a></p>")
+            return page("<section class=card><p>Sign in with an admin Google account.</p>"
+                        "<p><a class=btn href='/admin/login'>Sign in with Google</a></p></section>")
         csrf = csrf_of(admin)
         me = str(admin["email"])
         msg = request.query_params.get("msg", "")
         err = request.query_params.get("err", "")
-        parts = [f"<p>Signed in as <b>{html.escape(me)}</b>.</p>", messages.get(msg, ""),
-                 mail_results.get(request.query_params.get("mail", ""), "")]
+        parts = [
+            f"<div class=bar><p class=note>Signed in as <b>{html.escape(me)}</b></p>"
+            + button("/admin/logout", csrf, "Sign out", "plain small") + "</div>",
+            messages.get(msg, ""),
+            mail_results.get(request.query_params.get("mail", ""), ""),
+        ]
         if err in errors:
             parts.append(f"<p class=err>{html.escape(errors[err])}</p>")
 
@@ -183,43 +195,51 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             # The note is a stranger's text: shown as plain escaped words, never as a link.
             note = html.escape(str(req.get("note") or "")) or "<span class=note>none</span>"
             asked.append(
-                f"<tr><td>{html.escape(who)}</td><td>{note}</td><td>{_when(req.get('at'), tz)}</td><td>"
-                + button("/admin/requests/approve", csrf, "Approve", email=who) + " "
-                + button("/admin/requests/decline", csrf, "Decline", email=who) + "</td></tr>"
+                f"<tr>{cell('Google account', f'<b>{html.escape(who)}</b>')}{cell('Note', note)}"
+                f"{cell('Asked', _when(req.get('at'), tz))}<td><div class=actions>"
+                + button("/admin/requests/approve", csrf, "Approve", "small", email=who)
+                + button("/admin/requests/decline", csrf, "Decline", "danger small", email=who)
+                + "</div></td></tr>"
             )
+        section = ["<section class=card><h2>Access requests</h2>"]
         if asked:
-            parts.append(
-                f"<h2>Access requests</h2><p>{len(asked)} waiting. Each address was verified by "
-                "Google when the person signed in to ask; the note is whatever they typed.</p>"
-                "<table><tr><th>Google account</th><th>Note</th><th>Asked</th><th></th></tr>"
-                + "".join(asked) + "</table>"
+            section.append(
+                f"<p>{len(asked)} waiting. Google checked each address; the note is what they typed.</p>"
+                "<div class=rows><table><tr><th>Google account</th><th>Note</th><th>Asked</th><th></th></tr>"
+                + "".join(asked) + "</table></div>"
             )
             if limit and keys_saved >= limit:
-                parts.append(f"<p class=err>All {limit} device keys are in use, so approving waits "
-                             "until one is deleted.</p>")
+                section.append(f"<p class=err>All {limit} device keys are in use, so approving waits "
+                               "until one is deleted.</p>")
         else:
-            parts.append("<h2>Access requests</h2><p>No requests are waiting.</p>")
+            section.append("<p class=note>No requests are waiting.</p>")
         if taking:
-            parts.append(
-                "<p class=note>People ask on the <a href='/request'>request page</a>. Approve adds "
-                "the account to the list below at once. Decline keeps the address for 90 days so "
-                f"it can't ask again. At most {MAX_PENDING} requests wait at a time, and one that "
-                "isn't answered is deleted after 30 days.</p>"
-                + button("/admin/requests/open", csrf, "Stop taking requests", open="no"))
+            section.append(
+                "<div class=bar><p class=note>The <a href='/request'>request page</a> is open.</p>"
+                + button("/admin/requests/open", csrf, "Stop taking requests", "plain small", open="no")
+                + "</div>")
         else:
-            parts.append(
-                "<p class=err>The <a href='/request'>request page</a> is not taking requests.</p>"
-                + button("/admin/requests/open", csrf, "Take requests again", open="yes"))
+            section.append(
+                "<div class=bar><p class=err>The <a href='/request'>request page</a> is not taking requests.</p>"
+                + button("/admin/requests/open", csrf, "Take requests again", "small", open="yes")
+                + "</div>")
         if turned_down:
-            parts.append(
-                "<h3>Turned down</h3><table>"
+            section.append(
+                "<h3>Turned down</h3><div class=rows><table>"
                 + "".join(
-                    f"<tr><td>{html.escape(str(r.get('email', '')))}</td><td>{_when(r.get('at'), tz)}</td>"
-                    f"<td>{button('/admin/requests/forget', csrf, 'Forget', email=str(r.get('email', '')))}"
-                    "</td></tr>" for r in turned_down)
-                + "</table><p class=note>Forget lets the account ask again. To let someone in "
-                "directly, add their account below.</p>"
+                    f"<tr>{cell('Google account', html.escape(str(r.get('email', ''))))}"
+                    f"{cell('Turned down', _when(r.get('at'), tz))}<td><div class=actions>"
+                    f"{button('/admin/requests/forget', csrf, 'Forget', 'plain small', email=str(r.get('email', '')))}"
+                    "</div></td></tr>" for r in turned_down)
+                + "</table></div><p class=note>Forget lets the account ask again.</p>"
             )
+        section.append(
+            "<details><summary>How requests work</summary><p class=note>Approve adds the account "
+            "to People at once. Decline keeps the address for 90 days so it can't ask again. "
+            f"At most {MAX_PENDING} requests wait at a time, and one that isn't answered is deleted "
+            "after 30 days. To let someone in directly, add them under People.</p></details></section>"
+        )
+        parts.append("".join(section))
 
         # People
         people = [(email, await tenants.keys.get(email) if tenants.keys else None)
@@ -231,54 +251,64 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             used = await tenants.usage.key_last_used(email, saved)
             actions = []
             if has_key:
-                actions.append(button("/admin/users/key/delete", csrf, "Delete key", email=email))
+                actions.append(button("/admin/users/key/delete", csrf, "Delete key", "plain small", email=email))
             if not is_admin:
-                actions.append(button("/admin/users/remove", csrf, "Remove", email=email))
+                actions.append(button("/admin/users/remove", csrf, "Remove", "danger small", email=email))
+            last = (_when(used, tz) if used else "<span class=note>Not yet</span>") if has_key else ""
             rows.append(
-                f"<tr><td>{html.escape(email)}{' <b>(admin)</b>' if is_admin else ''}</td>"
-                f"<td>{key_status(saved)}</td>"
-                f"<td>{(_when(used, tz) if used else 'Not yet') if has_key else ''}</td>"
-                f"<td><code>{log_id(email)}</code></td>"
-                f"<td>{' '.join(actions)}</td></tr>"
+                f"<tr>{cell('Google account', f'<b>{html.escape(email)}</b>' + (' <span class=pill>admin</span>' if is_admin else ''))}"
+                f"{cell('Device key', key_status(saved))}"
+                f"{cell('Key last used', last)}"
+                f"{cell('Log ID', f'<code>{log_id(email)}</code>')}"
+                f"<td><div class=actions>{''.join(actions)}</div></td></tr>"
             )
-        room = f"{keys_saved} of {limit} device keys saved." if limit else f"{keys_saved} device keys saved."
-        if limit and keys_saved >= limit:
-            room = f"<span class=err>{room} Nobody new can save a key until one is deleted.</span>"
+        full = bool(limit and keys_saved >= limit)
+        saved_stat = (
+            f"<div class='stat{' bad' if full else ''}'>Device keys saved"
+            f"<b>{keys_saved}{f' of {limit}' if limit else ''}</b>"
+            + ("<span class=note>Nobody new can save a key until one is deleted.</span>" if full else "")
+            + "</div>"
+        )
         # What CoralVue bills by: the keys that made a request this quarter.
         quarter = quarter_of(time.time())
         used_now = await tenants.usage.keys_used(people, quarter)
         used_before = await tenants.usage.keys_used(people, quarter_before(quarter))
         first = quarter_start(quarter)
         since = f"{first:%b} {first.day}"
-        used_line = f"{used_now} {'key' if used_now == 1 else 'keys'} used since {since}."
-        if used_now > FREE_KEYS_PER_QUARTER:
-            used_line = (f"<span class=err>{used_line} That is over CoralVue's "
-                         f"{FREE_KEYS_PER_QUARTER} free keys for a quarter.</span>")
+        over = used_now > FREE_KEYS_PER_QUARTER
+        used_note = (f"That is over CoralVue's {FREE_KEYS_PER_QUARTER} free keys for a quarter."
+                     if over else f"CoralVue: up to {FREE_KEYS_PER_QUARTER} are free.")
         if used_before:
-            used_line += f" Last quarter: {used_before}."
+            used_note += f" Last quarter: {used_before}."
+        used_stat = (
+            f"<div class='stat{' bad' if over else ''}'>Keys used since {since}"
+            f"<b>{used_now} {'key' if used_now == 1 else 'keys'}</b>"
+            f"<span class=note>{used_note}</span></div>"
+        )
         parts.append(
-            f"<h2>People</h2><p>{room}</p><p>{used_line}</p>"
-            "<table><tr><th>Google account</th><th>Device key</th><th>Key last used</th>"
+            f"<section class=card><h2>People</h2><div class=stats>{saved_stat}{used_stat}</div>"
+            "<div class=rows><table><tr><th>Google account</th><th>Device key</th><th>Key last used</th>"
             "<th>Log ID</th><th></th></tr>"
-            + "".join(rows) + "</table>"
+            + "".join(rows) + "</table></div>"
+            "<form class=add method=post action='/admin/users/add'>"
+            f"<input type=hidden name=csrf value='{csrf}'>"
+            "<input type=email name=email autocomplete=off required maxlength=254 "
+            "aria-label='Add a Google account' placeholder='Add a Google account'>"
+            "<button type=submit>Add</button></form>"
+            "<details><summary>About this list</summary>"
             "<p class=note>CoralVue counts the keys that make a request in a quarter, and up to "
             f"{FREE_KEYS_PER_QUARTER} are free. A key that was replaced, deleted or removed still "
             "counts for that quarter.</p>"
-            "<form method=post action='/admin/users/add'>"
-            f"<input type=hidden name=csrf value='{csrf}'>"
-            "<label for=e>Add a Google account</label><br>"
-            "<input id=e type=email name=email autocomplete=off required maxlength=254>"
-            "<button type=submit>Add</button></form>"
-            "<p class=note>The log ID is how a person appears in the record of changes sent to a "
-            "controller (log lines named <code>write</code>), so their address never has to be logged.</p>"
             "<p class=note>Removing someone stops their tool calls at once and deletes their saved key. "
             "Ask them to revoke the key in the HYDROS app too. Admins are set in ADMIN_EMAILS on the "
             "Cloud Run service.</p>"
+            "<p class=note>The log ID is how a person shows up in the record of changes sent to a "
+            "controller (log lines named <code>write</code>), so their address is never logged.</p>"
             "<p class=note>If your Google sign-in app is still in <i>Testing</i>, Google also needs each "
             "new person on its test user list: "
             f"<a href='https://console.cloud.google.com/auth/audience{html.escape(project)}' "
             "target=_blank rel=noopener>Google Auth Platform, Audience</a>. Publishing the app once "
-            "(same page, <i>Publish app</i>) ends that step; this list then decides who gets in.</p>"
+            "(same page, <i>Publish app</i>) ends that step.</p></details></section>"
         )
 
         # Provider key
@@ -289,23 +319,23 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "none": "<span class=err>Not set</span>",
         }[source]
         parts.append(
-            f"<h2>HYDROS provider key</h2><p>{where}. It isn't shown here, by design.</p>"
+            f"<section class=card><h2>HYDROS provider key</h2><p>{where}. It's never shown here.</p>"
+            + (button("/admin/provider/clear", csrf, "Go back to the Secret Manager key", "plain small")
+               if source == "page" else "")
+            + "<details><summary>Replace the provider key</summary>"
             "<form method=post action='/admin/provider'>"
             f"<input type=hidden name=csrf value='{csrf}'>"
-            "<label for=p>Replace with a new provider key</label><br>"
+            "<label for=p>New provider key</label><br>"
             "<input id=p type=password name=provider_key autocomplete=off required maxlength=512>"
             "<p class=note>It's checked with one read of your own controller first, then stored "
-            "encrypted. Friends' device keys only work with the provider they picked in the HYDROS app, "
-            "so a new provider key means they need new device keys too.</p>"
-            "<button type=submit>Save provider key</button></form>"
+            "encrypted. Device keys only work with the provider they were made for, so people "
+            "will need new device keys too.</p>"
+            "<button type=submit>Save provider key</button></form></details></section>"
         )
-        if source == "page":
-            parts.append(button("/admin/provider/clear", csrf, "Go back to the Secret Manager key"))
 
         parts.append(
-            "<h2>Your own device key</h2><p>Save or replace it on the "
-            "<a href='/setup'>setup page</a>.</p>"
-            + button("/admin/logout", csrf, "Sign out")
+            "<section class=card><h2>Your own device key</h2><p>Save or replace it on the "
+            "<a href='/setup'>setup page</a>.</p></section>"
         )
         return page("".join(parts))
 
