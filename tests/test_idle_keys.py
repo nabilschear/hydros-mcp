@@ -17,7 +17,7 @@ from test_server import FRIEND_DEVICE
 
 from hydros_mcp.access import UsageLog
 from hydros_mcp.idle_keys import DAY, IdleKeys, day_text
-from hydros_mcp.mailer import Mailer, key_off_text, key_warning_text
+from hydros_mcp.mailer import Mailer, key_off_mail, key_warning_mail
 from hydros_mcp.server import create_server
 from hydros_mcp.tenants import DeviceKeyStore, Tenants
 
@@ -188,11 +188,14 @@ async def test_a_tool_call_with_a_key_past_its_date_is_refused():
 
 
 def test_the_mails_name_the_date_and_the_setup_link_and_never_a_key():
-    subject, body = key_warning_text(BASE, FRIEND, "Jan 31", 30)
-    assert "Jan 31" in subject and f"open {BASE} and" in body and FRIEND in body and "30 days" in body
-    assert f"{BASE}/setup" not in body  # the app page is at the root now
-    subject, body = key_off_text(BASE, FRIEND, 30)
-    assert "switched off" in subject and f"open {BASE}," in body and "still have access" in body
+    mail = key_warning_mail(BASE, FRIEND, "Jan 31", 30)
+    assert "Jan 31" in mail.subject and f"Keep my key on: {BASE}/" in mail.text
+    assert FRIEND in mail.text and "30 days" in mail.text
+    assert f"{BASE}/setup" not in mail.text  # the app page is at the root now
+    assert f"href='{BASE}/'" in mail.html and "Keep my key on" in mail.html
+    mail = key_off_mail(BASE, FRIEND, 30)
+    assert "switched off" in mail.subject and f"Add a key again: {BASE}/" in mail.text
+    assert "still have access" in mail.text and "still have access" in mail.html
     assert day_text(at(2027, 1, 31), "America/Los_Angeles") == "Jan 31"
 
 

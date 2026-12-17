@@ -3,6 +3,11 @@ approved, declined) and to each admin (a new request is waiting). Also two to
 a person whose saved device key goes unused: a warning before it is switched
 off, and a note when it is (idle_keys.py).
 
+Every mail is HTML in one shared layout (`compose`): the logo, a heading, a
+line or two and at most one button to the server's own page, with a
+plain-text part carrying the same words. None of them carries setup steps;
+the app page walks people through those.
+
 Off unless the owner sets both MAIL_FROM (the sending Gmail address) and
 MAIL_APP_PASSWORD (a Google app password for that account, kept in Secret
 Manager). With either missing, nothing is sent and every page works as before.
@@ -37,6 +42,7 @@ import logging
 import re
 import smtplib
 import ssl
+from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
@@ -69,240 +75,189 @@ def plain_address(value: str | None) -> str:
     return address if len(address) <= 254 and _ADDRESS.fullmatch(address) else ""
 
 
-def _footer(site: str) -> str:
-    return f"\n\nHydros MCP\n{site}\nYou're getting this because you asked for access at {site}.\n"
+@dataclass(frozen=True)
+class Mail:
+    subject: str
+    text: str
+    html: str
 
 
-def received_text(site: str) -> tuple[str, str]:
-    return (
-        "We got your Hydros MCP request",
-        "Hi,\n\n"
-        "Thanks for asking to use Hydros MCP. Your request is in, and you'll get another "
-        "email when it's been looked at.\n\n"
-        f"To check on it before then, open {site} any time: it shows where your request stands."
-        + _footer(site),
-    )
+# Every mail shares one layout: the logo, a heading, a line or two, at most one
+# button, small print, then a footer saying why it came. Mail clients ignore
+# most style sheets, so the styles are inline and the button is a table cell;
+# the small <style> block only adds dark colours where the app supports them
+# (Apple Mail; Gmail's apps darken the mail themselves) and narrower margins on
+# a phone. Each mail also has a plain-text part with the same words and the
+# button's address written out.
+#
+# The logo goes inside the mail (LOGO_CID), so it shows without loading
+# anything from the server and without the "show images" step some apps ask
+# for. Links go only to the server's own pages.
+LOGO_CID = "hydros-mcp-logo@mail"
+LOGO_FILE = "logo-mail.png"  # 112 px square: the site logo, small, shown at 56
+
+_ACCENT = "#0a6c88"
+_TEXT = "#1c2733"
+_MUTED = "#5d6b78"
+_LINE = "#dfe5ea"
+_PAGE = "#f3f6f8"
+_FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif"  # no quotes: it goes inside style='...'
+_STYLE = (
+    ":root{color-scheme:light dark;supported-color-schemes:light dark}"
+    "@media (prefers-color-scheme:dark){"
+    ".hm-page{background:#0e151c!important}"
+    ".hm-card{background:#17212b!important;border-color:#2a3744!important}"
+    ".hm-text{color:#e6edf3!important}"
+    ".hm-muted,.hm-muted a{color:#9aa8b5!important}"
+    ".hm-btn{background:#1688ab!important}}"
+    "@media (max-width:520px){.hm-pad{padding-left:22px!important;padding-right:22px!important}}"
+)
+
+
+def _logo() -> bytes:
+    from importlib.resources import files
+    return files("hydros_mcp").joinpath("static", LOGO_FILE).read_bytes()
+
+
+def compose(site: str, subject: str, heading: str, lines: list[str],
+            button: tuple[str, str] | None = None, notes: list[str] = (),
+            reason: str = "") -> Mail:
+    """One mail in the shared layout. Every string is plain text and escaped here."""
+    esc = html.escape
+    host = site.split("://", 1)[-1].rstrip("/")
+
+    text = "\n\n".join(
+        [heading, *lines]
+        + ([f"{button[0]}: {button[1]}"] if button else [])
+        + list(notes)
+        + [f"--\nHydros MCP\n{site}\n{reason}".rstrip()]) + "\n"
+
+    def para(words: str, size: int, cls: str, colour: str, top: int) -> str:
+        return (f"<tr><td class='hm-pad {cls}' align=center style='padding:{top}px 40px 0;"
+                f"font-family:{_FONT};font-size:{size}px;line-height:1.5;color:{colour};"
+                f"text-align:center'>{esc(words)}</td></tr>")
+
+    rows = [
+        f"<tr><td class=hm-pad align=center style='padding:36px 40px 0'>"
+        f"<img src='cid:{LOGO_CID}' width=56 height=56 alt='Hydros MCP' "
+        f"style='display:block;width:56px;height:56px;border:0;outline:none;margin:0 auto'></td></tr>",
+        f"<tr><td class='hm-pad hm-text' align=center style='padding:18px 40px 0;font-family:{_FONT};"
+        f"font-size:24px;line-height:1.3;font-weight:700;color:{_TEXT};text-align:center'>"
+        f"{esc(heading)}</td></tr>",
+    ]
+    rows += [para(line, 16, "hm-text", _TEXT, 14) for line in lines]
+    if button:
+        label, url = button
+        href = esc(url, quote=True)
+        rows.append(
+            f"<tr><td align=center style='padding:28px 40px 0'>"
+            f"<table role=presentation cellpadding=0 cellspacing=0 border=0 style='margin:0 auto'><tr>"
+            f"<td class=hm-btn align=center bgcolor='{_ACCENT}' style='background:{_ACCENT};border-radius:10px'>"
+            f"<a href='{href}' target=_blank style='display:inline-block;padding:14px 30px;"
+            f"font-family:{_FONT};font-size:17px;font-weight:700;line-height:1.2;color:#ffffff;"
+            f"text-decoration:none;border-radius:10px'>{esc(label)}</a>"
+            f"</td></tr></table></td></tr>")
+    rows += [para(note, 14, "hm-muted", _MUTED, 18 if i == 0 else 6) for i, note in enumerate(notes)]
+    rows.append("<tr><td style='padding:36px 0 0;font-size:0;line-height:0'>&nbsp;</td></tr>")
+
+    s = esc(site, quote=True)
+    page = "".join([
+        "<!doctype html><html lang=en><head><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width,initial-scale=1'>"
+        "<meta name=color-scheme content='light dark'>"
+        "<meta name=supported-color-schemes content='light dark'>"
+        f"<title>{esc(subject)}</title><style>{_STYLE}</style></head>"
+        f"<body class=hm-page style='margin:0;padding:0;background:{_PAGE}'>"
+        # The preview line some inboxes show under the subject.
+        f"<div style='display:none;max-height:0;overflow:hidden;opacity:0'>{esc(lines[0] if lines else heading)}</div>"
+        f"<table role=presentation class=hm-page width='100%' cellpadding=0 cellspacing=0 border=0 "
+        f"bgcolor='{_PAGE}' style='background:{_PAGE}'><tr><td align=center style='padding:28px 12px'>"
+        f"<table role=presentation class=hm-card width='100%' cellpadding=0 cellspacing=0 border=0 "
+        f"bgcolor='#ffffff' style='max-width:520px;background:#ffffff;border:1px solid {_LINE};"
+        f"border-radius:16px'>",
+        *rows,
+        "</table>"
+        f"<table role=presentation width='100%' cellpadding=0 cellspacing=0 border=0 style='max-width:520px'>"
+        f"<tr><td class='hm-pad hm-muted' align=center style='padding:18px 40px 0;font-family:{_FONT};"
+        f"font-size:13px;line-height:1.5;color:{_MUTED};text-align:center'>"
+        f"<a href='{s}/' target=_blank style='color:{_MUTED};font-weight:600;text-decoration:none'>Hydros MCP</a>"
+        f" &middot; <a href='{s}/' target=_blank style='color:{_MUTED}'>{esc(host)}</a>"
+        + (f"<br>{esc(reason)}" if reason else "")
+        + "</td></tr></table></td></tr></table></body></html>",
+    ])
+    return Mail(subject, text, page)
+
+
+def _asked(site: str) -> str:
+    return "You're getting this because you asked for access to Hydros MCP."
+
+
+def _saved(site: str) -> str:
+    return "You're getting this because you saved a HYDROS device key on Hydros MCP."
+
+
+def received_mail(site: str) -> Mail:
+    return compose(
+        site, "We got your Hydros MCP request", "We got your request",
+        ["Thanks for asking to use Hydros MCP. We'll email you again once it's been looked at."],
+        ("See where it stands", f"{site}/"),
+        reason=_asked(site))
 
 
 APPROVED_SUBJECT = "You're in: Hydros MCP"
 
 
-def approved_mail(settings: Settings, email: str) -> tuple[str, str, str]:
-    """The "you're in" mail with the setup steps: (subject, plain text, HTML).
-
-    Pictures first, few words, one column that fits a phone. The words on
-    buttons and the HYDROS app pictures come from the guide (the quoted
-    constants and `SHOTS`), so `QUOTED` in the guide keeps the mail right too.
-    Every link leads to the one app page at the site's root.
-    Only the server's own addresses and the address Google verified go in;
-    nothing a visitor typed.
-    """
-    from . import app_page as ap, guide_page as g  # they import the pages; keep this module light
-
-    site = settings.site
-    name = " ".join((settings.provider_name or "").split())[:60]
-    ours = name == g.DEFAULT_PROVIDER_NAME
-    path = ("Menu", "Device Properties", "Manage Device Keys", "+")
-    pick = f"Pick {name}" if name else "Pick this server's provider"
-    if settings.write_tools:
-        access = ("Read only to just ask questions, or Read & write to let your assistant act "
-                  "when you ask. You can't change this later.")
-    else:
-        access = "Read only. It's all this server uses."
-    shots = ["menu", "manage", "add"] + (["form"] if ours else [])
-    connector = f"{site}{g.MCP_PATH}"
-
-    text = "\n".join([
-        "Hi,",
-        "",
-        "You're in. Four steps and your assistant can read your tank.",
-        f"Use the Google account you asked with ({email}) each time.",
-        "",
-        "1. Make a key in the HYDROS app",
-        "   " + " > ".join(path),
-        f"   {pick}, any name. Permissions: {access}",
-        "   Press Issue Key and copy the key.",
-        "",
-        f"2. Save it at {site}/",
-        f"   {ap.SIGN_IN_BUTTON} as {email}, paste the key, press {ap.SAVE_BUTTON}.",
-        f"   You'll see: {ap.SAVED_NOTE}",
-        "",
-        "3. Add the connector in your assistant",
-        f"   Name: Hydros   Address: {connector}",
-        "   Sign in with the same Google account and allow it.",
-        f"   Where each assistant keeps this: {site}/?step=connect",
-        "",
-        "4. Ask it something",
-        "   \"What is my tank's temperature right now, in Fahrenheit?\"",
-        "",
-        f"Every step, with pictures: {site}/",
-    ]) + _footer(site)
-
-    return APPROVED_SUBJECT, text, _approved_html(
-        site, email, path, pick, access, [g.SHOTS[k] for k in shots], connector, ap)
+def approved_mail(site: str, email: str) -> Mail:
+    """The "you're in" mail: one button to the app page, which walks them through setup."""
+    return compose(
+        site, APPROVED_SUBJECT, "You're in",
+        ["Your request to use Hydros MCP was approved. The app takes you through the rest: "
+         "make a device key, save it, and connect your assistant."],
+        ("Get started", f"{site}/"),
+        [f"Sign in with the Google account you asked with: {email}"],
+        reason=_asked(site))
 
 
-# Colours from the pages' light theme; mail clients ignore style sheets, so
-# every style is inline. One column, fluid to the screen, 560 wide at most.
-_ACCENT = "#0a6c88"
-_TEXT = "#1c2733"
-_MUTED = "#5d6b78"
-_LINE = "#dfe5ea"
-_SOFT = "#e4f2f6"
-_OK = "#1d7a46"
-_OK_SOFT = "#e3f4ea"
-_FONT = "-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"
+def declined_mail(site: str) -> Mail:
+    return compose(
+        site, "Your Hydros MCP request", "About your request",
+        ["Thanks for asking about Hydros MCP. Sorry, your request wasn't approved."],
+        notes=["Questions? Just reply to this email."],
+        reason=_asked(site))
 
 
-def _approved_html(site, email, path, pick, access, shots, connector, ap) -> str:
-    esc = html.escape
-    s = esc(site, quote=True)
-
-    def chip(words: str, bg: str = _SOFT, fg: str = _ACCENT) -> str:
-        return (f"<span style='display:inline-block;background:{bg};color:{fg};font-weight:600;"
-                f"font-size:14px;padding:5px 10px;border-radius:14px;margin:3px 2px'>{esc(words)}</span>")
-
-    arrow = f"<span style='color:{_MUTED};font-size:14px'>&rarr;</span>"
-
-    def picture(shot) -> str:
-        height = round(shot.height * 496 / shot.width)
-        return (f"<img src='{s}{esc(shot.path, quote=True)}' "
-                f"width=496 height={height} alt='{esc(shot.alt, quote=True)}' "
-                f"style='display:block;width:100%;max-width:496px;height:auto;border:1px solid {_LINE};"
-                f"border-radius:10px;margin:10px 0 0'>")
-
-    def step(n: int, title: str, body: str) -> str:
-        return (
-            f"<tr><td style='padding:22px 20px 4px'>"
-            f"<table role=presentation cellpadding=0 cellspacing=0><tr>"
-            f"<td valign=middle style='width:40px'><div style='width:34px;height:34px;"
-            f"border-radius:17px;background:{_ACCENT};color:#fff;font-weight:700;font-size:17px;"
-            f"line-height:34px;text-align:center'>{n}</div></td>"
-            f"<td valign=middle style='font-size:19px;font-weight:700;padding-left:8px'>{esc(title)}</td>"
-            f"</tr></table>{body}</td></tr>")
-
-    def line(words: str, muted: bool = False) -> str:
-        colour = _MUTED if muted else _TEXT
-        return f"<p style='margin:10px 0 0;color:{colour}'>{words}</p>"
-
-    # A strip of the four steps under the heading: what's ahead at a glance.
-    strip = "".join(
-        f"<td align=center width='25%' style='padding:0 2px'>"
-        f"<div style='width:30px;height:30px;border-radius:15px;background:{_ACCENT};color:#fff;"
-        f"font-weight:700;line-height:30px;text-align:center;margin:0 auto'>{n}</div>"
-        f"<div style='font-size:13px;color:{_MUTED};margin-top:4px'>{word}</div></td>"
-        for n, word in enumerate(("Key", "Save", "Connect", "Ask"), 1))
-
-    key = (line(arrow.join(chip(p) for p in path))
-           + line(f"{esc(pick)}, any name, then <b>Permissions</b>: {esc(access)}")
-           + line(f"Press {chip('Issue Key')} and copy the key.")
-           + "".join(picture(shot) for shot in shots))
-
-    button = (f"<a href='{s}/' style='display:block;background:{_ACCENT};color:#fff;"
-              f"text-decoration:none;font-weight:700;font-size:17px;text-align:center;"
-              f"padding:14px 18px;border-radius:10px;margin:14px 0 0'>Open Hydros MCP</a>")
-    save = (button
-            + line(chip(ap.SIGN_IN_BUTTON) + arrow + chip("paste key") + arrow + chip(ap.SAVE_BUTTON))
-            + line(f"Sign in as <b>{esc(email)}</b>.", muted=True)
-            + f"<div style='background:{_OK_SOFT};color:{_OK};border-radius:10px;padding:10px 14px;"
-              f"margin:12px 0 0;font-size:15px'>&#10003; {esc(ap.SAVED_NOTE)}</div>")
-
-    connect = (
-        line(f"Add a custom connector named {chip('Hydros')}")
-        + f"<div style='background:{_SOFT};border-radius:10px;padding:12px 14px;margin:10px 0 0;"
-          f"font-family:Menlo,Consolas,monospace;font-size:15px;color:{_TEXT};word-break:break-all'>"
-          f"{esc(connector)}</div>"
-        + line("Sign in with the same Google account and allow it.", muted=True)
-        + line(f"<a href='{s}/?step=connect' style='color:{_ACCENT};font-weight:600'>"
-               "Where is that in my assistant?</a>"))
-
-    bubble = ("display:inline-block;max-width:85%;padding:10px 14px;border-radius:16px;"
-              "font-size:15px;margin:10px 0 0")
-    ask = (f"<div style='text-align:right'><span style='{bubble};background:{_ACCENT};color:#fff;"
-           f"text-align:left'>What is my tank's temperature right now, in Fahrenheit?</span></div>"
-           f"<div><span style='{bubble};background:#eef1f4;color:{_TEXT}'>"
-           f"Your tank is at 77.9 &deg;F right now.</span></div>")
-
-    return "".join([
-        f"<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>"
-        f"</head><body style='margin:0;padding:0;background:#f6f8fa'>"
-        f"<table role=presentation width='100%' cellpadding=0 cellspacing=0 style='background:#f6f8fa'>"
-        f"<tr><td align=center style='padding:16px 8px'>"
-        f"<table role=presentation width='100%' cellpadding=0 cellspacing=0 "
-        f"style='max-width:560px;table-layout:fixed;text-align:left;background:#fff;border:1px solid {_LINE};border-radius:14px;"
-        f"font-family:{_FONT};color:{_TEXT};font-size:16px;line-height:1.45'>"
-        f"<tr><td align=center style='padding:26px 20px 6px;text-align:center'>"
-        f"<img src='{s}/logo.png' width=56 height=56 alt='' style='display:block;width:56px;height:56px;border:0;margin:0 auto'>"
-        f"<h1 style='font-size:26px;margin:12px 0 4px'>You're in</h1>"
-        f"<p style='margin:0;color:{_MUTED}'>Four steps and your assistant can read your tank.</p>"
-        f"</td></tr>"
-        f"<tr><td style='padding:14px 12px 6px'><table role=presentation width='100%' "
-        f"cellpadding=0 cellspacing=0><tr>{strip}</tr></table></td></tr>",
-        step(1, "Make a key in the HYDROS app", key),
-        step(2, "Save it", save),
-        step(3, "Connect your assistant", connect),
-        step(4, "Ask it something", ask),
-        f"<tr><td style='padding:26px 20px 8px;text-align:center' align=center>"
-        f"<a href='{s}/' style='color:{_ACCENT};font-weight:600'>Every step, with pictures</a>"
-        f"</td></tr>"
-        f"<tr><td align=center style='padding:6px 20px 24px;text-align:center;color:{_MUTED};font-size:13px'>"
-        f"You're getting this because you asked for access at "
-        f"<a href='{s}/' style='color:{_MUTED}'>{esc(site)}</a>.</td></tr>"
-        f"</table></td></tr></table></body></html>",
-    ])
-
-
-def declined_text(site: str) -> tuple[str, str]:
-    return (
-        "Your Hydros MCP request",
-        "Hi,\n\n"
-        "Thanks for asking about Hydros MCP. Sorry, your request wasn't approved.\n\n"
-        "If you have a question, just reply to this email."
-        + _footer(site),
-    )
-
-
-def admin_text(site: str, who: str, waiting: int) -> tuple[str, str]:
+def admin_mail(site: str, who: str, waiting: int) -> Mail:
     """The mail to each admin about a new request: the verified address, never the note."""
     others = waiting - 1
     more = (f" {others} other request{'s' if others != 1 else ''} also wait{'s' if others == 1 else ''}."
             if others > 0 else "")
-    return (
-        ADMIN_SUBJECT,
-        f"{who} asked for access to Hydros MCP.{more}\n\n"
-        f"Approve or decline on the admin page: {site}/admin\n\n"
-        "Their note, if they left one, is on the admin page too."
-        + f"\n\nHydros MCP\n{site}\nYou're getting this because you're an admin of this server.\n",
-    )
+    return compose(
+        site, ADMIN_SUBJECT, "New request for access",
+        [f"{who} asked to use Hydros MCP.{more}"],
+        ("Approve or decline", f"{site}/admin"),
+        ["Their note, if they left one, is on the admin page."],
+        reason="You're getting this because you're an admin of this server.")
 
 
-def _key_footer(site: str) -> str:
-    return f"\n\nHydros MCP\n{site}\nYou're getting this because you saved a HYDROS device key at {site}.\n"
+def key_warning_mail(site: str, email: str, off_day: str, days: int) -> Mail:
+    return compose(
+        site, f"Your Hydros MCP key switches off on {off_day}", f"Your key switches off on {off_day}",
+        [f"Your HYDROS device key on Hydros MCP hasn't been used in a while. Keys that go {days} days "
+         "without use are switched off."],
+        ("Keep my key on", f"{site}/"),
+        [f"Sign in as {email} to keep it. Using Hydros from your assistant keeps it on too.",
+         "If it does switch off, you can save a key again any time."],
+        reason=_saved(site))
 
 
-def key_warning_text(site: str, email: str, off_day: str, days: int) -> tuple[str, str]:
-    return (
-        f"Your Hydros MCP key switches off on {off_day}",
-        "Hi,\n\n"
-        f"Your HYDROS device key on Hydros MCP hasn't been used for a while. Keys that go {days} days "
-        f"without use are switched off, and yours will be on {off_day}.\n\n"
-        f"To keep it on, open {site} and sign in with this Google account ({email}). "
-        "Using the connector from your assistant keeps it on too.\n\n"
-        "If it does switch off, you can save a key again on the same page any time."
-        + _key_footer(site),
-    )
-
-
-def key_off_text(site: str, email: str, days: int) -> tuple[str, str]:
-    return (
-        "Your Hydros MCP key was switched off",
-        "Hi,\n\n"
-        f"Your HYDROS device key wasn't used for {days} days, so Hydros MCP deleted it. "
-        "You still have access.\n\n"
-        f"To use it again, open {site}, sign in with this Google account ({email}) "
-        "and save a device key."
-        + _key_footer(site),
-    )
+def key_off_mail(site: str, email: str, days: int) -> Mail:
+    return compose(
+        site, "Your Hydros MCP key was switched off", "Your key was switched off",
+        [f"Your HYDROS device key wasn't used for {days} days, so Hydros MCP deleted it. "
+         "You still have access."],
+        ("Add a key again", f"{site}/"),
+        [f"Sign in as {email}."],
+        reason=_saved(site))
 
 
 class Mailer:
@@ -339,6 +294,9 @@ class Mailer:
         msg.set_content(body)
         if html_body:
             msg.add_alternative(html_body, subtype="html")
+            # The logo travels inside the mail, next to the HTML that shows it.
+            msg.get_payload()[1].add_related(_logo(), maintype="image", subtype="png",
+                                             cid=f"<{LOGO_CID}>", disposition="inline")
         return msg
 
     def _send_now(self, msg: EmailMessage) -> None:
@@ -350,13 +308,14 @@ class Mailer:
             smtp.login(self.sender, self._password)
             smtp.send_message(msg)
 
-    async def send(self, kind: str, to: str, subject: str, body: str, html_body: str = "") -> str:
+    async def send(self, kind: str, to: str, mail: Mail) -> str:
         """Send one mail. Returns "sent", "failed" or "off"; never raises."""
         to = plain_address(to)
         if not self.on or not to:
             return "off"
         try:
-            await asyncio.wait_for(asyncio.to_thread(self._send_now, self.build(to, subject, body, html_body)),
+            await asyncio.wait_for(asyncio.to_thread(self._send_now,
+                                                     self.build(to, mail.subject, mail.text, mail.html)),
                                    TIMEOUT + 5)
         except Exception as exc:  # noqa: BLE001 - a mail must never break the page
             # The class name only: the server's reply text can echo the address.
@@ -367,25 +326,24 @@ class Mailer:
         return "sent"
 
     async def request_received(self, to: str) -> str:
-        return await self.send(RECEIVED, to, *received_text(self.site))
+        return await self.send(RECEIVED, to, received_mail(self.site))
 
     async def approved(self, to: str) -> str:
-        return await self.send(APPROVED, to, *approved_mail(self.settings, plain_address(to)))
+        return await self.send(APPROVED, to, approved_mail(self.site, plain_address(to)))
 
     async def admin_notice(self, who: str, waiting: int) -> list[str]:
         """Tell each admin, in a mail of their own, that `who` (a verified address) asked."""
         who = plain_address(who)
         if not who:
             return []
-        subject, body = admin_text(self.site, who, waiting)
-        return [await self.send(ADMIN_NOTICE, admin, subject, body)
-                for admin in sorted(self.admins)]
+        mail = admin_mail(self.site, who, waiting)
+        return [await self.send(ADMIN_NOTICE, admin, mail) for admin in sorted(self.admins)]
 
     async def declined(self, to: str) -> str:
-        return await self.send(DECLINED, to, *declined_text(self.site))
+        return await self.send(DECLINED, to, declined_mail(self.site))
 
     async def key_warning(self, to: str, off_day: str, days: int) -> str:
-        return await self.send(KEY_WARNING, to, *key_warning_text(self.site, plain_address(to), off_day, days))
+        return await self.send(KEY_WARNING, to, key_warning_mail(self.site, plain_address(to), off_day, days))
 
     async def key_off(self, to: str, days: int) -> str:
-        return await self.send(KEY_OFF, to, *key_off_text(self.site, plain_address(to), days))
+        return await self.send(KEY_OFF, to, key_off_mail(self.site, plain_address(to), days))

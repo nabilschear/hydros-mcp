@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import re
 import smtplib
+from html.parser import HTMLParser
 
 import httpx2 as httpx
 import pytest
@@ -116,7 +118,7 @@ def test_asking_sends_one_received_email_to_the_verified_address(outbox, google_
     assert msg["Auto-Submitted"] == "auto-generated"
     assert msg["Bcc"] is None and msg["Cc"] is None
     body = text_of(msg)
-    assert f"open {BASE} any time" in body and f"{BASE}/request" not in body
+    assert f"See where it stands: {BASE}/" in body and f"{BASE}/request" not in body
     # The note is a stranger's text and never goes into a mail.
     assert "Dana" not in body and "evil" not in body
 
@@ -128,7 +130,7 @@ def test_someone_already_on_the_list_gets_no_mail(outbox, google_says):
     assert outbox == []
 
 
-def test_approve_sends_the_guide_link(outbox, google_says):
+def test_approve_sends_one_button_to_get_started(outbox, google_says):
     _, app = build()
     with TestClient(app, base_url=BASE) as tc:
         ask(tc, STRANGER)
@@ -141,15 +143,14 @@ def test_approve_sends_the_guide_link(outbox, google_says):
     assert len(outbox) == 1 and outbox[0]["To"] == STRANGER
     assert outbox[0]["Subject"] == "You're in: Hydros MCP"
     body = text_of(outbox[0])
-    assert f"{BASE}/?step=connect" in body and STRANGER in body
-    # The steps are in the mail itself, as text and laid out in HTML, and
-    # every link leads to the one app page, not to the old addresses.
-    assert f"{BASE}/mcp" in body and "Issue Key" in body
+    assert f"Get started: {BASE}/" in body and STRANGER in body
+    # No setup steps in the mail: the app page walks them through it.
+    assert "Issue Key" not in body and f"{BASE}/mcp" not in body
     for old in ("/setup", "/guide", "/request"):
         assert f"{BASE}{old}" not in body
     page = outbox[0].get_body(("html",)).get_content()
-    assert "Issue Key" in page and f"{BASE}/mcp" in page and f"{BASE}/guide-" not in page
-    assert f"src='{BASE}/guide/app-menu.png'" in page
+    assert f"href='{BASE}/'" in page and ">Get started</a>" in page
+    assert "Issue Key" not in page and "/guide" not in page
 
 
 def test_decline_sends_a_short_note(outbox, google_says):
@@ -294,29 +295,67 @@ def test_the_app_page_says_email_comes_only_when_mail_is_on(google_says):
         assert ("Come back any time" in later) == (not mail)
 
 
-def test_approved_mail_quotes_the_setup_page_and_escapes_what_it_shows():
-    from hydros_mcp.app_page import SAVE_BUTTON, SAVED_NOTE, SIGN_IN_BUTTON
+def test_approved_mail_escapes_what_it_shows():
     from hydros_mcp.mailer import approved_mail
 
-    subject, text, page = approved_mail(mail_settings(), "dana+<b>@example.com")
-    assert subject == "You're in: Hydros MCP"
-    for words in (SIGN_IN_BUTTON, SAVE_BUTTON, SAVED_NOTE):
-        assert words in text
-    assert "dana+<b>@example.com" in text
-    assert "<b>@example.com" not in page and "dana+&lt;b&gt;@example.com" in page
-    # No script, form or tracking: links and pictures from this server only.
+    mail = approved_mail(BASE, "dana+<b>@example.com")
+    assert mail.subject == "You're in: Hydros MCP"
+    assert "dana+<b>@example.com" in mail.text
+    assert "<b>@example.com" not in mail.html and "dana+&lt;b&gt;@example.com" in mail.html
+
+
+ALL_MAILS = {
+    "received": lambda m: m.received_mail(BASE),
+    "approved": lambda m: m.approved_mail(BASE, STRANGER),
+    "declined": lambda m: m.declined_mail(BASE),
+    "admin": lambda m: m.admin_mail(BASE, STRANGER, 2),
+    "key_warning": lambda m: m.key_warning_mail(BASE, STRANGER, "Jan 31", 30),
+    "key_off": lambda m: m.key_off_mail(BASE, STRANGER, 30),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(ALL_MAILS))
+def test_every_mail_shares_the_layout_with_the_logo_inside(kind):
+    mail = ALL_MAILS[kind](mailer_mod)
+    page = mail.html
+    # The logo is part of the mail, never fetched from somewhere.
+    assert f"src='cid:{mailer_mod.LOGO_CID}'" in page
+    # No script, form or tracking: links to this server only, pictures only from inside the mail.
     assert "<script" not in page and "<form" not in page
     for src in re.findall(r"src='([^']+)'", page):
-        assert src.startswith(f"{BASE}/")
+        assert src.startswith("cid:")
     for href in re.findall(r"href='([^']+)'", page):
         assert href.startswith(f"{BASE}/")
+    # Light and dark, and every button's address is in the plain text too.
+    assert "prefers-color-scheme:dark" in page and "name=color-scheme" in page
+    buttons = re.findall(r"style='display:inline-block[^']*'>([^<]+)</a>", page)
+    assert len(buttons) <= 1
+    for label in buttons:
+        assert f"{html.unescape(label)}: {BASE}/" in mail.text
+    assert html.escape(mail.subject) in page and mail.text.strip()
+    # Well formed: a stray quote inside a style would end the attribute early
+    # and leave the rest of the styles as junk attribute names.
+    names: set = set()
+
+    class Attrs(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            names.update(name for name, _ in attrs)
+
+    Attrs().feed(page)
+    assert names <= {"lang", "charset", "name", "content", "class", "style", "role", "width", "height",
+                     "cellpadding", "cellspacing", "border", "bgcolor", "align", "src", "alt", "href",
+                     "target"}
 
 
-def test_approved_mail_follows_read_only_servers():
-    from hydros_mcp.mailer import approved_mail
-
-    _, text, _ = approved_mail(mail_settings(write_tools=False), STRANGER)
-    assert "Read & write" not in text and "Read only" in text
+def test_a_sent_mail_has_text_html_and_the_logo(outbox):
+    asyncio.run(Mailer(mail_settings()).approved(STRANGER))
+    msg = outbox[0]
+    assert msg.get_content_type() == "multipart/alternative"
+    assert msg.get_body(("plain",)) is not None and msg.get_body(("html",)) is not None
+    logo = next(p for p in msg.walk() if p.get_content_type() == "image/png")
+    assert logo["Content-ID"] == f"<{mailer_mod.LOGO_CID}>"
+    assert logo.get_content_disposition() == "inline" and logo.get_filename() is None
+    assert logo.get_content()[:8] == b"\x89PNG\r\n\x1a\n"
 
 
 def test_each_admin_hears_of_a_new_request_without_the_note(outbox, google_says):
@@ -336,11 +375,11 @@ def test_each_admin_hears_of_a_new_request_without_the_note(outbox, google_says)
 
 
 def test_admin_notice_counts_the_others_waiting():
-    from hydros_mcp.mailer import admin_text
+    from hydros_mcp.mailer import admin_mail
 
-    assert "other" not in admin_text(BASE, STRANGER, 1)[1]
-    assert "1 other request also waits." in admin_text(BASE, STRANGER, 2)[1]
-    assert "3 other requests also wait." in admin_text(BASE, STRANGER, 4)[1]
+    assert "other" not in admin_mail(BASE, STRANGER, 1).text
+    assert "1 other request also waits." in admin_mail(BASE, STRANGER, 2).text
+    assert "3 other requests also wait." in admin_mail(BASE, STRANGER, 4).text
 
 
 def test_no_admin_notice_when_mail_is_off(outbox, google_says):
