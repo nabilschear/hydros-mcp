@@ -98,7 +98,7 @@ async def test_owner_has_no_default_key(as_user):
     calls.clear()
     out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
     assert "No HYDROS device key is saved" in out["error"]
-    assert f"{BASE}/setup" in out["error"]
+    assert f"at {BASE}/," in out["error"]
     assert calls == []
 
 
@@ -106,7 +106,7 @@ async def test_friend_without_key_is_sent_to_setup_page(as_user):
     as_user["email"] = FRIEND
     out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
     assert "No HYDROS device key is saved" in out["error"]
-    assert f"{BASE}/setup" in out["error"]
+    assert f"at {BASE}/," in out["error"]
 
 
 async def test_owner_emails_gives_no_key_only_default_admins(as_user):

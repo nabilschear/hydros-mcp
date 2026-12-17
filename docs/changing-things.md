@@ -11,7 +11,7 @@ those.
 moment it's created. A **Read only** key gets a refusal from HYDROS and
 nothing changes; the tool says so and explains the fix. To move from reading
 to writing, make a new device key with write access in the HYDROS app, save
-it in place of the old one on the setup page, and revoke the old key.
+it in place of the old one on the server's page, and revoke the old key.
 
 **The key is the whole choice.** The server has no second switch: each
 person picks read or write when they make their key in the HYDROS app, and
@@ -19,7 +19,7 @@ that is what Claude gets. HYDROS's API has no read call that says which kind
 a key is, and the server never sends a change to find out. It learns it from
 HYDROS's answer the first time that person asks for a change: accepted means
 a write key, "this device key is read-only" means a read key. From then on
-the setup page shows which it is, the admin page shows it beside each
+the app page shows which it is, the admin page shows it beside each
 person, and a key known to be read-only is refused by the server itself
 without another call to HYDROS. Saving a replacement key starts over. To go
 back to reading only, replace a write key with a Read only one and revoke the

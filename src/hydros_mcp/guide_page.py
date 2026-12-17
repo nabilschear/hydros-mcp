@@ -65,7 +65,7 @@ class Shot(NamedTuple):
 
 
 # The pictures in the device key step, in the order the app shows the screens.
-# The last two show this project's own provider name, so `guide_body` leaves
+# The last two show this project's own provider name, so `key_slides` leaves
 # them out when PROVIDER_NAME names another one.
 SHOTS = {
     "menu": Shot(

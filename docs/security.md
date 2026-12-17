@@ -3,7 +3,7 @@
 - **Who can use it:** your assistant registers with the server and sends you
   through Google sign-in. The server accepts only verified Google accounts
   listed in the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin
-  page). Everyone else gets 401. The setup page uses its own
+  page). Everyone else gets 401. The server's own page (`/`) uses its own
   Google sign-in (with PKCE) and the same allow-list. Cloud Run must allow
   unauthenticated *network* access so the assistant's servers can reach it;
   the sign-in check happens inside the app.
@@ -35,7 +35,7 @@
   encrypted with a key derived from the server secret.
 - **Device keys (everyone's, the owner's too):** stored in Firestore (`hydros_device_keys`),
   encrypted with their own key derived from the server secret, under a keyed
-  hash of the email address rather than the address. The setup page never
+  hash of the email address rather than the address. The app page never
   shows a saved key back, keys are never logged, and a tool only ever uses the
   signed-in caller's own key. Each device key also gets its own cached state
   session.
@@ -45,29 +45,36 @@
   admin page shows the count. CoralVue's API terms count the device keys used
   with a provider key in a quarter (the admin page shows that number too), so
   read them before raising the limit.
-- **Home, guide and privacy pages** (`/`, `/guide`, `/privacy`): static, public, no cookies,
-  nothing read from the request, same security headers as the other pages.
-  They show no addresses, keys or project details.
+- **Privacy page and the signed-out app page** (`/privacy`, and `/` before
+  anyone signs in): public, set no cookies, same security headers as the
+  other pages, and show no addresses, keys or project details. The old
+  addresses `/setup`, `/guide` and `/request` only send the browser to `/`.
 - **Logo** (`/logo.svg`, `/logo.png`, `/favicon.ico`): the two image files in
   `src/hydros_mcp/static/`, served by the server itself, so every page shows
   the logo and a browser tab icon without loading anything from another
   host. The pages' content security policy allows images from the server's
   own address only. The server also gives MCP clients these two addresses as
   its icon.
-- **Setup and admin pages:** signed, HttpOnly, Secure cookies scoped to
-  `/setup` or `/admin` (separate cookies, so a setup session never opens the
-  admin page), a per-session CSRF token and an Origin check on every form,
-  `no-store` caching and a strict Content Security Policy. A form post bigger
-  than a few kilobytes is dropped while it is being read, before sign-in is
-  even checked. Messages on the
-  admin page come from fixed codes, so a crafted link can't put words on it.
-- **Request page:** public, and it keeps no session. The sign-in press is
-  the request, so the only address ever filed is one Google verified, and
-  asking lets nobody in. What the page says after sign-in comes from fixed
-  codes, the optional note is cut to 200 plain characters and shown to the
-  admin as text, and the page takes one request per address, 25 waiting and
-  10 new ones an hour at most. The note rides in the signed sign-in cookie
-  for up to ten minutes; it never goes to Google.
+- **App and admin pages:** signed, HttpOnly, Secure, SameSite=Lax cookies.
+  The app page's sign-in cookie (path `/`) holds the verified email
+  address and a random session id and lasts up to 30 days, so people come back to their own step
+  without signing in again; **Sign out** deletes it, and a removed person's
+  cookie opens nothing. The admin cookie (path `/admin`) is separate and
+  lasts an hour; an admin's sign-in sets both, and a sign-in cookie alone
+  never opens the admin page. Each session has a CSRF token, and every form
+  has an Origin check. Pages use `no-store` caching and a strict Content
+  Security Policy with no scripts. A form post bigger than a few kilobytes
+  is dropped while it is being read, before sign-in is even checked.
+  Messages on both pages come from fixed codes, so a crafted link can't put
+  words on them.
+- **Asking for access:** the **Ask for access** press is a Google sign-in,
+  so the only address ever filed is one Google verified, and asking lets
+  nobody in. After it, the person is signed in to the app page, which shows
+  only where their request stands. The optional note is cut to 200 plain
+  characters and shown to the admin as text, and the server takes one
+  request per address, 25 waiting and 10 new ones an hour at most. The note
+  rides in the signed sign-in cookie for up to ten minutes; it never goes to
+  Google.
 - **Allow-list and admin data:** the allow-list, requests for access, any
   replacement provider key
   and last-used times are in Firestore (`hydros_admin`, `hydros_usage`),

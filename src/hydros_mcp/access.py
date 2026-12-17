@@ -223,7 +223,7 @@ def _prints(record: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
 def _seen(record: dict[str, Any] | None, saved: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
     """A person's fingerprints, with what is known of their saved key filled in.
 
-    A saved key made a request in the quarter it was saved (the setup page
+    A saved key made a request in the quarter it was saved (the app page
     checks a key with HYDROS before saving it), and any tool call since then
     used that key. That holds for records written before fingerprints were
     kept, so those keys are counted too."""
@@ -324,7 +324,7 @@ class UsageLog:
         await self._note(email, device_key, tool=True, always=False)
 
     async def checked(self, email: str, device_key: str) -> None:
-        """HYDROS was asked about this key (the setup page's check before saving
+        """HYDROS was asked about this key (the app page's check before saving
         it). That is a request by the key, though not a use of a tool."""
         await self._note(email, device_key, tool=False, always=True)
 

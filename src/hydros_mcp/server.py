@@ -237,7 +237,7 @@ def create_server(
     if signed_in:
         if settings.device_key:
             log.warning("HYDROS_DEVICE_KEY is set but is not used when Google sign-in is on: every "
-                        "account saves its own device key on the setup page. Remove it from the service.")
+                        "account saves its own device key on the server's page. Remove it from the service.")
         base = build_base_store(settings)
         storage = build_storage(settings, base)
         if settings.previous_secret:
@@ -754,7 +754,7 @@ _KNOWN_READ_ONLY = (
     "This device key is read-only, so nothing was sent: HYDROS refused an earlier change from it for "
     "that reason, and a key's access never changes. To allow changes, the person creates a "
     "new device key with write access in the HYDROS app (their controller, Device Properties, Manage "
-    "API Keys), saves it on this server's setup page in place of the old one, then revokes the old key "
+    "API Keys), saves it on this server's page in place of the old one, then revokes the old key "
     "in the app. Tell them that; do not try another way."
 )
 

@@ -1,7 +1,7 @@
 # Sharing with other reef keepers
 
 One server can serve a few people. Each person signs in with their own Google
-account and saves their own device key on the server's setup page. Every
+account and saves their own device key on the server's page. Every
 tool call then uses the caller's own key, so nobody can read or change
 anyone else's tank, and each controller keeps its own HYDROS rate limits.
 Each person decides for their own tank whether the key is **Read only** or
@@ -11,7 +11,7 @@ has write access.
 
 | Who | Which device key |
 |---|---|
-| Everyone on the allow-list, you included | Only the one they saved at `/setup`. Until then, tools answer with a message pointing them to the setup page. |
+| Everyone on the allow-list, you included | Only the one they saved on the server's page. Until then, tools answer with a message pointing them there. |
 
 There is no default or shared device key, and being the owner or an admin
 doesn't come with one.
@@ -38,8 +38,8 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
 **Letting a friend in** (about five minutes, and never a deploy):
 
 1. **Put their Google account on the list.** Either way works at once:
-   - **They ask.** Send them `https://…run.app/request` (the home page and
-     the setup guide link to it). They sign in with Google and you find
+   - **They ask.** Send them the server's address, `https://…run.app/`.
+     They press **Ask for access**, sign in with Google, and you find
      their request on the [admin page](#the-admin-page) under *Access
      requests*, where you press **Approve** or **Decline**. See
      [Requests for access](#requests-for-access).
@@ -50,13 +50,13 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    users**; the admin page links there). Google has no API for this list.
    Publishing the app once ends this step for good (see
    [Publish the sign-in app](setup.md#publish-the-sign-in-app)).
-3. **Send them the setup guide,** `https://…run.app/guide`. The server serves
-   it itself; it walks them through the steps below and shows the two
-   addresses they need, the setup page (`/setup`) and the connector URL
-   (`/mcp`). It names the provider to pick as **HYDROS MCP**, this project's
+3. **Tell them to come back to `https://…run.app/`.** It's one page that
+   remembers them (they stay signed in for 30 days) and walks them through
+   the rest as steps with pictures: Ask, Approval, Device key, Connect, Try it.
+   It shows the connector URL (`/mcp`) when they get there. It names the provider to pick as **HYDROS MCP**, this project's
    own listing in the app. With your own provider key, set `PROVIDER_NAME` to
-   the name your provider has in the HYDROS app, or the guide sends people to
-   the wrong one. The guide shows a picture of each screen of the device key
+   the name your provider has in the HYDROS app, or the page sends people to
+   the wrong one. The page shows a picture of each screen of the device key
    step; the two that show the provider's name are left out when
    `PROVIDER_NAME` is set to another name.
 4. **They make a device key** in the HYDROS app: the menu at the top right →
@@ -66,8 +66,8 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    **Permissions** to **Read only** (or **Read & write**, if they want Claude
    to be able to change things on their controller) and press **Issue Key**.
    Permissions starts on Read & write, so it is worth a look before pressing.
-5. **They open the setup page**, sign in with the Google account on the list,
-   and paste the key. The server checks it with one read call, then stores it
+5. **They come back to the page** (signed in, or they sign in with the same
+   Google account) and paste the key. The server checks it with one read call, then stores it
    encrypted. They can replace or delete it there any time, and can revoke it
    in the HYDROS app.
 6. **They add the connector in Claude** ([how](setup.md#5-add-it-to-claude)) and sign in with the
@@ -95,19 +95,20 @@ MCP". That's cosmetic.
 
 ## Requests for access
 
-`https://…run.app/request` is a public page with one button, **Sign in with
-Google to ask**, and an optional one-line note. The sign-in is what files
+The server's page, `https://…run.app/`, shows anyone who isn't signed in
+one button, **Ask for access**, and an optional one-line note. The sign-in is what files
 the request, so the address on it is one Google verified, not one somebody
 typed. The page then tells the person where they stand: the request is in,
 it is still waiting, the account is already on the list, or it was turned
-down. Asking never lets anyone in: only your **Approve** does.
+down, and it keeps showing that when they come back. Asking never lets anyone in: only your **Approve** does.
 
 On the admin page, *Access requests* lists who is waiting, with the note
 (shown as plain text) and when they asked:
 
 - **Approve** puts the address on the list at once and deletes the request.
   With [email set up](#emails-to-the-person-who-asked) the server emails them
-  the setup guide; without it, tell them yourself. Approve waits while every device key is in use
+  a link to the page; without it, tell them yourself (the page shows them the
+  next step when they come back). Approve waits while every device key is in use
   (`MAX_DEVICE_KEYS`), because that person couldn't save a key.
 - **Decline** deletes the request and its note and keeps the address under
   *Turned down* for 90 days, so the same account can't ask over and over.
@@ -120,7 +121,7 @@ verified, one request per address, at most 25 waiting at a time, at most 10
 new ones an hour, a note of at most 200 characters, and a request nobody
 answers is deleted after 30 days.
 
-**The request page only works for everyone once the Google sign-in app is
+**Asking only works for everyone once the Google sign-in app is
 published** ([how](setup.md#publish-the-sign-in-app)). While the app is in
 *Testing*, Google itself turns away anyone who isn't a listed test user
 before the server ever sees them.
@@ -184,10 +185,10 @@ signed in to ask:
 
 - **We got your request**, when a new request comes in (asking again sends
   nothing).
-- **You're in**, when you press Approve, with a link to the setup guide.
+- **You're in**, when you press Approve, with a link to the server's page.
 - **Your request**, a short decline note, when you press Decline.
 
-The request page and the setup guide then say an email will come, and the
+The page then says an email will come, and the
 admin page says whether each one went. A failed send never stops a request
 or an approval; the log gets a `mail` line with the kind of failure only.
 Replies go to `CONTACT_EMAIL` when it's set, otherwise to the sending
@@ -232,9 +233,9 @@ server sends. One secret is within Secret Manager's free tier.
 
 `https://…run.app/admin`, from any browser. Only admins can open it:
 `ADMIN_EMAILS` on the Cloud Run service, or by default the owner (the first
-address in `ALLOWED_EMAILS`). It uses the same Google sign-in as the setup
+address in `ALLOWED_EMAILS`). It uses the same Google sign-in as the server's
 page, so it needs no extra redirect URI, and an admin session lasts an hour.
-For an admin, the setup page and the admin page are two tabs, **My device key**
+For an admin, the server's page and the admin page are two tabs, **My setup**
 and **Admin**, and one sign-in opens both (signing out of either signs out of
 both). Nobody else sees the tabs.
 It follows the browser's light or dark setting, and on a phone each table
@@ -251,7 +252,7 @@ turns into a stack of cards.
 | Delete someone's saved key without removing them | **Delete key** |
 | Replace the HYDROS provider key | Open *Replace the provider key* under *HYDROS provider key* and paste it. It's checked with one read of your controller first |
 | Go back to the Secret Manager provider key | **Go back to the Secret Manager key** |
-| Replace your own device key | The **My device key** tab at the top |
+| Replace your own device key | The **My setup** tab at the top |
 | Sign out | **Sign out**, top right |
 
 What it can't do, and why:

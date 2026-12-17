@@ -13,7 +13,6 @@ from starlette.testclient import TestClient
 from hydros_mcp import mailer as mailer_mod
 from hydros_mcp import request_page
 from hydros_mcp.config import Settings
-from hydros_mcp.guide_page import guide_body
 from hydros_mcp.mailer import Mailer
 from hydros_mcp.server import create_server
 
@@ -70,7 +69,7 @@ def test_mail_is_off_unless_both_settings_are_good(over, outbox, google_says):
     _, app = build(**over)
     with TestClient(app, base_url=BASE) as tc:
         assert ask(tc, STRANGER, "from the reef club") == "sent"
-        assert "No email will come" in tc.get("/request?r=sent").text
+        assert "get an email" not in tc.get("/request?r=sent").text
         page = admin_page(tc)
         r = tc.post("/admin/requests/approve", data={"csrf": csrf_of(page), "email": STRANGER},
                     follow_redirects=False)
@@ -101,7 +100,7 @@ def test_asking_sends_one_received_email_to_the_verified_address(outbox, google_
         # Asking again sends nothing more.
         assert ask(tc, STRANGER, "again") == "waiting"
         assert "You'll get an email" in tc.get("/request?r=sent").text
-        assert "You'll get an email" in tc.get("/request?r=waiting").text
+        assert "You'll get an email" in tc.get("/").text  # the waiting step, on a later visit
     assert len(outbox) == 1
     msg = outbox[0]
     assert msg["To"] == STRANGER
@@ -133,8 +132,6 @@ def test_approve_sends_the_guide_link(outbox, google_says):
                     follow_redirects=False)
         assert r.headers["location"] == "/admin?msg=approved&mail=sent"
         assert "We emailed them." in tc.get(r.headers["location"]).text
-        guide = tc.get("/guide").text
-        assert "No email comes" not in guide and "get an email" in guide
     assert len(outbox) == 1 and outbox[0]["To"] == STRANGER
     assert outbox[0]["Subject"] == "You're in: Hydros MCP"
     body = outbox[0].get_content()
@@ -268,8 +265,12 @@ def test_the_host_cant_be_changed_by_a_setting():
 
 # ------------------------------------------------------------ the guide
 
-def test_guide_says_email_comes_only_when_mail_is_on():
-    off = guide_body(settings())
-    on = guide_body(mail_settings(), mail_on=True)
-    assert "No email comes" in off and "No email comes" not in on
-    assert "get an email" in on and request_page.SENT in on
+def test_the_app_page_says_email_comes_only_when_mail_is_on(google_says):
+    for over, mail in (({}, True), ({"mail_from": "", "mail_app_password": None}, False)):
+        _, app = build(**over)
+        with TestClient(app, base_url=BASE) as tc:
+            assert ask(tc, STRANGER) == "sent"
+            sent, later = tc.get("/?r=sent").text, tc.get("/").text
+        assert request_page.SENT in sent and request_page.WAITING in later
+        assert ("You'll get an email" in sent) == mail and ("You'll get an email" in later) == mail
+        assert ("Come back any time" in later) == (not mail)

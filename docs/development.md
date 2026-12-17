@@ -66,7 +66,7 @@ in the `main` ruleset stops a pull request merging while either is red.
   in the HYDROS app.
 - The server runs in one real Google Cloud project: Cloud Run, Firestore
   and Secret Manager, Google sign-in through Claude's custom connector, and
-  a device key saved on the setup page all work there. `setup.sh` as it
+  a device key saved on the server's page all work there. `setup.sh` as it
   stands now hasn't been run start to finish in a new project.
 - Replacing the server secret (`SERVER_SECRET_PREVIOUS`) is tested against
   in-memory and fake Firestore stores only. The Cloud Shell commands for it
@@ -75,10 +75,10 @@ in the `main` ruleset stops a pull request merging while either is red.
   webhook trigger, and a merge to `main` was then tested, built and deployed
   by itself. Not yet seen: a merge whose tests fail in the build, which
   should stop before anything is deployed.
-- Sharing is untested end to end. Nobody has yet followed the setup guide
-  (`/guide`) from a second Google account and saved a second device key on
+- Sharing is untested end to end. Nobody has yet followed the app page
+  (`/`) from a second Google account and saved a second device key on
   the same server.
-- The request page (`/request`) and its buttons on the admin page are
+- Asking for access on the app page and its buttons on the admin page are
   covered by tests against a fake token endpoint. Nobody outside the list
   has yet asked through real Google sign-in and been approved.
 - The admin page hasn't been run against real Google sign-in. Its sign-in,

@@ -1,0 +1,338 @@
+"""The app page at /: one page from asking to using it, that remembers who you are."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+
+import httpx2 as httpx
+import pytest
+from starlette.testclient import TestClient
+
+from hydros_mcp import app_page, request_page
+from hydros_mcp.config import MCP_PATH
+from hydros_mcp.server import create_server
+from hydros_mcp.setup_page import ADMIN_COOKIE, OLD_SESSION_COOKIE, SESSION_COOKIE, SESSION_SECONDS
+
+from test_admin import admin_sign_in
+from test_multiuser import (BASE, FRIEND, OWNER, STRANGER, as_user, csrf_of, device_name,  # noqa: F401
+                            net, settings, sign_in)
+from test_requests import ask, google_says  # noqa: F401 - the fixture is used by name
+from test_server import DEVICE, FRIEND_DEVICE, PROVIDER, reset_fake
+
+
+@pytest.fixture(autouse=True)
+def fresh():
+    reset_fake()
+    yield
+    reset_fake()
+
+
+def build(**over):
+    mcp = create_server(settings(**over), transport=httpx.MockTransport(net))
+    return mcp, mcp.http_app(path=MCP_PATH, stateless_http=True)
+
+
+def current_step(page: str) -> str:
+    """The label of the step the step row lights."""
+    row = page.split("<ol class=stepper>")[1].split("</ol>")[0]
+    now = [li for li in row.split("<li")[1:] if "aria-current=step" in li]
+    assert len(now) == 1, row
+    return now[0].split("<span class=lbl>")[1].split("</span>")[0]
+
+
+def save_key(tc: TestClient, key: str = FRIEND_DEVICE):
+    return tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/").text), "device_key": key},
+                   follow_redirects=False)
+
+
+# ------------------------------------------------------------ signed out
+
+def test_signed_out_it_is_the_public_home_page():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        resp = tc.get("/")
+        privacy = tc.get("/privacy")
+    assert resp.status_code == 200 and "set-cookie" not in resp.headers
+    assert resp.headers["cache-control"] == "no-store"
+    for header in ("content-security-policy", "x-content-type-options", "referrer-policy", "x-frame-options"):
+        assert resp.headers.get(header) == privacy.headers.get(header), header
+    page = resp.text
+    assert "<title>Hydros MCP</title>" in page and "<script" not in page
+    assert "Talk to your reef tank." in page
+    # One button: it signs in, and asks for access if the address isn't on the list.
+    assert page.count("<form method=post action='/request/login' class=go>") == 1
+    assert f">{app_page.SIGN_IN_BUTTON}</button>" in page
+    # What happens next, as the five steps, with no step row yet.
+    assert "<ol class=stepper>" not in page and page.count("<ol class=mini>") == 1
+    for _, label, _ in app_page.STEPS:
+        assert f"<span>{label}</span>" in page, label
+    assert "<b>Unofficial.</b>" in page and "href='/privacy'" in page
+    assert "<nav class=tabs>" not in page and "/admin" not in page
+
+
+def test_the_page_works_on_a_phone():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        out = tc.get("/").text
+        sign_in(tc, FRIEND)
+        page = tc.get("/").text
+    for text in (out, page):
+        assert "<meta name=viewport content='width=device-width,initial-scale=1" in text
+    style = page.split("<style>")[1].split("</style>")[0]
+    # On a narrow screen the step row keeps only the current step's label, and side by
+    # side parts stack.
+    narrow = style.split("@media (max-width:30rem)")[1]
+    assert ".stepper .lbl{display:none}.stepper .now .lbl{display:block}" in narrow
+    # The pictures shrink to fit, and slide sideways one at a time.
+    assert "scroll-snap-type:x mandatory" in style and "max-width:100%" in style
+
+
+# ------------------------------------------------------------ staying signed in
+
+def test_signing_in_is_remembered_for_thirty_days_on_this_browser():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        login = tc.get("/setup/login", follow_redirects=False)
+        state = login.headers["location"].split("state=")[1].split("&")[0]
+        from test_multiuser import fake_id_token, google_codes
+        google_codes["remember"] = fake_id_token(FRIEND)
+        done = tc.get(f"/setup/callback?code=remember&state={state}", follow_redirects=False)
+        assert done.status_code == 303 and done.headers["location"] == "/"
+        cookies = done.headers.get_list("set-cookie")
+        session = [c for c in cookies if c.startswith(f"{SESSION_COOKIE}=")]
+        assert len(session) == 1
+        flags = session[0].lower()
+        assert f"max-age={SESSION_SECONDS}" in flags and SESSION_SECONDS == 30 * 86400
+        assert "path=/;" in flags and "httponly" in flags and "secure" in flags and "samesite=lax" in flags
+        # The cookie names who Google verified, signed; it holds no key and is not readable text.
+        value = session[0].split("=", 1)[1].split(";")[0]
+        assert FRIEND not in value and FRIEND_DEVICE not in value
+        # A friend is no admin: no admin session.
+        assert not any(c.startswith(f"{ADMIN_COOKIE}=") and "max-age=0" not in c.lower() for c in cookies)
+        # Coming back later lands on their own step, with no new sign-in.
+        page = tc.get("/").text
+        assert FRIEND in page and current_step(page) == "Device key"
+
+
+def test_a_tampered_or_old_cookie_is_no_sign_in():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        page = tc.get("/").text
+        assert FRIEND in page
+    for value in ("not-a-signed-value", "eyJlbWFpbCI6ImZyaWVuZEBleGFtcGxlLmNvbSJ9.forged"):
+        with TestClient(app, base_url=BASE) as tc:
+            resp = tc.get("/", headers={"cookie": f"{SESSION_COOKIE}={value}"})
+            assert app_page.SIGN_IN_BUTTON in resp.text and FRIEND not in resp.text
+    with TestClient(app, base_url=BASE) as tc:
+        # The setup page's cookie from before is cleared, and is no sign-in here.
+        resp = tc.get("/", headers={"cookie": f"{OLD_SESSION_COOKIE}=anything"})
+        assert app_page.SIGN_IN_BUTTON in resp.text
+        assert any(c.startswith(f"{OLD_SESSION_COOKIE}=") and "max-age=0" in c.lower()
+                   for c in resp.headers.get_list("set-cookie"))
+
+
+def test_signing_out_forgets_the_browser_and_needs_the_form_token():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, OWNER)
+        page = tc.get("/").text
+        # Without the page's token nothing happens.
+        tc.post("/setup/logout", data={"csrf": "x"})
+        assert OWNER in tc.get("/").text
+        out = tc.post("/setup/logout", data={"csrf": csrf_of(page)}, follow_redirects=False)
+        assert out.status_code == 303 and out.headers["location"] == "/"
+        gone = out.headers.get_list("set-cookie")
+        for name in (SESSION_COOKIE, ADMIN_COOKIE):
+            assert any(c.startswith(f"{name}=") and "max-age=0" in c.lower() for c in gone), name
+        assert app_page.SIGN_IN_BUTTON in tc.get("/").text
+        assert "Sign in with Google" in tc.get("/admin").text
+
+
+def test_someone_removed_from_the_list_loses_the_steps_with_their_session():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        assert save_key(tc).status_code == 303
+        admin_sign_in(tc, OWNER)
+        tc.post("/admin/users/remove", data={"csrf": csrf_of(tc.get("/admin").text), "email": FRIEND})
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        page = tc.get("/").text
+        # Signing in again only asks again: the allow-list is read afresh every time.
+        assert "name=device_key" not in page and "class=keyline" not in page
+        assert save_key(tc).status_code == 403
+
+
+# ------------------------------------------------------------ where each person stands
+
+def test_each_person_lands_on_their_own_step(as_user, google_says):  # noqa: F811
+    mcp, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        # Asked and waiting.
+        assert ask(tc, STRANGER) == "sent"
+        page = tc.get("/").text
+        assert current_step(page) == "Approval" and request_page.WAITING in page
+        assert "name=device_key" not in page
+        # Approved: the device key step, with the pictures.
+        admin_sign_in(tc, OWNER)
+        tc.post("/admin/requests/approve", data={"csrf": csrf_of(tc.get("/admin").text), "email": STRANGER})
+        sign_in(tc, STRANGER)
+        page = tc.get("/").text
+        assert current_step(page) == "Device key" and request_page.ON_THE_LIST in page
+        assert app_page.NO_KEY_SAVED in page and "<ol class=slides>" in page
+        # Saved: on to connecting, with the controller named and the key never shown.
+        saved = save_key(tc)
+        assert saved.headers["location"] == "/?msg=saved&step=connect"
+        page = tc.get(saved.headers["location"]).text
+        assert current_step(page) == "Connect" and app_page.SAVED_NOTE in page
+        assert "<b>Friend Tank</b> saved" in page and FRIEND_DEVICE not in page
+        assert f"<code>{BASE}/mcp</code>" in page
+        assert current_step(tc.get("/").text) == "Connect"
+    # Once their assistant has used the key, they land on "Try it", all done.
+    as_user["email"] = STRANGER
+    assert asyncio.run(device_name(mcp))[0]["friendlyName"] == "Friend Tank"
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, STRANGER)
+        page = tc.get("/").text
+        assert current_step(page) == "Try it" and "You're all set." in page
+        row = page.split("<ol class=stepper>")[1].split("</ol>")[0]
+        assert row.count("class='done'") == 4
+
+
+def test_a_turned_down_request_says_so(google_says):
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        ask(tc, STRANGER)
+        admin_sign_in(tc, OWNER)
+        tc.post("/admin/requests/decline", data={"csrf": csrf_of(tc.get("/admin").text), "email": STRANGER})
+        assert ask(tc, STRANGER) == "declined"
+        page = tc.get("/").text
+        assert request_page.DECLINED in page and current_step(page) == "Approval"
+        assert "name=device_key" not in page and "action='/request/login'" not in page
+
+
+def test_closed_requests_say_so_before_anyone_asks(google_says):
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        admin_sign_in(tc, OWNER)
+        tc.post("/admin/requests/open", data={"csrf": csrf_of(tc.get("/admin").text), "open": "no"})
+        assert ask(tc, STRANGER) == "closed"
+        page = tc.get("/").text
+        assert current_step(page) == "Ask" and request_page.CLOSED in page
+
+
+def test_only_open_steps_can_be_opened_from_the_address():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        # No key yet: connecting and trying aren't open, whatever the address says.
+        for step in ("connect", "try", "ask", "approve", "<b>x</b>", ""):
+            assert current_step(tc.get("/", params={"step": step}).text) == "Device key", step
+        save_key(tc)
+        assert current_step(tc.get("/?step=key").text) == "Device key"
+        assert current_step(tc.get("/?step=try").text) == "Try it"
+        assert current_step(tc.get("/?step=ask").text) == "Connect"
+        # Steps that can be revisited are links; the others are not.
+        row = tc.get("/").text.split("<ol class=stepper>")[1].split("</ol>")[0]
+        assert "href='/?step=key'" in row and "href='/?step=try'" in row
+        assert "href='/?step=ask'" not in row and "href='/?step=approve'" not in row
+
+
+def test_what_the_page_says_comes_only_from_fixed_codes():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        plain = tc.get("/").text
+        for code, (_, words) in request_page.OUTCOMES.items():
+            assert words in tc.get("/", params={"r": code}).text, code
+            assert words not in plain
+        for crafted in ("<script>alert(1)</script>", "You have won", "sent<b>", "saved"):
+            assert tc.get("/", params={"r": crafted, "msg": crafted}).text == plain
+        sign_in(tc, FRIEND)
+        mine = tc.get("/").text
+        assert tc.get("/", params={"msg": "<script>x</script>", "r": "You have won"}).text.replace(
+            csrf_of(mine), "") == mine.replace(csrf_of(mine), "")
+
+
+# ------------------------------------------------------------ saving and deleting a key
+
+def test_a_refused_key_stays_on_the_key_step_and_is_never_shown_back():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        bad = tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/").text),
+                                          "device_key": "device_WRONG_TESTONLY"})
+        assert bad.status_code == 400 and app_page.KEY_REFUSED.replace("'", "&#x27;") in bad.text
+        assert "device_WRONG_TESTONLY" not in bad.text
+        assert current_step(bad.text) == "Device key" and "name=device_key" in bad.text
+
+
+def test_saving_and_deleting_a_key(caplog):
+    _, app = build()
+    with caplog.at_level(logging.INFO), TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        assert save_key(tc).status_code == 303
+        page = tc.get("/?step=key").text
+        assert "<b>Friend Tank</b>" in page and f">{app_page.DELETE_BUTTON}</button>" in page
+        assert FRIEND_DEVICE not in page
+        gone = tc.post("/setup/key/delete", data={"csrf": csrf_of(page)}, follow_redirects=False)
+        assert gone.headers["location"] == "/?msg=deleted"
+        page = tc.get(gone.headers["location"]).text
+        assert "Your device key is deleted" in page and current_step(page) == "Device key"
+    # The log says something happened and nothing about who or which key.
+    for record in caplog.records:
+        if not record.name.startswith("hydros_mcp"):
+            continue  # the test client's own request log
+        text = record.getMessage() + repr(getattr(record, "fields", ""))
+        assert FRIEND not in text and FRIEND_DEVICE not in text and "Friend Tank" not in text
+
+
+def test_old_setup_links_lead_to_the_app_page():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        for path, where in (("/setup", "/"), ("/setup?msg=saved", "/?msg=saved"),
+                            ("/setup?msg=<b>x</b>", "/"), ("/guide", "/"), ("/request", "/")):
+            r = tc.get(path, follow_redirects=False)
+            assert r.status_code == 303 and r.headers["location"] == where, path
+
+
+# ------------------------------------------------------------ the admin tab
+
+def test_only_admins_see_the_admin_tab():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        page = tc.get("/").text
+        assert "<nav class=tabs>" not in page and "/admin" not in page
+        assert "Sign in with Google" in tc.get("/admin").text  # no admin session either
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, OWNER)
+        page = tc.get("/").text
+        tabs = page.split("<nav class=tabs>")[1].split("</nav>")[0]
+        assert "<a href='/' aria-current=page>My setup</a>" in tabs and "<a href='/admin'>Admin</a>" in tabs
+        # One sign-in opens the admin tab too.
+        admin = tc.get("/admin").text
+        assert "<a href='/admin' aria-current=page>Admin</a>" in admin and "Access requests" in admin
+
+
+def test_the_admin_tab_is_not_granted_by_anything_on_the_page():
+    _, app = build(admin_emails=[OWNER])
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        for path in ("/?step=admin", "/?admin=1"):
+            assert "<nav class=tabs>" not in tc.get(path).text
+        assert "Access requests" not in tc.get("/admin").text
+
+
+def test_nothing_secret_is_on_the_page():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, OWNER)
+        save_key(tc, DEVICE)
+        for path in ("/", "/?step=key", "/?step=connect", "/?step=try"):
+            page = tc.get(path).text
+            for secret in (DEVICE, PROVIDER, "s" * 48, "test-secret", FRIEND):
+                assert secret not in page, (path, secret)
+            assert not re.search(r"<script|javascript:|\son[a-z]+=", page), path

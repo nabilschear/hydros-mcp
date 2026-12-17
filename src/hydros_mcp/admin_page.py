@@ -17,7 +17,7 @@ What it can do:
   call first, then stored encrypted in Firestore and used instead of the one in
   Secret Manager, until it's taken off again.
 
-It signs in through the setup page's Google sign-in (/setup/callback), so it
+It signs in through the app page's Google sign-in (/setup/callback), so it
 needs no extra redirect URI. Its session cookie is separate, scoped to /admin
 and lasts an hour. It never shows any key back, and never logs keys or emails.
 """
