@@ -212,11 +212,11 @@ def test_the_admin_page_shows_which_kind_each_key_turned_out_to_be(as_user):  # 
     with TestClient(app, base_url=BASE) as tc:
         save_key(tc, FRIEND, FRIEND_DEVICE)
         assert admin_sign_in(tc, OWNER).status_code == 303
-        assert ", can make changes" not in tc.get("/admin").text and ", read only" not in tc.get("/admin").text
+        assert ">can make changes<" not in tc.get("/admin").text and ">read only<" not in tc.get("/admin").text
     for email in (OWNER, FRIEND):
         as_user["email"] = email
         tool(mcp, *SET)
     with TestClient(app, base_url=BASE) as tc:
         assert admin_sign_in(tc, OWNER).status_code == 303
         page = tc.get("/admin").text
-    assert page.count(", can make changes") == 1 and page.count(", read only") == 1
+    assert page.count(">can make changes<") == 1 and page.count(">read only<") == 1

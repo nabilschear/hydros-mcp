@@ -153,7 +153,7 @@ def test_ask_then_approve_lets_the_person_in(google_says):
         page = admin_page(tc)
         part = waiting_part(page)
         assert "1 waiting" in part and STRANGER in part and "Dana from the reef club" in part
-        assert "a second note" not in part and part.count("<tr><td>") == 1
+        assert "a second note" not in part and part.count("<tr><td data-label=") == 1
         r = tc.post("/admin/requests/approve", data={"csrf": csrf_of(page), "email": STRANGER},
                     follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/admin?msg=approved"
