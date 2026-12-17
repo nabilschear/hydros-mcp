@@ -78,24 +78,25 @@ def ask(tc: TestClient, email: str, note: str = "", **claims) -> str:
     assert done.status_code == 303, done.text
     cookies = done.headers.get("set-cookie", "")
     where = urlparse(done.headers["location"])
-    assert where.path == "/"
+    # Admins open on the Admin tab; everyone else on the app page.
+    assert where.path == ("/admin" if email == OWNER else "/")
     outcome = parse_qs(where.query).get("r", [""])[0]
     if outcome == "failed":
         # Nobody Google didn't vouch for is remembered.
         assert "hydros_session=" not in cookies and "hydros_admin=" not in cookies
         return outcome
-    # The verified address stays signed in on this browser, for the app page only:
-    # asking never opens the admin page to anyone but an admin.
+    # The verified address stays signed in on this browser. One sign-in serves both tabs;
+    # admin rights come from ADMIN_EMAILS on every request, never from a cookie.
     assert "hydros_session=" in cookies and "Path=/;" in cookies.split("hydros_session=")[1]
-    assert ("hydros_admin=" in cookies) == (email == OWNER)
+    assert "hydros_admin=" not in cookies.replace('hydros_admin=""', "")
     if outcome:
         return outcome
-    page = tc.get("/").text
+    page = tc.get("/?view=setup").text
     if request_page.WAITING in page:
         return "waiting"
     if request_page.DECLINED in page:
         return "declined"
-    assert "name=device_key" in page or "class=keyline" in page, page
+    assert "class=kw" in page or "class=keyline" in page, page
     return "in"
 
 

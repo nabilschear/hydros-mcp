@@ -48,8 +48,8 @@
   admin page shows the count. CoralVue's API terms count the device keys used
   with a provider key in a quarter (the admin page shows that number too), so
   read them before raising the limit.
-- **Privacy page and the signed-out app page** (`/privacy`, and `/` before
-  anyone signs in): public, set no cookies, same security headers as the
+- **Privacy and security pages and the signed-out app page** (`/privacy`,
+  `/security`, and `/` before anyone signs in): public, set no cookies, same security headers as the
   other pages, and show no addresses, keys or project details. The old
   addresses `/setup`, `/guide` and `/request` only send the browser to `/`.
 - **Logo** (`/logo.svg`, `/logo.png`, `/favicon.ico`): the two image files in
@@ -57,16 +57,22 @@
   the logo and a browser tab icon without loading anything from another
   host. The pages' content security policy allows images from the server's
   own address only. The server also gives MCP clients these two addresses as
-  its icon.
+  its icon. The assistant picker's two makers' marks (`assistant-*.svg`)
+  are drawn inline in the page from the same folder, plain shapes with no
+  scripts or links.
 - **App and admin pages:** signed, HttpOnly, Secure, SameSite=Lax cookies.
   The app page's sign-in cookie (path `/`) holds the verified email
   address and a random session id and lasts up to 30 days, so people come back to their own step
   without signing in again; **Sign out** deletes it, and a removed person's
-  cookie opens nothing. The admin cookie (path `/admin`) is separate and
-  lasts an hour; an admin's sign-in sets both, and a sign-in cookie alone
-  never opens the admin page. Each session has a CSRF token, and every form
-  has an Origin check. Pages use `no-store` caching and a strict Content
-  Security Policy with no scripts. A form post bigger than a few kilobytes
+  cookie opens nothing. The admin page uses the same cookie: it opens only
+  for an address that is an admin right now (`ADMIN_EMAILS`), checked on
+  every request, so removing an admin takes effect at once. Each session has
+  a CSRF token, and every form has an Origin check. Pages use `no-store`
+  caching and a strict Content Security Policy; the one script allowed is
+  the site's own `/copy.js` (`script-src 'self'`), a few lines that make the
+  **Copy** buttons work. Copy buttons hold only the connector address and the
+  example questions, never a key. The public `/security` page says the same
+  in plain words; keep it in step with the code. A form post bigger than a few kilobytes
   is dropped while it is being read, before sign-in is even checked.
   Messages on both pages come from fixed codes, so a crafted link can't put
   words on them.

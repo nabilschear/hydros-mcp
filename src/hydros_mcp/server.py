@@ -292,7 +292,7 @@ def create_server(
         mailer = Mailer(settings)
         tenants.idle = IdleKeys(keys, usage, access, mailer, settings.key_idle_days, tz)
         signin = add_setup_routes(mcp, tenants, access, transport=transport)
-        add_admin_routes(mcp, tenants, access, requests, mailer)
+        add_admin_routes(mcp, tenants, access, requests, signin, mailer)
         add_request_routes(mcp, settings, access, requests, signin, mailer)
         add_public_routes(mcp, settings)
         add_guide_routes(mcp, settings)

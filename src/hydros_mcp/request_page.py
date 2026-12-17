@@ -116,6 +116,9 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
     async def after_sign_in(verified: bool, email: str, state: dict[str, Any]) -> Response:
         if not verified or not email:
             return home("failed")
+        if access.is_admin(email):
+            # Admins open on the Admin tab.
+            return signin.remember(RedirectResponse("/admin", status_code=303, headers=_HEADERS), email)
         if await access.is_allowed(email):
             return signin.remember(home(), email)
         outcome = await requests.ask(email, str(state.get("m") or ""))

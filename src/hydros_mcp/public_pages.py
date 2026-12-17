@@ -26,6 +26,7 @@ from .setup_page import render
 
 TITLE = "Hydros MCP"
 POLICY_UPDATED = "December 17, 2026"
+SECURITY_UPDATED = "December 17, 2026"
 
 # Said in plain words on the home page and the setup guide (and in the README).
 UNOFFICIAL = (
@@ -144,8 +145,8 @@ def privacy_body(settings: Settings) -> str:
         "<li><b>A short-lived HYDROS session</b> for your controller, stored encrypted until "
         "it expires, so the server doesn't have to open a new one on every question.</li>"
         "<li><b>Cookies</b>, only to keep you signed in on this site (up to 30 days, so the "
-        "page shows where you are when you come back; signing out removes it), to keep the "
-        "operator signed in to the admin page (up to 1 hour), and to finish a sign-in (up to 10 "
+        "page shows where you are when you come back, and the admin page uses the same one; "
+        "signing out removes it), and to finish a sign-in (up to 10 "
         "minutes; when you ask for access this one also holds your note while you sign in; the "
         "note is not sent to Google). The sign-in cookie holds your email address and is signed "
         "so it can't be changed. No analytics, advertising or tracking cookies.</li>"
@@ -214,8 +215,83 @@ def privacy_body(settings: Settings) -> str:
     )
 
 
+def security_body(settings: Settings) -> str:
+    """How the server keeps keys and data safe: only what the code and its setup do.
+
+    Keep it in step with the code, as with the privacy policy."""
+    source, _ = _source_links(settings)
+    days = settings.key_idle_days
+    if settings.write_tools:
+        changes = (
+            "<li><b>You choose read or write.</b> You pick it in the HYDROS app when you make the "
+            "key. With a <b>Read only</b> key, HYDROS itself refuses any change.</li>"
+            "<li><b>Changes only when you ask.</b> With a write key, your assistant can change "
+            "an output or the mode only when you ask it to, never schedules or settings. Each "
+            "change is checked against your controller's own list first, sent once, and written "
+            f"to the server's log. One person can send at most {settings.write_limit_per_minute} "
+            f"a minute and {settings.write_limit_per_hour} an hour (clearing an override is "
+            "never limited).</li>"
+        )
+    else:
+        changes = ("<li><b>Read only.</b> This server never changes anything on your "
+                   "controller.</li>")
+    idle = (f"<li><b>Unused keys switch off.</b> A saved key that goes {days} days without use "
+            "is deleted.</li>" if days else "")
+    return (
+        f"<p class=note>Last updated {SECURITY_UPDATED}.</p>"
+        "<p>How this server keeps your HYDROS controller and your details safe, in short.</p>"
+
+        "<h2>Who can get in</h2><ul>"
+        "<li><b>Google sign-in.</b> You sign in with Google, which shares only your email "
+        "address. The server never sees your Google password.</li>"
+        "<li><b>Invite only.</b> Only accounts the owner lets in can save a key or use the "
+        "connector.</li>"
+        "<li><b>Your assistant asks first.</b> When you add the connector, you sign in with "
+        "Google and approve it on a page that names your assistant. The server sends the sign-in "
+        "only back to assistants on a fixed list.</li>"
+        "</ul>"
+
+        "<h2>Your device key</h2><ul>"
+        "<li><b>Locked away.</b> It's checked with one read, then stored encrypted. It's never "
+        "shown back to anyone, the owner included, and never written to the logs.</li>"
+        "<li><b>Only your tank.</b> Your assistant uses only the key you saved, so it can reach "
+        "only your own controller.</li>"
+        "<li><b>Only to CoralVue.</b> The key is sent only to CoralVue's official HYDROS API, "
+        "over HTTPS.</li>"
+        f"{changes}{idle}"
+        "</ul>"
+
+        "<h2>Your data</h2><ul>"
+        "<li><b>Readings aren't saved.</b> They pass through to your assistant and are held "
+        "in memory for a few minutes at most, to save repeat calls.</li>"
+        "<li><b>Encrypted storage.</b> What the server does keep (who's allowed in, saved keys, "
+        "sign-in records) is encrypted with a key only the server holds.</li>"
+        "<li><b>Quiet logs.</b> The logs hold no email addresses, keys, readings or sensor "
+        "names.</li>"
+        "<li><b>No tracking.</b> No ads, analytics or tracking cookies. The only script on "
+        "these pages is the site's own few lines for the Copy buttons.</li>"
+        "</ul>"
+
+        "<h2>You stay in control</h2><ul>"
+        "<li>Delete your saved key any time on the <a href='/'>app page</a>.</li>"
+        "<li>Revoke the key in the HYDROS app to cut it off.</li>"
+        "<li>Remove the connector in your assistant, and this app's access in your Google "
+        "Account.</li>"
+        "</ul>"
+
+        "<p>More on what's kept and for how long is in the <a href='/privacy'>privacy policy</a>. "
+        f"The full source code is <a href='{source}'>public</a>, so you can check all of this "
+        "against what the server actually does.</p>"
+    )
+
+
 def add_public_routes(mcp, settings: Settings) -> None:
     privacy = privacy_body(settings)
+    security = security_body(settings)
+
+    @mcp.custom_route("/security", methods=["GET"])
+    async def security_page(_: Request) -> Response:
+        return render(security, title=f"{TITLE} security")
 
     @mcp.custom_route("/privacy", methods=["GET"])
     async def privacy_page(_: Request) -> Response:

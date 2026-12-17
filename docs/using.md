@@ -39,17 +39,22 @@ switched off; signing in to the page keeps it on.
 In Claude, add Hydros MCP from the connector directory, or add the server's
 address (it ends in `/mcp`) as a custom connector. Other assistants that take
 remote MCP connectors work the same way. Sign in with the same Google account.
+The server's page has step-by-step pictures for Claude, ChatGPT, Gemini,
+Perplexity and Mistral: pick yours on the **Connect** step.
 
 If you connect before you're approved, the sign-in stops at a page that says
 so. Connect again once you're approved.
 
-## 5. Try it
+## 5. Done
 
+Ask your assistant things like:
+
+- "Make a chart of my temperature and pH over the last week."
+- "Build me a one-page dashboard of my tank right now."
 - "Look at my water changes over the last month. Are the drain and fill
   getting slower?"
 - "Is my top-off pump short cycling?"
 - "Which of my level sensors look stuck, bouncing or dead?"
-- "How has my pH moved over the last week?"
 
 Every tool is listed in [Reference](reference.md#tools).
 

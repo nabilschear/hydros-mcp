@@ -18,8 +18,9 @@ What it can do:
   Secret Manager, until it's taken off again.
 
 It signs in through the app page's Google sign-in (/setup/callback), so it
-needs no extra redirect URI. Its session cookie is separate, scoped to /admin
-and lasts an hour. It never shows any key back, and never logs keys or emails.
+needs no extra redirect URI, and shares that sign-in's session: admin rights
+are checked against ADMIN_EMAILS on every request. It never shows any key
+back, and never logs keys or emails.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ from .access import (
 from .hydros import HydrosError
 from .idle_keys import day_text
 from .mailer import Mailer
-from .setup_page import (_HEADERS, ADMIN_COOKIE, OLD_SESSION_COOKIE, SESSION_COOKIE, admin_signer, origin_ok,
+from .setup_page import (_HEADERS, SignIn, origin_ok,
                          read_form, render, tabs)
 from .tenants import Tenants, known_access
 
@@ -82,25 +83,23 @@ def _ago(ts: int | float, now: float | None = None) -> str:
 
 
 def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRequests,
-                     mailer: Mailer | None = None) -> None:
+                     signin: SignIn, mailer: Mailer | None = None) -> None:
     settings = tenants.settings
     base_url = (settings.base_url or "").rstrip("/")
     origin = "{0.scheme}://{0.netloc}".format(urlparse(base_url))
-    sessions = admin_signer(settings.server_secret or "")
     tz = settings.display_tz
-    project = f"?project={settings.gcp_project}" if settings.gcp_project else ""
 
     def page(body: str, status: int = 200) -> Response:
         return render(body, status, TITLE, wide=True)
 
     def current_admin(request: Request) -> dict[str, Any] | None:
-        session = sessions.loads(request.cookies.get(ADMIN_COOKIE))
+        session = signin.session(request)
         if not session or not access.is_admin(str(session.get("email", ""))):
             return None
         return session
 
     def csrf_of(session: dict[str, Any]) -> str:
-        return sessions.token("csrf", session["sid"])
+        return signin.csrf(session)
 
     def csrf_ok(request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
         if not origin_ok(request, origin):
@@ -199,9 +198,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     async def admin_home(request: Request) -> Response:
         admin = current_admin(request)
         if admin is None:
-            return page(tabs("admin") + "<section class=card><p>Admin needs a fresh Google sign-in "
-                        "every hour.</p><p><a class=btn href='/admin/login'>Sign in with Google</a></p>"
-                        "</section>")
+            return page("<section class=card><p>Sign in with an admin's Google account.</p>"
+                        "<p><a class=btn href='/admin/login'>Sign in with Google</a></p></section>")
         csrf = csrf_of(admin)
         me = str(admin["email"])
         msg = request.query_params.get("msg", "")
@@ -337,24 +335,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "<input type=email name=email autocomplete=off required maxlength=254 "
             "aria-label='Add a Google account' placeholder='Add a Google account'>"
             "<button type=submit>Add</button></form>"
-            "<details><summary>About this list</summary>"
-            "<p class=note>CoralVue counts the keys that make a request in a quarter, and up to "
-            f"{FREE_KEYS_PER_QUARTER} are free. A key that was replaced, deleted or removed still "
-            "counts for that quarter.</p>"
-            + (f"<p class=note>A saved key that goes {idle.days} days without use is switched off. "
-               "Using it, or coming back to the app page, starts the count again. With email on, "
-               "the person gets a warning a few days before; <i>Switches off</i> shows that date, "
-               "when they were warned and when they last kept it on.</p>" if idle is not None else "") +
-            "<p class=note>Removing someone stops their tool calls at once and deletes their saved key. "
-            "Ask them to revoke the key in the HYDROS app too. Admins are set in ADMIN_EMAILS on the "
-            "Cloud Run service.</p>"
-            "<p class=note>The log ID is how a person shows up in the record of changes sent to a "
-            "controller (log lines named <code>write</code>), so their address is never logged.</p>"
-            "<p class=note>If your Google sign-in app is still in <i>Testing</i>, Google also needs each "
-            "new person on its test user list: "
-            f"<a href='https://console.cloud.google.com/auth/audience{html.escape(project)}' "
-            "target=_blank rel=noopener>Google Auth Platform, Audience</a>. Publishing the app once "
-            "(same page, <i>Publish app</i>) ends that step.</p></details></section>"
+            "</section>"
         )
 
         # Provider key
@@ -368,7 +349,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             f"<section class=card><h2>HYDROS provider key</h2><p>{where}. It's never shown here.</p>"
             + (button("/admin/provider/clear", csrf, "Go back to the Secret Manager key", "plain small")
                if source == "page" else "")
-            + "<details><summary>Replace the provider key</summary>"
+            + "<h3>Replace the provider key</h3>"
             "<form method=post action='/admin/provider'>"
             f"<input type=hidden name=csrf value='{csrf}'>"
             "<label for=p>New provider key</label><br>"
@@ -376,7 +357,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "<p class=note>It's checked with one read of your own controller first, then stored "
             "encrypted. Device keys only work with the provider they were made for, so people "
             "will need new device keys too.</p>"
-            "<button type=submit>Save provider key</button></form></details></section>"
+            "<button type=submit>Save provider key</button></form></section>"
         )
         return page("".join(parts))
 
@@ -521,7 +502,5 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         resp = back()
         if not isinstance(got, Response):
             # One sign-in opens both tabs, so signing out of one signs out of both.
-            resp.delete_cookie(ADMIN_COOKIE, path="/admin")
-            resp.delete_cookie(SESSION_COOKIE, path="/")
-            resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
+            signin.forget(resp)
         return resp
