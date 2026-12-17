@@ -7,7 +7,7 @@ Everything a person does happens here, as a step-by-step wizard:
 2. Approval: waiting, or turned down.
 3. Device key: pictures of the HYDROS app, then the box to save the key.
 4. Connect: the connector address and where each assistant keeps it.
-5. Try it: a first question and things to ask.
+5. Done: a first question and things to ask.
 
 The sign-in is remembered for SESSION_COOKIE's 30 days (`SignIn.remember`),
 so a person who comes back lands on their own step. The cookie only says who
@@ -41,7 +41,7 @@ from starlette.responses import RedirectResponse, Response
 
 from .access import MAX_NOTE, AccessList, AccessRequests
 from .guide_page import (NO_KEY_YET, READ_ONLY_KEY, THINGS_TO_TRY, TRY_SKETCH, addresses, changes_section,
-                         connect_table, connector_sketch, key_slides)
+                         SLUGS, connect_picker, key_screens)
 from .hydros import HydrosError
 from .idle_keys import day_text
 from .mailer import Mailer
@@ -69,7 +69,7 @@ STEPS = (
     ("approve", "Approval", "wait"),
     ("key", "Device key", "key"),
     ("connect", "Connect", "plug"),
-    ("try", "Try it", "spark"),
+    ("try", "Done", "spark"),
 )
 _LABEL = {sid: label for sid, label, _ in STEPS}
 
@@ -86,6 +86,7 @@ _ICONS = {
     "eye": "<path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/>",
     "shield": "<path d='M12 2l8 3v6c0 5.5-3.5 9-8 11-4.5-2-8-5.5-8-11V5z'/><path d='M8.5 12l2.5 2.5 4.5-5'/>",
     "wave": "<path d='M2 9c3 0 3-2 5-2s2 2 5 2 3-2 5-2 3 2 5 2M2 15c3 0 3-2 5-2s2 2 5 2 3-2 5-2 3 2 5 2'/>",
+    "lock": "<rect x='4' y='10' width='16' height='11' rx='2'/><path d='M8 10V7a4 4 0 0 1 8 0v3M12 14v3'/>",
 }
 
 
@@ -98,6 +99,9 @@ def icon(name: str, size: int = 24, cls: str = "ic") -> str:
 def stepper(current: str, done: set[str], open_steps: set[str]) -> str:
     """The row of steps at the top: done ones ticked, the current one lit."""
     items = []
+    order = [sid for sid, _, _ in STEPS]
+    # Every step before the one shown counts as done, whichever step was picked.
+    done = done | set(order[:order.index(current)])
     for n, (sid, label, _) in enumerate(STEPS, 1):
         state = "now" if sid == current else "done" if sid in done else ""
         dot = icon("check", 16) if sid in done and sid != current else str(n)
@@ -107,6 +111,23 @@ def stepper(current: str, done: set[str], open_steps: set[str]) -> str:
         aria = " aria-current=step" if sid == current else ""
         items.append(f"<li class='{state}'{aria}>{inner}</li>")
     return f"<ol class=stepper>{''.join(items)}</ol>"
+
+
+# The Copy buttons: hidden until the page's one small script (/copy.js) shows them,
+# so without it the text is still there to select. Only for addresses and example
+# questions, never a key or a secret.
+COPY_SCRIPT_PATH = "/copy.js"
+COPY_SCRIPT = (
+    "document.querySelectorAll('button.copy[data-copy]').forEach(function(b){b.hidden=false;"
+    "b.addEventListener('click',function(){navigator.clipboard.writeText(b.dataset.copy).then("
+    "function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)})})});"
+)
+SCRIPT_TAG = f"<script src='{COPY_SCRIPT_PATH}' defer></script>"
+
+
+def copy_button(escaped: str) -> str:
+    """A Copy button for text already escaped for HTML."""
+    return f"<button type=button class='copy small plain' data-copy='{escaped}' hidden>Copy</button>"
 
 
 def panel(name: str, title: str, body: str, tone: str = "") -> str:
@@ -144,7 +165,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
     def footer() -> str:
         contact = contact_link(settings)
         return (
-            "<footer class=foot><a href='/privacy'>Privacy</a>"
+            "<footer class=foot><a href='/security'>Security</a><a href='/privacy'>Privacy</a>"
             f"<a href='{source}'>Source code</a>"
             + (f"<span>Contact: {contact}</span>" if contact else "")
             + f"</footer><p class='note center'>{MARKS}</p>"
@@ -157,6 +178,22 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 "</details>")
 
     # ------------------------------------------------------------ signed out
+
+    def security_card() -> str:
+        points = [
+            ("lock", "Your key stays locked", "Your HYDROS device key is stored encrypted and never "
+             "shown back to anyone."),
+            ("eye", "Only your own tank", "Each person's assistant can reach only the controller "
+             "of the key they saved."),
+            ("shield", "Nothing kept from your tank", "Readings pass through to your assistant and "
+             "aren't saved. No ads, no tracking."),
+        ]
+        return (
+            "<section class=card><h2>Safe and private</h2><ul class=safe>"
+            + "".join(f"<li>{icon(i, 22)}<span><b>{t}</b> {d}</span></li>" for i, t, d in points)
+            + "</ul><p class=center><a href='/security'>How it's kept safe</a> &middot; "
+            "<a href='/privacy'>Privacy policy</a></p></section>"
+        )
 
     def signed_out(top: str = "") -> str:
         if settings.write_tools:
@@ -186,6 +223,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             "<p class='note center'>New here? Signing in asks the owner to add you. "
             "Google shares only your email address.</p>"
             "</section>"
+            + security_card() +
             "<section class=card><h2>How it works</h2><ol class=mini>"
             + "".join(f"<li>{icon(ic, 22)}<span>{label}</span></li>" for _, label, ic in STEPS)
             + "</ol></section>"
@@ -230,7 +268,6 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             f"<label for=k>{'Paste a new key' if saved else 'Paste your key'}</label>"
             "<div class=add><input id=k type=password name=device_key autocomplete=off required "
             f"minlength=8 maxlength=512><button type=submit>{SAVE_BUTTON}</button></div>"
-            "<p class=note>Checked with one read, then stored encrypted. Never shown again.</p>"
             "</form>"
         )
 
@@ -249,17 +286,40 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             + changes_section(settings) + "</details>"
         )
 
+    screens = key_screens(settings)
+    last = len(screens) + 1  # the screen with the box for the key
+
+    def key_wizard(csrf: str, saved: bool, at: int) -> str:
+        """Making a key in the HYDROS app, one screen at a time with Back and Next."""
+        def go(n: int) -> str:
+            return f"/?step=key&amp;k={n}#kw"
+        if at < last:
+            screen = screens[at - 1]
+        else:
+            screen = "<div class=slide><p>Paste the key you copied</p></div>" \
+                + access_choice() + key_form(csrf, saved)
+        dots = "".join(f"<span{' class=on' if n == at else ''}></span>" for n in range(1, last + 1))
+        back = f"<a class='btn plain' href='{go(at - 1)}'>Back</a>" if at > 1 else "<span></span>"
+        forward = (f"<a class=btn href='{go(at + 1)}'>Next</a>" if at < last else "<span></span>")
+        skip = (f"<p class='note center'><a href='{go(last)}'>Already have a key? Paste it</a></p>"
+                if at == 1 else "")
+        return (
+            f"<div class=kw id=kw><p class=kw-count>Step {at} of {last}</p>"
+            f"<div class=dots aria-hidden=true>{dots}</div>{screen}"
+            f"<div class=kw-nav>{back}{forward}</div>{skip}</div>"
+        )
+
     def key_step(csrf: str, saved: dict[str, Any] | None, top: str, idle_note: str = "",
-                 lead: str = NO_KEY_SAVED) -> str:
+                 lead: str = NO_KEY_SAVED, at: int | None = None) -> str:
         if saved:
-            return top + panel("key", "Your device key", saved_key(csrf, saved) + idle_note + (
-                "<details><summary>Replace it</summary>" + key_slides(settings) + access_choice()
-                + key_form(csrf, True) + "</details>"
+            replace = (key_wizard(csrf, True, at) if at else
+                       "<p class=center><a href='/?step=key&amp;k=1#kw'>Replace it</a></p>")
+            return top + panel("key", "Your device key", saved_key(csrf, saved) + idle_note + replace + (
                 f"<p class=center><a class=btn href='/?step=connect'>Next: connect {icon('plug', 18)}</a></p>"
             ))
         return top + panel("key", "Make a device key", (
             f"<p class=center>{ON_THE_LIST} {lead} Make one in the HYDROS app:</p>"
-            + key_slides(settings) + access_choice() + key_form(csrf, False)
+            + key_wizard(csrf, False, at or 1)
         ))
 
     def saved_key(csrf: str, saved: dict[str, Any]) -> str:
@@ -281,27 +341,21 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         return (f"<p class=keyline>{icon('check', 18)}<span><b>{name}</b> saved {pill}</span>"
                 "<a href='/?step=key'>Change</a></p>")
 
-    def connect_step() -> str:
+    def connect_step(chosen: str, at: int) -> str:
         return panel("plug", "Add Hydros to your assistant", (
-            "<p class=center>Make a custom connector named <b>Hydros</b> with this address:</p>"
-            f"<p class=address><code>{a['connector']}</code></p>"
-            + connector_sketch(a["connector"]) +
-            "<ol class=mini-steps>"
-            "<li>Leave any client ID or secret empty.</li>"
-            "<li>Connect, then sign in with <b>this same Google account</b>.</li>"
-            "<li>Check that the page names your assistant, then allow it.</li>"
-            "</ol>"
-            "<details><summary>Where is it in my assistant?</summary>" + connect_table() +
-            "<p class=note>Menus change. If yours looks different, look for connectors, apps or MCP "
-            "in its settings. Only Claude has been tried from start to finish so far.</p></details>"
+            "<p class=center>Your connector address:</p>"
+            f"<p class=address><code>{a['connector']}</code>{copy_button(a['connector'])}</p>"
+            "<p class=center>Which assistant do you use?</p>"
+            + connect_picker(chosen, a["connector"], at) +
             f"<p class=center><a class=btn href='/?step=try'>Done: try it {icon('spark', 18)}</a></p>"
         ))
 
     def try_step(used: bool) -> str:
-        chips = "".join(f"<li>&ldquo;{html.escape(q)}&rdquo;</li>" for q in THINGS_TO_TRY)
+        chips = "".join(f"<li><span>&ldquo;{html.escape(q)}&rdquo;</span>{copy_button(html.escape(q))}</li>"
+                        for q in THINGS_TO_TRY)
         lead = ("You're all set." if used else
                 "In a new chat, ask your assistant:")
-        return panel("spark", "Ask your tank anything", (
+        return panel("spark", "Done", (
             f"<p class=center>{lead}</p>" + TRY_SKETCH +
             f"<h3>More to try</h3><ul class=chips>{chips}</ul>"
         ), "good" if used else "")
@@ -312,7 +366,8 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
              "You signed in to the connector with another Google account. Use this one."),
             ("Your assistant can't connect, or keeps asking you to sign in",
              "Check the address, then remove the connector and add it again."),
-            ("Your assistant isn't in the list", "Ask the person who runs this server to add it."),
+            ("Your assistant isn't in the list",
+             "Pick <b>Something else</b>. If it still won't connect, ask the person who runs this server."),
         ]
         if settings.write_tools:
             rows.insert(1, (f"Your assistant says &ldquo;{READ_ONLY_KEY}&rdquo;",
@@ -323,7 +378,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
     # ------------------------------------------------------------ the page
 
     async def page_for(request: Request, session: dict[str, Any] | None, top: str = "",
-                       status: int = 200) -> Response:
+                       status: int = 200, paste: bool = False) -> Response:
         if session is None:
             outcome = request.query_params.get("r", "")
             if outcome in outcomes and not top:
@@ -355,7 +410,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 if not top and not await requests.is_open():
                     top = _banner("err", f"<b>{CLOSED}</b>")
                 body = stepper("ask", set(), set()) + ask_step(top)
-            return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer(), status, TITLE)
+            return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer() + SCRIPT_TAG, status, TITLE)
 
         idle = tenants.idle if tenants.idle is not None and tenants.idle.on else None
         if idle is not None:
@@ -386,15 +441,20 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         if wanted in open_steps:
             current = wanted
         if current == "key":
-            step = key_step(csrf, saved, top, idle_note, lead)
+            k = request.query_params.get("k", "")
+            at = last if paste else (min(int(k), last) if k.isdigit() and 0 < int(k) < 100 else None)
+            step = key_step(csrf, saved, top, idle_note, lead, at)
         elif current == "connect":
-            step = top + keyline(saved or {}) + idle_note + connect_step()
+            chosen = request.query_params.get("app", "")
+            s = request.query_params.get("s", "")
+            at = int(s) if s.isdigit() and 0 < int(s) < 100 else 1
+            step = top + keyline(saved or {}) + idle_note + connect_step(chosen if chosen in SLUGS else "", at)
         else:
             step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + idle_note + (
                 "<p class=center><a href='/?step=key'>Replace it</a> &middot; "
                 "<a href='/?step=connect'>Add to another assistant</a></p>"))
         body = stepper(current, done, open_steps) + step
-        return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer(), status, TITLE)
+        return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer() + SCRIPT_TAG, status, TITLE)
 
     async def current_user(request: Request) -> dict[str, Any] | None:
         session = signin.session(request)
@@ -411,16 +471,27 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
 
     @mcp.custom_route("/", methods=["GET"])
     async def app_home(request: Request) -> Response:
-        resp = await page_for(request, signin.session(request))
+        session = signin.session(request)
+        if session and not request.query_params and access.is_admin(str(session["email"])):
+            # Admins open on the Admin tab; the My setup tab links to /?view=setup.
+            resp: Response = RedirectResponse("/admin", status_code=303, headers=_HEADERS)
+        else:
+            resp = await page_for(request, session)
         if request.cookies.get(OLD_SESSION_COOKIE):
             resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
         return resp
 
+    @mcp.custom_route(COPY_SCRIPT_PATH, methods=["GET"])
+    async def copy_script(_: Request) -> Response:
+        return Response(COPY_SCRIPT, media_type="text/javascript",
+                        headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"})
+
     @mcp.custom_route("/setup", methods=["GET"])
     async def setup_home(request: Request) -> Response:
         # Old links and the tools' "save a key at /setup" message: it all happens on / now.
+        # /setup means "my setup", so an admin sees it too rather than the Admin tab.
         msg = request.query_params.get("msg", "")
-        return home(msg=msg) if msg in _NOTES else home()
+        return home(view="setup", msg=msg) if msg in _NOTES else home(view="setup")
 
     @mcp.custom_route("/setup/key", methods=["POST"])
     async def setup_save_key(request: Request) -> Response:
@@ -449,7 +520,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 "so it can't take a new one. Ask the server's owner."
             )
         if problem:
-            return await page_for(request, user, _banner("err", html.escape(problem)), 400)
+            return await page_for(request, user, _banner("err", html.escape(problem)), 400, paste=True)
         await tenants.usage.keep(email, await tenants.keys.get(email))
         await tenants.keys.put(email, device_key, name)
         log.info("A user saved a device key")

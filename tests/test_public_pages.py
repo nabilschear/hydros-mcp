@@ -56,11 +56,11 @@ def test_setup_page_explains_key_access():
 
     with TestClient(app_for(), base_url=BASE) as tc:
         sign_in(tc, FRIEND)
-        page = tc.get("/setup").text
+        page = tc.get("/?step=key&k=9").text
     assert "The safe pick" in page and "<b>Read &amp; write</b>" in page and "write access" in page
     with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
         sign_in(tc, FRIEND)
-        page = tc.get("/setup").text
+        page = tc.get("/?step=key&k=9").text
     assert "That's all this server uses" in page and "Read &amp; write" not in page
 
 
@@ -219,3 +219,47 @@ def test_pages_speak_of_your_assistant_and_say_who_gets_the_answers():
             assert maker in privacy, maker
         assert "under the terms of your own account with it" in privacy
         assert "Sign-in records for your assistant" in privacy
+
+
+def test_security_page_is_public_and_linked_from_every_page():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        resp = tc.get("/security", follow_redirects=False)
+        home = tc.get("/").text
+    assert resp.status_code == 200 and "set-cookie" not in resp.headers
+    assert "frame-ancestors 'none'" in resp.headers["content-security-policy"]
+    page = resp.text
+    for words in ("Who can get in", "Google sign-in", "device key", "Copy buttons"):
+        assert words in page, words
+    assert f"href='{DEFAULT_SOURCE_URL}'" in page and "href='/privacy'" in page
+    # The app page's footer links it beside the privacy policy.
+    assert "<a href='/security'>Security</a><a href='/privacy'>Privacy</a>" in home
+    for secret in (PROVIDER, DEVICE, OWNER):
+        assert secret not in page
+
+
+def test_security_page_says_read_only_when_the_server_cant_change_things():
+    with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
+        page = tc.get("/security").text
+    assert "never changes anything on your controller" in page
+    assert "write key" not in page
+
+
+def test_home_page_says_how_it_is_kept_safe():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        home = tc.get("/").text
+    card = home.split("<h2>Safe and private</h2>")[1].split("</section>")[0]
+    assert "stored encrypted" in card and "Only your own tank" in card
+    assert "href='/security'" in card and "href='/privacy'" in card
+
+
+def test_the_only_script_is_the_sites_own_copy_buttons():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        js = tc.get("/copy.js")
+        home = tc.get("/")
+    assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")
+    assert "navigator.clipboard" in js.text and "data-copy" in js.text
+    # Nothing in it sends anything anywhere.
+    for words in ("fetch(", "XMLHttpRequest", "sendBeacon", "http", "eval(", "innerHTML"):
+        assert words not in js.text, words
+    csp = home.headers["content-security-policy"]
+    assert "script-src 'self';" in csp

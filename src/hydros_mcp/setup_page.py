@@ -40,15 +40,17 @@ GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
 SESSION_COOKIE = "hydros_session"
 OLD_SESSION_COOKIE = "hydros_setup"  # the setup page's own cookie before the app page; deleted when seen
 STATE_COOKIE = "hydros_setup_state"
-ADMIN_COOKIE = "hydros_admin"
+OLD_ADMIN_COOKIE = "hydros_admin"  # the admin page's one-hour cookie before it shared the sign-in; deleted when seen
 SESSION_SECONDS = 30 * 86400
-ADMIN_SECONDS = 3600
 STATE_SECONDS = 600
 MAX_BODY = 4096
+# The My setup tab's address. A bare / opens the Admin tab for an admin; this keeps them on their own setup.
+SETUP_VIEW = "view=setup"
 
 _HEADERS = {
     "Cache-Control": "no-store",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' "
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; "
+                               "form-action 'self' "
                                "https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'",
     "X-Frame-Options": "DENY",
     # Not "no-referrer": with that policy browsers send `Origin: null` with these
@@ -153,7 +155,7 @@ STYLE = (
     ".rows td[data-label]::before{content:attr(data-label);display:block;font-size:.72rem;font-weight:600;"
     "text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.actions{justify-content:flex-start;"
     "padding-top:.3rem}}"
-    # The app page (app_page.py): the step row, step cards, slides of the HYDROS app.
+    # The app page (app_page.py): the step row and step cards.
     ".center{text-align:center}.lead{font-size:1.45rem;font-weight:700;text-align:center;margin:1rem 0 .25rem}"
     ".me{display:flex;justify-content:flex-end;align-items:center;gap:.5rem;font-size:.85rem;color:var(--muted);"
     "overflow-wrap:anywhere}"
@@ -186,15 +188,42 @@ STYLE = (
     "font-size:.82rem;color:var(--muted);text-align:center}.mini .ic{color:var(--accent)}"
     ".next,.tip{display:flex;gap:.6rem;align-items:center;background:var(--soft);border-radius:.6rem;"
     "padding:.6rem .8rem;font-size:.9rem;margin:1rem 0}.next .ic,.tip .ic{color:var(--accent)}"
-    ".slides{list-style:none;padding:0 0 .5rem;margin:1rem 0;display:grid;grid-auto-flow:column;"
-    "grid-auto-columns:min(82%,19rem);gap:.75rem;overflow-x:auto;scroll-snap-type:x mandatory;counter-reset:slide}"
-    ".slide{scroll-snap-align:start;background:var(--soft);border-radius:.8rem;padding:.75rem;"
-    "counter-increment:slide;display:flex;flex-direction:column;gap:.5rem}"
-    ".slide p{margin:0;font-size:.9rem;display:flex;gap:.5rem;align-items:baseline}"
-    ".slide p::before{content:counter(slide);flex:none;display:inline-flex;align-items:center;"
-    "justify-content:center;width:1.5rem;height:1.5rem;border-radius:50%;background:var(--accent);"
-    "color:var(--on-accent);font-weight:700;font-size:.8rem}"
-    ".slide img{width:100%;height:auto;border-radius:.5rem;border:1px solid var(--line);background:#fff}"
+    # The device key wizard: one screen at a time, with Back and Next.
+    ".kw{background:var(--soft);border-radius:.8rem;padding:.9rem;margin:1rem 0}"
+    ".kw-count{margin:0;text-align:center;font-size:.8rem;font-weight:600;color:var(--muted)}"
+    ".dots{display:flex;justify-content:center;gap:.4rem;margin:.4rem 0 .8rem}"
+    ".dots span{width:.5rem;height:.5rem;border-radius:50%;background:var(--line)}.dots .on{background:var(--accent)}"
+    ".slide{display:flex;flex-direction:column;gap:.6rem;align-items:center}"
+    ".slide p{margin:0;font-size:1rem;text-align:center}"
+    ".slide img{width:100%;max-width:22.5rem;height:auto;border-radius:.5rem;border:1px solid var(--line);"
+    "background:#fff}"
+    ".kw-nav{display:flex;justify-content:space-between;gap:.5rem;margin-top:.9rem}.step .kw-nav .btn{margin:0}"
+    ".kw .choice,.kw .keybox{margin-top:.75rem}.kw .keybox{background:var(--card)}"
+    "a.btn.plain{background:var(--card);color:var(--accent);border:1px solid var(--line)}"
+    # The connect step's picker and the home page's "safe and private" card.
+    ".picker{list-style:none;padding:0;display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));"
+    "margin:.75rem 0}"
+    ".picker a{display:flex;align-items:center;gap:.6rem;padding:.65rem .75rem;border:1px solid var(--line);"
+    "border-radius:.8rem;text-decoration:none;color:var(--text);font-weight:600;font-size:.92rem;"
+    "background:var(--card)}"
+    ".picker a[aria-current]{border-color:var(--accent);background:var(--soft);box-shadow:0 0 0 2px var(--accent) inset}"
+    ".mono-badge{flex:none;width:1.9rem;height:1.9rem;border-radius:50%;display:inline-flex;align-items:center;"
+    "justify-content:center;background:var(--soft);color:var(--accent);font-weight:700}"
+    ".picker a[aria-current] .mono-badge{background:var(--accent);color:var(--on-accent)}"
+    ".logo{flex:none;width:1.9rem;height:1.9rem;display:inline-flex}.logo svg{width:100%;height:100%}"
+    # A maker's own mark never sits on a colored background, so its tile keeps the card's.
+    ".picker a.has-logo[aria-current]{background:var(--card)}"
+    ".how{border-top:1px solid var(--line);margin-top:1rem;padding-top:.25rem}"
+    ".sketch .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;margin-bottom:.7rem}"
+    ".sketch .crumbs span{display:inline-block}.sketch .crumb{background:#eef3f8;border-radius:1rem;"
+    "padding:.2rem .6rem;font-weight:600;font-size:.85rem}.sketch .arrow{color:#777}"
+    ".copy{margin:0 0 0 .5rem;vertical-align:middle}.address .copy{margin-top:.4rem}"
+    ".chips li{display:flex;align-items:center;justify-content:space-between;gap:.5rem}"
+    ".sketch .row-name{font-weight:600;margin-bottom:.3rem}.sketch .pickrow{margin-top:.4rem}"
+    ".sketch .pickrow span{display:inline-block}"
+    ".safe{list-style:none;padding:0;display:flex;flex-direction:column;gap:.6rem;margin:.75rem 0}"
+    ".safe li{display:flex;gap:.6rem;align-items:flex-start;font-size:.92rem;color:var(--muted)}"
+    ".safe .ic{color:var(--accent);margin-top:.1rem}.safe b{color:var(--text)}"
     ".choice{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:1rem 0}"
     ".choice div{border:1px solid var(--line);border-radius:.8rem;padding:.75rem;display:flex;"
     "flex-direction:column;gap:.25rem;font-size:.85rem;color:var(--muted)}.choice b{color:var(--text)}"
@@ -252,7 +281,7 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector", wide: 
 
 def tabs(on: str) -> str:
     """The two tabs an admin sees: the app page (/) and the admin page. Nobody else sees them."""
-    links = (("setup", "/", "My setup"), ("admin", "/admin", "Admin"))
+    links = (("setup", f"/?{SETUP_VIEW}", "My setup"), ("admin", "/admin", "Admin"))
     return "<nav class=tabs>" + "".join(
         f"<a href='{href}'{' aria-current=page' if name == on else ''}>{label}</a>"
         for name, href, label in links) + "</nav>"
@@ -287,10 +316,6 @@ async def read_form(request: Request) -> dict[str, str] | None:
     return {k: v[0] for k, v in parsed.items()}
 
 
-def admin_signer(secret: str) -> Signer:
-    return Signer(secret, "admin-session")
-
-
 class SignIn:
     """The one Google sign-in, and the session it leaves, for the pages to share.
 
@@ -304,18 +329,15 @@ class SignIn:
     A handler that lets someone in calls `remember(resp, email)`: a signed
     session cookie for the whole site that lasts SESSION_SECONDS, so the app
     page knows them when they come back. It says only who Google verified,
-    never what they may do: every page checks the allow-list (and admin rights)
-    afresh on each request. An admin also gets the admin page's own one-hour
-    cookie, so the Admin tab opens without a second sign-in right after this one.
+    never what they may do: every page checks the allow-list (and admin rights,
+    from ADMIN_EMAILS) afresh on each request, so the Admin tab uses the same
+    session and stops working for someone the moment they stop being an admin.
     """
 
-    def __init__(self, start: Callable[..., Response], sessions: Signer, admins: Signer,
-                 is_admin: Callable[[str], bool], origin: str) -> None:
+    def __init__(self, start: Callable[..., Response], sessions: Signer, origin: str) -> None:
         self.start = start
         self.after: dict[str, Callable[[bool, str, dict[str, Any]], Awaitable[Response]]] = {}
         self._sessions = sessions
-        self._admins = admins
-        self._is_admin = is_admin
         self._origin = origin
 
     def session(self, request: Request) -> dict[str, Any] | None:
@@ -330,14 +352,13 @@ class SignIn:
                                                              SESSION_SECONDS),
                         max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="lax")
         resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
-        if self._is_admin(email):
-            set_admin_cookie(resp, self._admins, email)
+        resp.delete_cookie(OLD_ADMIN_COOKIE, path="/admin")
         return resp
 
     def forget(self, resp: Response) -> Response:
         resp.delete_cookie(SESSION_COOKIE, path="/")
         resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
-        resp.delete_cookie(ADMIN_COOKIE, path="/admin")
+        resp.delete_cookie(OLD_ADMIN_COOKIE, path="/admin")
         return resp
 
     def csrf(self, session: dict[str, Any]) -> str:
@@ -345,11 +366,6 @@ class SignIn:
 
     def csrf_ok(self, request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
         return origin_ok(request, self._origin) and hmac.compare_digest(form.get("csrf", ""), self.csrf(session))
-
-
-def set_admin_cookie(resp: Response, admins: Signer, email: str) -> None:
-    resp.set_cookie(ADMIN_COOKIE, admins.dumps({"email": email, "sid": secrets.token_urlsafe(16)}, ADMIN_SECONDS),
-                    max_age=ADMIN_SECONDS, path="/admin", secure=True, httponly=True, samesite="lax")
 
 
 def _decode_id_token(id_token: str) -> dict[str, Any]:
@@ -370,7 +386,6 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
     redirect_uri = f"{base_url}/setup/callback"
     sessions = Signer(settings.server_secret or "", "setup-session")
     states = Signer(settings.server_secret or "", "setup-state")
-    admins = admin_signer(settings.server_secret or "")
     page = render
 
     def start_login(target: str, extra: dict[str, Any] | None = None, status: int = 302) -> Response:
@@ -393,7 +408,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                         max_age=STATE_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
         return resp
 
-    signin = SignIn(start_login, sessions, admins, access.is_admin, origin)
+    signin = SignIn(start_login, sessions, origin)
 
     @mcp.custom_route("/setup/login", methods=["GET"])
     async def setup_login(_: Request) -> Response:

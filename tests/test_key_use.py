@@ -193,6 +193,7 @@ def test_the_admin_page_shows_each_keys_last_use_and_the_quarters_count(as_user)
 
         sign_in(tc, FRIEND)
         tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": FRIEND_DEVICE})
+        admin_sign_in(tc, OWNER)  # one sign-in per browser: back to the owner
         page = tc.get("/admin").text
         # Saved and checked with HYDROS: counted, though no tool has used it.
         assert used(page) == "1 key" and "Not yet" in row(page, FRIEND)

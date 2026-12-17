@@ -7,6 +7,7 @@ wizard shows from guide_page.py is in step with the server it describes.
 
 from __future__ import annotations
 
+import re
 from importlib.resources import files
 
 import httpx2 as httpx
@@ -105,57 +106,97 @@ def test_guide_pictures_are_served_by_the_app_itself():
             assert tc.get(path, follow_redirects=False).status_code == 404, path
 
 
-def test_key_step_shows_each_app_screen_in_order():
+def key_screens(**over) -> list[str]:
+    """Every screen of the device key wizard, 1 to 6, as someone with no key sees them."""
+    with TestClient(app_for(**over), base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        return [tc.get(f"/?step=key&k={n}").text for n in range(1, 7)]
+
+
+def connect_pages(paths, **over) -> list[str]:
+    """The connect step at each of `paths`, once a key is saved."""
+    with TestClient(app_for(**over), base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/").text), "device_key": FRIEND_DEVICE})
+        return [tc.get(path).text for path in paths]
+
+
+def _wizard(text: str) -> str:
+    """The part of the page that is the wizard (the key one or an assistant's)."""
+    return text.split("<div class=kw")[1].split("<div class=kw-nav>")[0]
+
+
+def test_key_wizard_shows_each_app_screen_in_order():
     shots = guide_page.SHOTS
+    order = ("menu", "manage", "add", "provider", "form")
+    words = ("<b>Device Properties</b>", "<b>Manage Device Keys</b>", "<b>+</b>",
+             "HYDROS MCP</b>", "<b>Issue Key</b>")
     for over in ({}, {"write_tools": False}):
-        text = key_step(**over)
-        assert _pictures(text) == [shots[k].path.removeprefix("/guide/")
-                                   for k in ("menu", "manage", "add", "provider", "form")]
-        for shot in shots.values():
-            tag = text.split(f"<img src='{shot.path}'")[1].split(">")[0]
-            height = round(shot.height * guide_page.SHOT_WIDTH / shot.width)
-            assert f"width={guide_page.SHOT_WIDTH} height={height} " in tag, shot.file
-            assert "loading=lazy" in tag
+        screens = key_screens(**over)
+        for n, (key, said) in enumerate(zip(order, words), start=1):
+            text = screens[n - 1]
+            # One screen at a time: its count, its words, then its one picture.
+            assert f"Step {n} of 6" in text, n
+            assert _pictures(text) == [shots[key].path.removeprefix("/guide/")], n
+            wizard = text.split("<div class=kw id=kw>")[1]
+            assert wizard.index(said) < wizard.index(shots[key].path), n
+            tag = text.split(f"<img src='{shots[key].path}'")[1].split(">")[0]
+            height = round(shots[key].height * guide_page.SHOT_WIDTH / shots[key].width)
+            assert f"width={guide_page.SHOT_WIDTH} height={height} " in tag, key
             # Words for someone who can't see the picture; no caption under it.
             alt = tag.split("alt='")[1].split("'")[0]
-            assert len(alt) > 20 and "<" not in alt, shot.file
-        assert "<figcaption>" not in text
-        # One slide per screen, each with its words above its picture.
-        slides = text.split("<ol class=slides>")[1].split("</ol>")[0]
-        assert slides.count("<li class=slide>") == 5
-        order = ["<b>Device Properties</b>", shots["menu"].path, "<b>Manage Device Keys</b>",
-                 shots["manage"].path, "<b>+</b>", shots["add"].path, "HYDROS MCP</b>",
-                 shots["provider"].path, "<b>Issue Key</b>", shots["form"].path]
-        places = [slides.index(words) for words in order]
-        assert places == sorted(places), order
-        # Pictures come only from the server's own address.
-        for other in ("http://", "https://", "//"):
-            assert f"src='{other}" not in text and f'src="{other}' not in text
-        # The slides come before the box for the key.
-        assert text.index("<ol class=slides>") < text.index("name=device_key")
+            assert len(alt) > 20 and "<" not in alt, key
+            assert "<figcaption>" not in text
+            # Back and Next go one screen each way, inside the page.
+            assert f"href='/?step=key&amp;k={n + 1}#kw'>Next</a>" in text, n
+            assert (f"href='/?step=key&amp;k={n - 1}#kw'>Back</a>" in text) == (n > 1), n
+            assert "name=device_key" not in text, n
+        # The first screen lets someone who already has a key skip to the box.
+        assert "href='/?step=key&amp;k=6#kw'>Already have a key? Paste it</a>" in screens[0]
+        # The last screen is the box for the key, with no picture and no Next.
+        last = screens[5]
+        assert "Step 6 of 6" in last and "name=device_key" in last and _pictures(last) == []
+        assert "Paste the key you copied" in last and ">Next</a>" not in last
+        assert "href='/?step=key&amp;k=5#kw'>Back</a>" in last
+        # Pictures come only from the server's own address, and nothing scrolls sideways.
+        for text in screens:
+            for other in ("http://", "https://", "//"):
+                assert f"src='{other}" not in text and f'src="{other}' not in text
+            assert "<ol class=slides>" not in text
+
+
+def test_the_key_wizard_ignores_a_bad_screen_number():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        for k in ("", "0", "-1", "x", "1e3", "100"):
+            text = tc.get(f"/?step=key&k={k}").text
+            assert "Step 1 of 6" in text, k
+        assert "Step 6 of 6" in tc.get("/?step=key&k=99").text
 
 
 def test_pictures_naming_this_projects_provider_are_left_out_for_another_one():
     shots = guide_page.SHOTS
     ours = [shots[k].path.removeprefix("/guide/") for k in ("provider", "form")]
     app_only = [shots[k].path.removeprefix("/guide/") for k in ("menu", "manage", "add")]
-    assert _pictures(key_step(provider_name="  HYDROS   MCP ")) == app_only + ours
+
+    def all_pictures(screens):
+        return [p for text in screens for p in _pictures(text)]
+    assert all_pictures(key_screens(provider_name="  HYDROS   MCP ")) == app_only + ours
     for name in ("Reef Helper", ""):
-        text = key_step(provider_name=name)
-        assert _pictures(text) == app_only, name
-        # The words for those screens stay, as slides of their own.
-        assert text.split("<ol class=slides>")[1].count("<li class=slide>") == 5
-        assert "<b>Issue Key</b>" in text
+        screens = key_screens(provider_name=name)
+        assert all_pictures(screens) == app_only, name
+        # The words for those screens stay, as screens of their own.
+        assert "<b>Issue Key</b>" in screens[4] and "Step 5 of 6" in screens[4]
     # Only those two name a provider at all.
     for key, shot in shots.items():
         assert ("HYDROS MCP" in shot.alt) == (key in ("provider", "form")), key
 
 
-def test_key_step_names_the_provider_the_app_lists(monkeypatch):
-    assert "Pick <b>HYDROS MCP</b>" in key_step()
-    named = key_step(provider_name="  Reef   Helper <b>  ")
+def test_key_wizard_names_the_provider_the_app_lists(monkeypatch):
+    assert "Pick <b>HYDROS MCP</b>" in key_screens()[3]
+    named = key_screens(provider_name="  Reef   Helper <b>  ")[3]
     assert "Pick <b>Reef Helper &lt;b&gt;</b>" in named and "HYDROS MCP</b>" not in named
-    assert "Pick this server's provider" in key_step(provider_name="")
+    assert "Pick this server's provider" in key_screens(provider_name="")[3]
 
     monkeypatch.setenv("HYDROS_PROVIDER_KEY", PROVIDER)
     monkeypatch.delenv("PROVIDER_NAME", raising=False)
@@ -166,22 +207,29 @@ def test_key_step_names_the_provider_the_app_lists(monkeypatch):
     assert Settings.from_env().provider_name == ""
 
 
-def test_key_step_offers_both_kinds_of_key_only_where_the_server_can_change_things():
-    on = key_step()
+def test_key_wizard_offers_both_kinds_of_key_only_where_the_server_can_change_things():
+    on = key_screens()[5]
     assert "<b>Read only</b>" in on and "<b>Read &amp; write</b>" in on
     assert "What can write access do?" in on
     section = on.split("What can write access do?</summary>")[1].split("</details>")[0]
     for words in (guide_page._CAN_CHANGE, "Never schedules or settings",
                   "without the controller's usual safety checks", "A key's access can't change"):
         assert words in section, words
-    off = key_step(write_tools=False)
+    off = key_screens(write_tools=False)[5]
     assert "Choose <b>Read only</b>" in off
     for words in ("Read &amp; write", "What can write access do?", "write access"):
         assert words not in off, words
 
 
+def _every_connect_page(**over) -> list[str]:
+    paths = ["/?step=connect", f"/?step=connect&app={guide_page.OTHER}"]
+    for pick in guide_page.PICKS:
+        paths += [f"/?step=connect&app={pick.slug}&s={n}" for n in range(1, len(pick.steps) + 1)]
+    return connect_pages(paths, **over)
+
+
 def test_sketches_are_drawings_and_nothing_in_them_works():
-    for text in (connect_step(), key_step()):
+    for text in _every_connect_page() + key_screens():
         for sketch in text.split("<div class=sketch")[1:]:
             inside = sketch.split("</div>")[0]
             assert "<a " not in inside and "href" not in inside
@@ -190,45 +238,98 @@ def test_sketches_are_drawings_and_nothing_in_them_works():
 
 
 def test_connect_step_shows_this_servers_connector_address():
-    step = connect_step()
-    assert f"<p class=address><code>{BASE}/mcp</code></p>" in step
-    assert f"<span class='box mono'>{BASE}/mcp</span>" in step
-    assert "<span class=box>Hydros</span>" in step
+    plain, claude_form = connect_pages(["/?step=connect", "/?step=connect&app=claude&s=3"])
+    for step in (plain, claude_form):
+        assert f"<p class=address><code>{BASE}/mcp</code>" in step
+        # A Copy button for the address, and for nothing secret.
+        assert f"<button type=button class='copy small plain' data-copy='{BASE}/mcp' hidden>Copy</button>" in step
+    assert f"<span class='box mono'>{BASE}/mcp</span>" in claude_form
     # Another domain is one setting, with or without a trailing slash.
     moved = guide_page.addresses(settings(base_url="https://reef.example.org/"))["connector"]
     assert moved == "https://reef.example.org/mcp"
-    sketch = guide_page.connector_sketch(moved)
+    pic = guide_page.Pic("form", fields=(("Server URL", guide_page.ADDRESS),))
+    sketch = guide_page.step_sketch("Claude", pic, moved)
     assert "<span class='box mono'>https://reef.example.org/mcp</span>" in sketch and BASE not in sketch
     # It says the assistant's own screens may differ, and which one has been tried.
-    assert "Menus change" in step and "Only Claude has been tried from start to finish so far" in step
+    assert "Menus change" in claude_form and "Only Claude has been tried from start to finish so far" in claude_form
+    assert "Menus change" not in plain
 
 
 def test_connect_step_lists_each_assistant_and_only_ones_the_sign_in_accepts():
-    step = connect_step()
-    assert len(guide_page.CONNECT) >= 6
-    table = step.split("Where is it in my assistant?</summary>")[1].split("</table>")[0]
-    for known, name, way in guide_page.CONNECT:
-        # A row is only ever for an assistant whose return address the sign-in accepts.
+    assert len(guide_page.PICKS) == 5
+    assert len(set(guide_page.SLUGS)) == len(guide_page.SLUGS)
+    plain, other = connect_pages(["/?step=connect", f"/?step=connect&app={guide_page.OTHER}"])
+    picker = plain.split("<ul class=picker>")[1].split("</ul>")[0]
+    for pick in guide_page.PICKS:
+        # A tile is only ever for an assistant whose return address the sign-in accepts.
+        assert pick.known in clients.KNOWN, pick.known
+        assert f"<a href='/?step=connect&amp;app={pick.slug}#how'" in picker, pick.slug
+        assert f"{pick.name}</a>" in picker, pick.name
+        # Every wizard ends with the same sign-in, and its help page is the maker's own.
+        assert any("Sign in with <b>this same Google account</b>" in s.words for s in pick.steps), pick.slug
+        assert pick.help.startswith("https://") and "?" not in pick.help, pick.slug
+    assert "Something else</a>" in picker and "<div id=how" not in plain
+    table = other.split("<div id=how")[1].split("</table>")[0]
+    for known, name, _ in guide_page.OTHERS:
         assert known in clients.KNOWN, known
-        assert f"<tr><th>{name}</th><td>{way}</td></tr>" in table, name
-    for name in ("Claude", "ChatGPT", "Gemini", "Grok", "Perplexity", "Mistral"):
-        assert f"<th>{name}" in table, name
-    # The sign-in is the same everywhere, and nobody is asked for a client secret.
-    assert "Leave any client ID or secret empty" in step
-    assert "sign in with <b>this same Google account</b>" in step
-    # The table holds no links: nothing points at another site's sign-in.
+        assert f"<th>{name}</th>" in table, name
+    # Nobody is asked for a client secret, and the table points at no other site.
+    assert "Leave any client ID or secret empty" in other
     assert "<a " not in table and "href" not in table and "http" not in table
 
 
+def test_each_assistant_wizard_walks_one_screen_at_a_time():
+    for pick in guide_page.PICKS:
+        last = len(pick.steps)
+        paths = [f"/?step=connect&app={pick.slug}&s={n}" for n in (1, 2, last)]
+        first, second, end = connect_pages(paths)
+        for n, text in ((1, first), (2, second), (last, end)):
+            how = text.split("<div id=how class=how>")[1].split("Menus change.")[0]
+            assert f"Step {n} of {last}" in how, (pick.slug, n)
+            assert pick.steps[n - 1].words in how, (pick.slug, n)
+            assert how.count("<div class=sketch") == 1, (pick.slug, n)
+            go = f"/?step=connect&amp;app={pick.slug}&amp;s="
+            assert (f"href='{go}{n + 1}#how'>Next</a>" in how) == (n < last), (pick.slug, n)
+            assert (f"href='{go}{n - 1}#how'>Back</a>" in how) == (n > 1), (pick.slug, n)
+            # Its tile is marked as the one picked.
+            assert f"app={pick.slug}#how' aria-current=true" in text, pick.slug
+            # The maker's help page, with their screenshots, is the one outside link.
+            links = [part.split("'")[0] for part in how.split("href='")[1:]]
+            outside = [link for link in links if not link.startswith("/")]
+            assert outside == [pick.help], (pick.slug, outside)
+            assert f"href='{pick.help}' rel=noopener>" in how
+        assert pick.note in first and pick.note not in second, pick.slug
+
+
+def test_a_bad_assistant_or_step_is_ignored():
+    pages = connect_pages(["/?step=connect&app=evil", "/?step=connect&app=%3Cb%3E",
+                           "/?step=connect&app=claude&s=0", "/?step=connect&app=claude&s=x",
+                           "/?step=connect&app=claude&s=99"])
+    for text in pages[:2]:
+        assert "<div id=how" not in text and "evil" not in text and "&lt;b&gt;" not in text
+    last = len(guide_page.PICKS[0].steps)
+    assert "Step 1 of" in pages[2] and "Step 1 of" in pages[3]
+    assert f"Step {last} of {last}" in pages[4]
+
+
 def test_the_wizard_names_an_assistant_only_where_the_step_is_its_own():
-    for text in (connect_step(), connect_step(write_tools=False), key_step()):
-        table = text.split("Where is it in my assistant?</summary>")[1].split("</table>")[0] \
-            if "Where is it in my assistant?" in text else ""
-        rest = text.replace(table, "")
-        # Outside the table of assistants, only the line that says which one has been tried.
-        assert rest.count("Claude") <= 1, rest.count("Claude")
+    names = [pick.name for pick in guide_page.PICKS]
+    for text in key_screens() + key_screens(write_tools=False):
+        assert not any(name in text for name in names)
         assert "Anthropic" not in text
-        assert "your assistant" in rest
+    for over in ({}, {"write_tools": False}):
+        for text in _every_connect_page(**over):
+            # The tiles name each one; outside them, only the chosen assistant's own
+            # wizard names it, and one line says which has been tried.
+            rest = text.split("<ul class=picker>")[0] + text.split("</ul>", 1)[1] \
+                if "<ul class=picker>" in text else text
+            chosen = [pick.name for pick in guide_page.PICKS if f"<h3>In {pick.name}</h3>" in rest]
+            rest = rest.replace("Only Claude has been tried", "")
+            for name in names:
+                if name not in chosen:
+                    assert name not in rest, (name, chosen)
+            assert "Anthropic" not in text
+            assert "your assistant" in rest
 
 
 def test_wizard_quotes_what_the_server_really_says():
@@ -270,3 +371,33 @@ def test_guide_only_on_the_signed_in_server():
         # No wizard, so none of its pictures either.
         for shot in guide_page.SHOTS.values():
             assert tc.get(shot.path).status_code == 404, shot.path
+
+
+def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
+    assert set(guide_page.LOGOS) == {"claude", "mistral"}
+    shapes = {"claude": ("<path ", 1), "mistral": ("<rect ", 10)}
+    static = files("hydros_mcp").joinpath("static")
+    assert {f.name for f in static.iterdir() if f.name.startswith("assistant-")} == {
+        f"assistant-{slug}.svg" for slug in guide_page.LOGOS}
+    for slug, svg in guide_page.LOGOS.items():
+        # Plain shapes only: nothing that runs, loads or links, and no metadata.
+        tag, count = shapes[slug]
+        assert svg.startswith("<svg ") and svg.rstrip().endswith("</svg>"), slug
+        assert svg.count(tag) == count, slug
+        bare = svg.replace("http://www.w3.org/2000/svg", "")
+        for words in ("<script", "href", "<metadata", "<image", "style", "url(", "<foreign"):
+            assert words not in bare, (slug, words)
+        assert not re.search(r"\son[a-z]+=", svg), slug
+    plain, picked = connect_pages(["/?step=connect", "/?step=connect&app=mistral"])
+    picker = plain.split("<ul class=picker>")[1].split("</ul>")[0]
+    assert picker.count("<span class=logo") == 2 and picker.count("class=has-logo") == 2
+    for pick in guide_page.PICKS:
+        if pick.slug in guide_page.LOGOS:
+            logo = guide_page.LOGOS[pick.slug]
+            assert f"<span class=logo aria-hidden=true>{logo}</span>{pick.name}</a>" in picker
+        else:
+            # Every other assistant keeps a letter badge.
+            assert f"<span class=mono-badge aria-hidden=true>{pick.name[0]}</span>{pick.name}</a>" in picker
+    # Picked, its tile keeps the card's own background: never a colored one.
+    assert "app=mistral#how' aria-current=true class=has-logo>" in picked
+    assert ".picker a.has-logo[aria-current]{background:var(--card)}" in picked

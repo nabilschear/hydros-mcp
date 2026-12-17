@@ -16,11 +16,13 @@ it). This module keeps what the wizard shows:
   type in an assistant, and a first question. A sketch is plain text in a
   frame, never a real link, button or box, and deliberately not a copy of any
   assistant's own screen.
-- `CONNECT`: where each assistant keeps its "add a connector" screen. Each row
-  is tied to that assistant's entry in `clients.KNOWN`, the list of assistants
-  the sign-in accepts, so the wizard never sends someone to an assistant the
-  server would refuse (a test checks). The page says "your assistant" and
-  names one only there.
+- `PICKS` and `OTHERS`: the Connect step lets a person pick their assistant
+  (five tiles and "something else") and shows that one's own steps, with a
+  sketch of its menus. Each is tied to that assistant's entry in
+  `clients.KNOWN`, the list of assistants the sign-in accepts, so the wizard
+  never sends someone to an assistant the server would refuse (a test
+  checks). The page says "your assistant" and names one only there. No link
+  to another site: the way there is in words.
 - `changes_section`: reading versus changing, the part most likely to change.
   It must match what the app page and the write tools do today.
 
@@ -65,7 +67,7 @@ class Shot(NamedTuple):
 
 
 # The pictures in the device key step, in the order the app shows the screens.
-# The last two show this project's own provider name, so `key_slides` leaves
+# The last two show this project's own provider name, so `key_screens` leaves
 # them out when PROVIDER_NAME names another one.
 SHOTS = {
     "menu": Shot(
@@ -91,13 +93,13 @@ SHOT_WIDTH = 360  # shown this wide (CSS pixels) or narrower; the files are abou
 
 
 def shot(key: str, step: str) -> str:
-    """One slide of the device key step: its number and words, then the picture."""
+    """One screen of the device key wizard: its words, then the picture."""
     pic = SHOTS[key]
     height = round(pic.height * SHOT_WIDTH / pic.width)
     return (
-        f"<li class=slide><p>{step}</p>"
+        f"<div class=slide><p>{step}</p>"
         f"<img src='{pic.path}' width={SHOT_WIDTH} height={height} "
-        f"loading=lazy alt='{html.escape(pic.alt, quote=True)}'></li>"
+        f"alt='{html.escape(pic.alt, quote=True)}'></div>"
     )
 
 
@@ -109,48 +111,221 @@ def _sketch(label: str, body: str) -> str:
     )
 
 
-# Where each assistant keeps its "add a connector" screen, in its own
-# menu names as its maker's help pages give them. Each row: the assistant's
-# entry in clients.KNOWN, the name shown, and the way there.
-CONNECT: tuple[tuple[str, str, str], ...] = (
-    ("Claude", "Claude",
-     "<b>Customize</b>, then <b>Connectors</b>, then <b>Add custom connector</b>."),
-    ("ChatGPT", "ChatGPT",
-     "On the web, open <b>Plugins</b>, press the plus button, then <b>Add custom MCP server</b>. "
-     "Choose OAuth, press <b>Create as a plugin</b>, then install it."),
-    ("Gemini", "Gemini",
-     "On the web, <b>Settings</b>, then <b>Connected Apps</b>, then <b>Add a custom app</b>. "
-     "Google offers this to personal accounts in the US for now. Gemini Enterprise won't work."),
-    ("Grok", "Grok",
-     "Open <b>Connectors</b>, then <b>New Connector</b>, then <b>Custom</b>."),
-    ("Perplexity", "Perplexity",
-     "<b>Plugins</b>, then <b>Add custom</b>, <b>Connector</b>, <b>Add MCP connector</b>, "
-     "<b>Remote</b>. Choose OAuth 2.0 and Streamable HTTP."),
-    ("Mistral", "Mistral (Le Chat, Vibe)",
-     "<b>Connectors</b>, then <b>Add Connector</b>, then <b>Custom MCP Connector</b>. "
-     "The name can't have spaces."),
+class Pic(NamedTuple):
+    """What one wizard screen's drawing shows (drawn by `step_sketch`, never a copy of a screen).
+
+    kind "menu": the menu names in `parts`, the last one outlined.
+    kind "form": `fields` as labels and boxes, then the `press` button outlined.
+    kind "press": the `press` button outlined, after `parts` if any (say, a row's name).
+    kind "chat": typing @ in a chat and picking Hydros.
+    kind "allow": Google's sign-in, then the assistant's own allow page."""
+
+    kind: str
+    parts: tuple[str, ...] = ()
+    fields: tuple[tuple[str, str], ...] = ()
+    press: str = ""
+
+
+class Step(NamedTuple):
+    words: str
+    pic: Pic
+
+
+class Assistant(NamedTuple):
+    """One assistant in the Connect step's picker, as its maker's help page gives it.
+
+    `slug` is the fixed word in the page's address (/?step=connect&app=<slug>);
+    `known` its entry in clients.KNOWN; `steps` its wizard, one screen each, with
+    `{connector}` standing for this server's address; `note` who can use it;
+    `help` the maker's own help page, which has their screenshots."""
+
+    slug: str
+    known: str
+    name: str
+    steps: tuple[Step, ...]
+    note: str
+    help: str
+
+
+ADDRESS = "{connector}"
+
+
+def _signin(name: str) -> Step:
+    return Step(f"Sign in with <b>this same Google account</b>. Check that the page names {name}, "
+                "then allow it.", Pic("allow", (name,)))
+
+
+_CHAT = Step("In a chat, type <b>@</b> and pick Hydros.", Pic("chat"))
+
+# The five a person can add for themselves, from each maker's help page
+# (checked Dec 2026). Grok is left to "something else": only a Grok Business
+# admin can add a custom connector there.
+PICKS: tuple[Assistant, ...] = (
+    Assistant("claude", "Claude", "Claude", (
+        Step("On claude.ai or the desktop app, open <b>Customize</b>, then <b>Connectors</b>.",
+             Pic("menu", ("Customize", "Connectors"))),
+        Step("Press <b>+ Add</b>, then <b>Add custom connector</b>.",
+             Pic("menu", ("+ Add", "Add custom connector"))),
+        Step("Paste the address and press <b>Continue</b>.",
+             Pic("form", fields=(("Server URL", ADDRESS),), press="Continue")),
+        Step("Name it <b>Hydros</b>, keep <b>OAuth</b> and press <b>Add</b>.",
+             Pic("form", fields=(("Name", "Hydros"), ("Sign-in method", "OAuth")), press="Add")),
+        Step("Press <b>Connect</b> next to Hydros.", Pic("press", ("Hydros",), press="Connect")),
+        _signin("Claude"),
+    ), "Add it on a computer once. It then works in the phone app too.",
+        "https://support.claude.com/en/articles/11175166"),
+    Assistant("chatgpt", "ChatGPT", "ChatGPT", (
+        Step("On chatgpt.com in a web browser, open <b>Plugins</b>.", Pic("menu", ("Plugins",))),
+        Step("Press <b>+</b>, then <b>Add custom MCP server</b>.",
+             Pic("menu", ("+", "Add custom MCP server"))),
+        Step("Name it <b>Hydros</b>, paste the address as the <b>Server URL</b> and choose "
+             "<b>OAuth</b>.",
+             Pic("form", fields=(("Name", "Hydros"), ("Server URL", ADDRESS),
+                                 ("Authentication", "OAuth")))),
+        Step("Press <b>I understand and want to continue</b>, then <b>Create as a plugin</b>.",
+             Pic("press", ("I understand and want to continue",), press="Create as a plugin")),
+        Step("Install the plugin.", Pic("press", ("Hydros",), press="Install")),
+        _signin("ChatGPT"),
+        _CHAT,
+    ), "Set it up on the web. Your workspace's rules may turn it off.",
+        "https://developers.openai.com/api/docs/guides/developer-mode"),
+    Assistant("gemini", "Gemini", "Gemini", (
+        Step("On gemini.google.com, open <b>Settings</b>, then <b>Connected Apps</b>. Not there? "
+             "Open <b>Personal Intelligence</b> first.", Pic("menu", ("Settings", "Connected Apps"))),
+        Step("Press <b>Add a custom app</b>.", Pic("press", press="Add a custom app")),
+        Step("Paste the address and press <b>Next</b>.",
+             Pic("form", fields=(("Server address", ADDRESS),), press="Next")),
+        _signin("Gemini"),
+        _CHAT,
+    ), "Only for personal Google accounts, 18 or over, in the US, with Gemini's history on. "
+       "Gemini Enterprise won't work.",
+        "https://support.google.com/gemini/answer/17209137"),
+    Assistant("perplexity", "Perplexity", "Perplexity", (
+        Step("Open <b>Plugins</b> in the sidebar.", Pic("menu", ("Plugins",))),
+        Step("Press <b>Add custom</b>, <b>Connector</b>, <b>Add MCP connector</b>, then "
+             "<b>Remote</b>.", Pic("menu", ("Add custom", "Connector", "Add MCP connector", "Remote"))),
+        Step("Name it <b>Hydros</b>, paste the address as the <b>MCP Server URL</b>, choose "
+             "<b>OAuth</b> and <b>Streamable HTTP</b>.",
+             Pic("form", fields=(("Name", "Hydros"), ("MCP Server URL", ADDRESS),
+                                 ("Authentication", "OAuth"), ("Transport", "Streamable HTTP")))),
+        Step("Tick the box about the risks and press <b>Add</b>.", Pic("press", press="Add")),
+        Step("Press the Hydros card.", Pic("press", press="Hydros")),
+        _signin("Perplexity"),
+    ), "In a team, an admin may have to allow custom connectors first.",
+        "https://www.perplexity.ai/help-center/en/articles/13915507"),
+    Assistant("mistral", "Mistral", "Mistral", (
+        Step("Open <b>Connectors</b>.", Pic("menu", ("Connectors",))),
+        Step("Press <b>+ Add Connector</b>, then the <b>Custom MCP Connector</b> tab.",
+             Pic("menu", ("+ Add Connector", "Custom MCP Connector"))),
+        Step("Name it <b>Hydros</b> (no spaces), paste the address as the <b>Server URL</b> and "
+             "press <b>Connect</b>.",
+             Pic("form", fields=(("Connector name", "Hydros"), ("Server URL", ADDRESS)), press="Connect")),
+        _signin("Mistral"),
+    ), "In a team, only an admin can add connectors.",
+        "https://docs.mistral.ai/le-chat/knowledge-integrations/connectors/mcp-connectors"),
+)
+
+# Everything else the sign-in accepts, in words only: no links to other sites.
+OTHERS: tuple[tuple[str, str, str], ...] = (
+    ("Grok", "Grok Business",
+     "A team admin adds it at console.x.ai: <b>Grok Business</b>, <b>Connectors</b>, "
+     "<b>+ Add Connector</b>, <b>Other</b>. Then each person connects on grok.com."),
     ("Microsoft Copilot Studio", "Copilot Studio",
      "<b>Tools</b>, then <b>Add a tool</b>, then <b>Model Context Protocol</b>. Choose OAuth 2.0 "
      "with Dynamic discovery."),
     ("Cursor", "Cursor, VS Code and command-line tools",
      "Add the address as a remote MCP server in the tool's MCP settings."),
 )
+OTHER = "other"
+
+# Makers' own marks, shown as is in the picker, only from files the owner
+# supplied: Claude's spark from Anthropic's logo kit and Mistral's icon from
+# its brand kit, both unchanged apart from leaving their metadata out. Neither
+# is recolored, framed or put on a colored background. OpenAI's brand rules ask plugins not to use ChatGPT's logo, so
+# ChatGPT, like any assistant without a file here, keeps a letter badge.
+LOGOS = {slug: _asset(f"assistant-{slug}.svg").decode() for slug in ("claude", "mistral")}
+SLUGS = tuple(a.slug for a in PICKS) + (OTHER,)
 
 
-def connect_table() -> str:
+def others_table() -> str:
     rows = "".join(f"<tr><th>{html.escape(name)}</th><td>{way}</td></tr>"
-                   for known, name, way in CONNECT if known in KNOWN)
+                   for known, name, way in OTHERS if known in KNOWN)
     return f"<table class=where>{rows}</table>"
 
 
-def connector_sketch(connector: str) -> str:
-    return _sketch(
-        "A sketch of what every assistant asks for: the name Hydros and this server's "
-        "connector address.",
-        "<span class=head>Add a connector</span>"
-        "<span class=line>Name</span><span class=box>Hydros</span>"
-        f"<span class=line>Server address</span><span class='box mono'>{connector}</span>"
-        "<span class='press mark'>Add</span>")
+def step_sketch(name: str, pic: Pic, connector: str) -> str:
+    """One wizard screen's drawing, in plain text: never a copy of the assistant's own screen."""
+    def mark(label: str) -> str:
+        return f"<span class='press mark'>{html.escape(label)}</span>"
+    if pic.kind == "menu":
+        crumbs = "<span class=arrow>&rsaquo;</span>".join(
+            f"<span class='crumb{' mark' if n == len(pic.parts) - 1 else ''}'>{html.escape(part)}</span>"
+            for n, part in enumerate(pic.parts))
+        body, label = f"<span class=crumbs>{crumbs}</span>", "The menu: " + ", then ".join(pic.parts)
+    elif pic.kind == "form":
+        body = "".join(
+            f"<span class=line>{html.escape(field)}</span>"
+            + (f"<span class='box mono'>{connector}</span>" if value == ADDRESS
+               else f"<span class=box>{html.escape(value)}</span>")
+            for field, value in pic.fields) + (mark(pic.press) if pic.press else "")
+        label = ("A form: " + ", ".join(f for f, _ in pic.fields)
+                 + (f", then the {pic.press} button" if pic.press else ""))
+    elif pic.kind == "press":
+        body = "".join(f"<span class=row-name>{html.escape(part)}</span>" for part in pic.parts) + mark(pic.press)
+        label = f"The {pic.press} button"
+    elif pic.kind == "chat":
+        body = ("<span class='bubble me'>@</span><span class=pickrow>"
+                "<span class='crumb mark'>Hydros</span></span>")
+        label = "A chat: typing @ shows Hydros to pick"
+    else:  # allow
+        body = (f"<span class=line>Sign in with Google</span><span class=box>Your Google account</span>"
+                f"<span class=line>{html.escape(name)} wants to use Hydros</span>{mark('Allow')}")
+        label = f"Google's sign-in, then a page naming {name} with an Allow button"
+    return _sketch(f"A sketch of {name}: {label}.", body)
+
+
+def connect_picker(chosen: str, connector: str, at: int = 1) -> str:
+    """Tiles to pick an assistant, then that one's own wizard: one screen at a time."""
+    tiles = "".join(
+        f"<li><a href='/?step=connect&amp;app={slug}#how'"
+        + (" aria-current=true" if slug == chosen else "")
+        + (" class=has-logo" if slug in LOGOS else "")
+        + (f"><span class=logo aria-hidden=true>{LOGOS[slug]}</span>" if slug in LOGOS
+           else f"><span class=mono-badge aria-hidden=true>{label[0]}</span>")
+        + f"{html.escape(label)}</a></li>"
+        for slug, label in [(a.slug, a.name) for a in PICKS if a.known in KNOWN]
+        + [(OTHER, "Something else")])
+    picker = f"<ul class=picker>{tiles}</ul>"
+    pick = next((a for a in PICKS if a.slug == chosen and a.known in KNOWN), None)
+    if pick is not None:
+        last = len(pick.steps)
+        at = min(max(at, 1), last)
+        step = pick.steps[at - 1]
+
+        def go(n: int) -> str:
+            return f"/?step=connect&amp;app={pick.slug}&amp;s={n}#how"
+        dots = "".join(f"<span{' class=on' if n == at else ''}></span>" for n in range(1, last + 1))
+        back = f"<a class='btn plain' href='{go(at - 1)}'>Back</a>" if at > 1 else "<span></span>"
+        forward = f"<a class=btn href='{go(at + 1)}'>Next</a>" if at < last else "<span></span>"
+        how = (f"<h3>In {html.escape(pick.name)}</h3>"
+               f"<div class=kw><p class=kw-count>Step {at} of {last}</p>"
+               f"<div class=dots aria-hidden=true>{dots}</div>"
+               f"<div class=slide><p>{step.words}</p></div>"
+               + step_sketch(pick.name, step.pic, connector)
+               + f"<div class=kw-nav>{back}{forward}</div></div>"
+               + (f"<p class=note>{pick.note}</p>" if at == 1 else "")
+               + f"<p class=note>Screenshots: <a href='{pick.help}' rel=noopener>{html.escape(pick.name)}'s "
+               "own help page</a>.</p>")
+    elif chosen == OTHER:
+        how = ("<h3>Other assistants</h3>"
+               "<p>Every assistant asks for a name (<b>Hydros</b>) and the address above. Leave any "
+               "client ID or secret empty, then sign in with <b>this same Google account</b>.</p>"
+               + others_table())
+    else:
+        return picker
+    return (picker + f"<div id=how class=how>{how}"
+            "<p class=note>Menus change. If yours looks different, look for connectors, apps or MCP "
+            "in its settings. Only Claude has been tried from start to finish so far.</p></div>")
 
 
 TRY_SKETCH = _sketch(
@@ -180,27 +355,26 @@ def _provider(settings: Settings) -> str:
     return f"<b>{html.escape(name)}</b>" if name else "this server's provider"
 
 
-def key_slides(settings: Settings) -> str:
-    """The device key step as slides: one short line and one picture each.
+def key_screens(settings: Settings) -> list[str]:
+    """The device key step as screens of a wizard: one short line and one picture each.
 
-    The last two pictures show this project's own provider name, so they are
-    left out (the slide keeps its words) when PROVIDER_NAME names another one."""
+    The app page shows one at a time with Back and Next. The last two pictures
+    show this project's own provider name, so they are left out (the screen
+    keeps its words) when PROVIDER_NAME names another one."""
     ours = _provider_name(settings) == DEFAULT_PROVIDER_NAME
 
     def text_only(step: str) -> str:
-        return f"<li class=slide><p>{step}</p></li>"
+        return f"<div class=slide><p>{step}</p></div>"
 
     pick = f"Pick {_provider(settings)}"
     issue = "Name it, choose access, tap <b>Issue Key</b>, copy the key"
-    return (
-        "<ol class=slides>"
-        + shot("menu", "Open the menu, tap <b>Device Properties</b>")
-        + shot("manage", "Tap <b>Manage Device Keys</b>")
-        + shot("add", "Tap <b>+</b>")
-        + (shot("provider", pick) if ours else text_only(pick))
-        + (shot("form", issue) if ours else text_only(issue))
-        + "</ol>"
-    )
+    return [
+        shot("menu", "Open the menu, tap <b>Device Properties</b>"),
+        shot("manage", "Tap <b>Manage Device Keys</b>"),
+        shot("add", "Tap <b>+</b>"),
+        shot("provider", pick) if ours else text_only(pick),
+        shot("form", issue) if ours else text_only(issue),
+    ]
 
 
 def changes_section(settings: Settings) -> str:
@@ -227,11 +401,11 @@ def changes_section(settings: Settings) -> str:
 
 
 THINGS_TO_TRY = (
+    "Make a chart of my temperature and pH over the last week.",
+    "Build me a one-page dashboard of my tank right now.",
     "Look at my water changes over the last month. Are the drain and fill getting slower?",
-    "Is my top-off pump short cycling?",
     "My alkalinity has been drifting down. Does it line up with my dosing?",
     "Which of my level sensors look stuck, bouncing or dead?",
-    "How has my pH moved over the last week?",
 )
 
 

@@ -52,7 +52,10 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    [Publish the sign-in app](setup.md#publish-the-sign-in-app)).
 3. **Tell them to come back to `https://…run.app/`.** It's one page that
    remembers them (they stay signed in for 30 days) and walks them through
-   the rest as steps with pictures: Ask, Approval, Device key, Connect, Try it.
+   the rest as steps with pictures: Ask, Approval, Device key, Connect, Done. Making a device key is a small
+   Back/Next wizard with a picture of each HYDROS app screen, and Connect lets
+   them pick their assistant (Claude, ChatGPT, Gemini, Perplexity, Mistral or
+   something else) and walks them through it one step at a time.
    It shows the connector URL (`/mcp`) when they get there. It names the provider to pick as **HYDROS MCP**, this project's
    own listing in the app. With your own provider key, set `PROVIDER_NAME` to
    the name your provider has in the HYDROS app, or the page sends people to
@@ -278,7 +281,9 @@ The app page shows each person, next to their saved key, the date it stays on un
 `https://…run.app/admin`, from any browser. Only admins can open it:
 `ADMIN_EMAILS` on the Cloud Run service, or by default the owner (the first
 address in `ALLOWED_EMAILS`). It uses the same Google sign-in as the server's
-page, so it needs no extra redirect URI, and an admin session lasts an hour.
+page and the same 30-day session, so it needs no extra redirect URI. Admin
+rights are checked on every visit, so removing an address from `ADMIN_EMAILS`
+takes effect at once. An admin who opens the server's page lands on **Admin**.
 For an admin, the server's page and the admin page are two tabs, **My setup**
 and **Admin**, and one sign-in opens both (signing out of either signs out of
 both). Nobody else sees the tabs.

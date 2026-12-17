@@ -86,7 +86,7 @@ def test_one_sign_in_opens_both_tabs_for_an_admin():
         # And the other way: signing in on the admin page opens the setup tab too.
     with TestClient(app, base_url=BASE) as tc:
         admin_sign_in(tc, OWNER)
-        assert "<div class=me><span>" + OWNER in tc.get("/").text
+        assert "<div class=me><span>" + OWNER in tc.get("/?view=setup").text
         # Sign out on either tab signs out of both.
         tc.post("/setup/logout", data={"csrf": csrf_of(tc.get("/setup").text)})
         assert "Sign in with Google" in tc.get("/admin").text
