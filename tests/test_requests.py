@@ -59,7 +59,11 @@ _n = {"n": 0}
 
 
 def ask(tc: TestClient, email: str, note: str = "", **claims) -> str:
-    """Press the request page's button and sign in with Google as `email`. Returns the outcome code."""
+    """Press the app page's button and sign in with Google as `email`.
+
+    Returns the outcome code the page shows ("sent", "closed", "failed"...), or, when the
+    page shows none, where the signed-in person now stands: "waiting", "declined" or "in".
+    """
     start = tc.post("/request/login", data={"note": note}, follow_redirects=False)
     assert start.status_code == 303
     assert start.headers["location"].startswith("https://accounts.google.com/")
@@ -72,12 +76,27 @@ def ask(tc: TestClient, email: str, note: str = "", **claims) -> str:
     google_codes[code] = fake_id_token(email, **claims)
     done = tc.get(f"/setup/callback?code={code}&state={q['state'][0]}", follow_redirects=False)
     assert done.status_code == 303, done.text
-    # Asking never signs anyone in to anything.
     cookies = done.headers.get("set-cookie", "")
-    assert "hydros_setup=" not in cookies.replace("hydros_setup_state=", "") and "hydros_admin=" not in cookies
     where = urlparse(done.headers["location"])
-    assert where.path == "/request"
-    return parse_qs(where.query)["r"][0]
+    assert where.path == "/"
+    outcome = parse_qs(where.query).get("r", [""])[0]
+    if outcome == "failed":
+        # Nobody Google didn't vouch for is remembered.
+        assert "hydros_session=" not in cookies and "hydros_admin=" not in cookies
+        return outcome
+    # The verified address stays signed in on this browser, for the app page only:
+    # asking never opens the admin page to anyone but an admin.
+    assert "hydros_session=" in cookies and "Path=/;" in cookies.split("hydros_session=")[1]
+    assert ("hydros_admin=" in cookies) == (email == OWNER)
+    if outcome:
+        return outcome
+    page = tc.get("/").text
+    if request_page.WAITING in page:
+        return "waiting"
+    if request_page.DECLINED in page:
+        return "declined"
+    assert "name=device_key" in page or "class=keyline" in page, page
+    return "in"
 
 
 def admin_page(tc: TestClient) -> str:
@@ -91,21 +110,17 @@ def waiting_part(page: str) -> str:
 
 # ------------------------------------------------------------ the page itself
 
-def test_request_page_is_public_and_sets_nothing():
+def test_the_ask_button_is_on_the_public_app_page():
     _, app = build()
     with TestClient(app, base_url=BASE) as tc:
-        resp = tc.get("/request")
         home = tc.get("/")
-    assert resp.status_code == 200 and "set-cookie" not in resp.headers
-    assert resp.headers["cache-control"] == "no-store"
-    assert resp.headers["content-security-policy"] == home.headers["content-security-policy"]
-    assert f"<h1>{request_page.REQUEST_TITLE}</h1>" in resp.text
-    assert "<form method=post action='/request/login'>" in resp.text
-    assert f"maxlength={MAX_NOTE}" in resp.text and f">{request_page.ASK_BUTTON}</button>" in resp.text
-    assert "href='/privacy'" in resp.text and "href='/guide'" in resp.text
-    assert "<script" not in resp.text
+    assert home.status_code == 200 and "set-cookie" not in home.headers
+    assert home.headers["cache-control"] == "no-store"
+    assert "<form method=post action='/request/login' class=go>" in home.text
+    assert f"maxlength={MAX_NOTE}" in home.text
+    assert "href='/privacy'" in home.text and "<script" not in home.text
     for secret in (OWNER, FRIEND, PROVIDER, DEVICE, "test-secret"):
-        assert secret not in resp.text
+        assert secret not in home.text
 
 
 def test_what_the_page_says_comes_only_from_fixed_codes():
@@ -120,11 +135,14 @@ def test_what_the_page_says_comes_only_from_fixed_codes():
             assert tc.get("/request", params={"r": crafted}).text == plain
 
 
-def test_home_setup_and_guide_link_to_the_request_page():
+def test_old_request_links_lead_to_the_app_page():
     _, app = build()
     with TestClient(app, base_url=BASE) as tc:
-        for path in ("/", "/setup", "/guide"):
-            assert "href='/request'" in tc.get(path).text, path
+        for path, where in (("/request", "/"), ("/request?r=sent", "/?r=sent"),
+                            ("/request?r=<b>won</b>", "/"), ("/request?r=waiting", "/")):
+            r = tc.get(path, follow_redirects=False)
+            assert r.status_code == 303 and r.headers["location"] == where, path
+            assert "set-cookie" not in r.headers
         assert "request for access" in tc.get("/privacy").text
 
 
@@ -147,7 +165,8 @@ def test_ask_then_approve_lets_the_person_in(google_says):
     assert not allowed(mcp, STRANGER)
     with TestClient(app, base_url=BASE) as tc:
         sign_in(tc, STRANGER)
-        assert "Sign in with Google" in tc.get("/setup").text  # still not on the list
+        page = tc.get("/setup").text
+        assert request_page.WAITING in page and "name=device_key" not in page  # still not on the list
 
     with TestClient(app, base_url=BASE) as tc:
         page = admin_page(tc)
@@ -318,7 +337,7 @@ def test_only_an_address_google_verified_can_ask():
         start = tc.post("/request/login", data={"note": "x"}, follow_redirects=False)
         state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
         done = tc.get(f"/setup/callback?code=never-issued&state={state}", follow_redirects=False)
-        assert done.status_code == 303 and done.headers["location"] == "/request?r=failed"
+        assert done.status_code == 303 and done.headers["location"] == "/?r=failed"
         # A callback with a state this browser never got is refused outright.
         assert tc.get("/setup/callback?code=x&state=made-up", follow_redirects=False).status_code == 400
         assert "No requests are waiting." in waiting_part(admin_page(tc))

@@ -54,7 +54,7 @@ def setup_page(app, email: str) -> str:
 
 
 SET = ("hydros_set_override", {"output": "AWC", "value": True})
-UNKNOWN, WRITE, READ = "the key decides", "This key can make changes", "This key is read only"
+UNKNOWN, WRITE, READ = "access set by the key", "can make changes", "<span class=pill>read only</span>"
 
 
 def test_a_write_key_works_as_soon_as_it_is_saved_with_no_second_switch(as_user):  # noqa: F811

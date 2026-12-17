@@ -1,14 +1,13 @@
-"""The /setup page, where each allowed person saves their own device key.
+"""The browser sign-in and the pieces every page shares.
 
-It's a separate, small Google sign-in (OAuth code flow with PKCE) for the
-browser, using the same Google OAuth client as the connector. It needs one
-more redirect URI on that client: {BASE_URL}/setup/callback. The admin page
-(admin_page.py) and the request page (request_page.py) sign in through the
-same callback, so they need no other URI.
+The pages sign in with Google (OAuth code flow with PKCE) using the same
+Google OAuth client as the connector. It needs one more redirect URI on that
+client: {BASE_URL}/setup/callback. The app page (app_page.py, at /), the
+request sign-in (request_page.py) and the admin page all sign in through that
+callback, so they need no other URI.
 
-The page never shows a saved key back, never logs one, and only accepts a key
-after one read-only call to HYDROS succeeds with it. The page itself never
-changes anything on a controller, whatever access the key has.
+Also here: `render` (the one look of every page), signed cookies (`Signer`),
+`read_form` (small forms read with a cap) and `origin_ok`.
 """
 
 from __future__ import annotations
@@ -21,7 +20,6 @@ import json
 import logging
 import secrets
 import time
-from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -31,9 +29,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from .access import AccessList
 from .brand import HEAD_LINKS, HEADER_IMG
-from .hydros import HydrosError
-from .idle_keys import day_text
-from .tenants import Tenants, check_device_key_format, known_access
+from .tenants import Tenants
 
 log = logging.getLogger(__name__)
 
@@ -41,10 +37,11 @@ GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_ISSUERS = {"https://accounts.google.com", "accounts.google.com"}
 
-SESSION_COOKIE = "hydros_setup"
+SESSION_COOKIE = "hydros_session"
+OLD_SESSION_COOKIE = "hydros_setup"  # the setup page's own cookie before the app page; deleted when seen
 STATE_COOKIE = "hydros_setup_state"
 ADMIN_COOKIE = "hydros_admin"
-SESSION_SECONDS = 8 * 3600
+SESSION_SECONDS = 30 * 86400
 ADMIN_SECONDS = 3600
 STATE_SECONDS = 600
 MAX_BODY = 4096
@@ -156,6 +153,73 @@ STYLE = (
     ".rows td[data-label]::before{content:attr(data-label);display:block;font-size:.72rem;font-weight:600;"
     "text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.actions{justify-content:flex-start;"
     "padding-top:.3rem}}"
+    # The app page (app_page.py): the step row, step cards, slides of the HYDROS app.
+    ".center{text-align:center}.lead{font-size:1.45rem;font-weight:700;text-align:center;margin:1rem 0 .25rem}"
+    ".me{display:flex;justify-content:flex-end;align-items:center;gap:.5rem;font-size:.85rem;color:var(--muted);"
+    "overflow-wrap:anywhere}"
+    ".stepper{display:flex;list-style:none;padding:0;margin:1rem 0;counter-reset:none}"
+    ".stepper li{flex:1;position:relative;text-align:center;font-size:.78rem;color:var(--muted)}"
+    ".stepper li::before{content:'';position:absolute;top:1rem;left:-50%;width:100%;height:2px;"
+    "background:var(--line);z-index:0}.stepper li:first-child::before{display:none}"
+    ".stepper li.done::before,.stepper li.now::before{background:var(--accent)}"
+    ".stepper a{color:inherit;text-decoration:none;display:block}"
+    ".stepper .dot{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;"
+    "width:2rem;height:2rem;margin:0 auto .3rem;border-radius:50%;background:var(--card);"
+    "border:2px solid var(--line);font-weight:700;color:var(--muted)}"
+    ".stepper .done .dot{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}"
+    ".stepper .now .dot{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 4px var(--soft)}"
+    ".stepper .now{color:var(--text);font-weight:600}"
+    ".step .hero{text-align:center;margin:1.25rem 0 .5rem}.step .hero h2{margin:.4rem 0 0}"
+    ".big{color:var(--accent);background:var(--soft);border-radius:50%;padding:.6rem;box-sizing:content-box}"
+    ".step.bad .big{color:var(--bad);background:var(--bad-soft)}.step.good .big{color:var(--good);background:var(--good-soft)}"
+    ".ic{vertical-align:middle;flex:none}"
+    ".welcome{text-align:left}.tiles{list-style:none;padding:0;display:grid;gap:.75rem;"
+    "grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));margin:1.25rem 0}"
+    ".tiles li{background:var(--soft);border-radius:.8rem;padding:.9rem;display:flex;flex-direction:column;"
+    "gap:.3rem;font-size:.85rem;color:var(--muted)}.tiles b{color:var(--text);font-size:.95rem}"
+    ".tiles .big{background:var(--card);align-self:flex-start;padding:.45rem}"
+    ".go{text-align:center}button.wide{width:100%;max-width:22rem;padding:.8rem 1rem;font-size:1.05rem}"
+    ".note-box{text-align:left;max-width:22rem;margin:.6rem auto}.note-box summary{font-size:.9rem;font-weight:400}"
+    ".note-box input{margin-top:.4rem}"
+    ".mini{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.5rem;justify-content:space-between}"
+    ".mini li{flex:1;min-width:5rem;display:flex;flex-direction:column;align-items:center;gap:.3rem;"
+    "font-size:.82rem;color:var(--muted);text-align:center}.mini .ic{color:var(--accent)}"
+    ".next,.tip{display:flex;gap:.6rem;align-items:center;background:var(--soft);border-radius:.6rem;"
+    "padding:.6rem .8rem;font-size:.9rem;margin:1rem 0}.next .ic,.tip .ic{color:var(--accent)}"
+    ".slides{list-style:none;padding:0 0 .5rem;margin:1rem 0;display:grid;grid-auto-flow:column;"
+    "grid-auto-columns:min(82%,19rem);gap:.75rem;overflow-x:auto;scroll-snap-type:x mandatory;counter-reset:slide}"
+    ".slide{scroll-snap-align:start;background:var(--soft);border-radius:.8rem;padding:.75rem;"
+    "counter-increment:slide;display:flex;flex-direction:column;gap:.5rem}"
+    ".slide p{margin:0;font-size:.9rem;display:flex;gap:.5rem;align-items:baseline}"
+    ".slide p::before{content:counter(slide);flex:none;display:inline-flex;align-items:center;"
+    "justify-content:center;width:1.5rem;height:1.5rem;border-radius:50%;background:var(--accent);"
+    "color:var(--on-accent);font-weight:700;font-size:.8rem}"
+    ".slide img{width:100%;height:auto;border-radius:.5rem;border:1px solid var(--line);background:#fff}"
+    ".choice{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:1rem 0}"
+    ".choice div{border:1px solid var(--line);border-radius:.8rem;padding:.75rem;display:flex;"
+    "flex-direction:column;gap:.25rem;font-size:.85rem;color:var(--muted)}.choice b{color:var(--text)}"
+    ".choice .big{padding:.4rem;align-self:flex-start}"
+    ".keybox{background:var(--soft);border-radius:.8rem;padding:.9rem}.keybox label{font-weight:600}"
+    ".keybox .add{margin-top:.4rem}.keybox .note{margin:.4rem 0 0}"
+    ".saved{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;background:var(--good-soft);"
+    "border-radius:.8rem;padding:.75rem 1rem;margin:1rem 0}.saved>.ic{color:var(--good)}"
+    ".saved>span{flex:1;display:flex;flex-direction:column}.saved .pill{align-self:flex-start}"
+    ".keyline{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:0 0 .75rem;font-size:.9rem}"
+    ".keyline>.ic{color:var(--good)}.keyline>span{flex:1}"
+    ".address{text-align:center;margin:1rem 0}.address code{display:inline-block;font-size:.95rem;"
+    "background:var(--soft);border:1px dashed var(--accent);border-radius:.5rem;padding:.6rem .8rem;"
+    "user-select:all;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}"
+    ".mini-steps{padding-left:1.25rem;font-size:.92rem}.mini-steps li{margin:.3rem 0}"
+    ".chips{list-style:none;padding:0;display:flex;flex-direction:column;gap:.5rem}"
+    ".chips li{background:var(--soft);border-radius:1rem;padding:.55rem .9rem;font-size:.9rem}"
+    ".step .btn .ic{margin-left:.3rem}.step .btn{margin-top:.5rem}"
+    "table.where th{font-size:.85rem;text-transform:none;letter-spacing:0;color:var(--text);width:35%}"
+    ".help{margin:1.5rem 0}"
+    ".foot{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;justify-content:center;font-size:.9rem;margin-top:2rem}"
+    "@media (max-width:30rem){.stepper .lbl{display:none}.stepper .now .lbl{display:block}"
+    ".choice{grid-template-columns:1fr}table.where th,table.where td{display:block;width:auto;border:0;"
+    "padding:.2rem 0}table.where tr{display:block;padding:.5rem 0;border-bottom:1px solid var(--line)}"
+    ".mini .ic+span{font-size:.75rem}}"
     ".steps>li{margin-bottom:1.75rem}.steps>li::marker{font-weight:700}"
     ".shot{margin:.5rem 0 1.25rem;max-width:22.5rem}"
     ".shot>img,.sketch{display:block;max-width:100%;border:1px solid #ccc;border-radius:.5rem;"
@@ -187,8 +251,8 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector", wide: 
 
 
 def tabs(on: str) -> str:
-    """The two tabs an admin sees: their own device key (/setup) and the admin page."""
-    links = (("setup", "/setup", "My device key"), ("admin", "/admin", "Admin"))
+    """The two tabs an admin sees: the app page (/) and the admin page. Nobody else sees them."""
+    links = (("setup", "/", "My setup"), ("admin", "/admin", "Admin"))
     return "<nav class=tabs>" + "".join(
         f"<a href='{href}'{' aria-current=page' if name == on else ''}>{label}</a>"
         for name, href, label in links) + "</nav>"
@@ -228,18 +292,64 @@ def admin_signer(secret: str) -> Signer:
 
 
 class SignIn:
-    """The setup page's Google sign-in, for another page to use.
+    """The one Google sign-in, and the session it leaves, for the pages to share.
 
     `start(target, extra)` sends the browser to Google; when it comes back to
     /setup/callback, the handler filed under `after[target]` gets
     `(verified, email, state)`: whether Google vouched for the address (right
     issuer and audience, not expired, address verified), the address in lower
     case ("" when the sign-in didn't complete), and what `start` put in the
-    state. The handler decides what the person may do; no session is set here."""
+    state. The handler decides what the person may do.
 
-    def __init__(self, start: Callable[..., Response]) -> None:
+    A handler that lets someone in calls `remember(resp, email)`: a signed
+    session cookie for the whole site that lasts SESSION_SECONDS, so the app
+    page knows them when they come back. It says only who Google verified,
+    never what they may do: every page checks the allow-list (and admin rights)
+    afresh on each request. An admin also gets the admin page's own one-hour
+    cookie, so the Admin tab opens without a second sign-in right after this one.
+    """
+
+    def __init__(self, start: Callable[..., Response], sessions: Signer, admins: Signer,
+                 is_admin: Callable[[str], bool], origin: str) -> None:
         self.start = start
         self.after: dict[str, Callable[[bool, str, dict[str, Any]], Awaitable[Response]]] = {}
+        self._sessions = sessions
+        self._admins = admins
+        self._is_admin = is_admin
+        self._origin = origin
+
+    def session(self, request: Request) -> dict[str, Any] | None:
+        """The signed-in person's session ({"email", "sid"}), or None."""
+        session = self._sessions.loads(request.cookies.get(SESSION_COOKIE))
+        if not session or not session.get("email") or not session.get("sid"):
+            return None
+        return session
+
+    def remember(self, resp: Response, email: str) -> Response:
+        resp.set_cookie(SESSION_COOKIE, self._sessions.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
+                                                             SESSION_SECONDS),
+                        max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="lax")
+        resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
+        if self._is_admin(email):
+            set_admin_cookie(resp, self._admins, email)
+        return resp
+
+    def forget(self, resp: Response) -> Response:
+        resp.delete_cookie(SESSION_COOKIE, path="/")
+        resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
+        resp.delete_cookie(ADMIN_COOKIE, path="/admin")
+        return resp
+
+    def csrf(self, session: dict[str, Any]) -> str:
+        return self._sessions.token("csrf", str(session["sid"]))
+
+    def csrf_ok(self, request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
+        return origin_ok(request, self._origin) and hmac.compare_digest(form.get("csrf", ""), self.csrf(session))
+
+
+def set_admin_cookie(resp: Response, admins: Signer, email: str) -> None:
+    resp.set_cookie(ADMIN_COOKIE, admins.dumps({"email": email, "sid": secrets.token_urlsafe(16)}, ADMIN_SECONDS),
+                    max_age=ADMIN_SECONDS, path="/admin", secure=True, httponly=True, samesite="lax")
 
 
 def _decode_id_token(id_token: str) -> dict[str, Any]:
@@ -252,40 +362,6 @@ def _decode_id_token(id_token: str) -> dict[str, Any]:
         raise ValueError("unreadable id_token") from exc
 
 
-# What to tell people about a key's access, by whether this server offers write tools.
-_ACCESS_NOTE = {
-    False: "<b>Read only</b> is all this server uses: it can't change anything on a controller.",
-    True: (
-        "<b>Read only</b> is the safe choice: your assistant can then look but never change anything. "
-        "Pick write access only if you want your assistant to be able to override outputs, send "
-        "commands and switch modes on your controller when you ask; HYDROS applies an override "
-        "without the controller's usual safety checks, and it stays until it's cleared. "
-        "A key's access can't be changed later, only replaced by a new key. The access you pick "
-        "for the key is the whole choice: this server has no second switch."
-    ),
-}
-
-# What the page says about a saved key's access, by what HYDROS has shown so far.
-_ACCESS_SEEN = {
-    "write": (
-        "<p><b>This key can make changes.</b> HYDROS accepted a change from it, so when you ask, "
-        "your assistant can override outputs, send commands and switch modes on this controller. To go "
-        "back to reading only, replace it with a Read only key and revoke this one in the HYDROS app.</p>"
-    ),
-    "read": (
-        "<p><b>This key is read only.</b> HYDROS refused a change from it, so your assistant can only read "
-        "this controller. To let your assistant change things, make a key with write access in the HYDROS "
-        "app and save it here in place of this one.</p>"
-    ),
-    None: (
-        "<p><b>Read only or write: the key decides.</b> If you made it as Read only, your assistant can only "
-        "look. If you made it with write access, your assistant can change things on this controller when "
-        "you ask. HYDROS doesn't tell this server which kind a key is until a change is asked for, "
-        "so this page shows it after the first time you ask your assistant to change something.</p>"
-    ),
-}
-
-
 def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                      transport: httpx.AsyncBaseTransport | None = None) -> SignIn:
     settings = tenants.settings
@@ -296,105 +372,6 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
     states = Signer(settings.server_secret or "", "setup-state")
     admins = admin_signer(settings.server_secret or "")
     page = render
-
-    async def current_user(request: Request) -> dict[str, Any] | None:
-        session = sessions.loads(request.cookies.get(SESSION_COOKIE))
-        if not session or not await access.is_allowed(str(session.get("email", ""))):
-            return None
-        return session
-
-    def csrf_ok(request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
-        if not origin_ok(request, origin):
-            return False
-        expected = sessions.token("csrf", session["sid"])
-        return hmac.compare_digest(form.get("csrf", ""), expected)
-
-    def setup_redirect(**query: str) -> RedirectResponse:
-        target = "/setup" + (f"?{urlencode(query)}" if query else "")
-        return RedirectResponse(target, status_code=303, headers=_HEADERS)
-
-    @mcp.custom_route("/setup", methods=["GET"])
-    async def setup_home(request: Request) -> Response:
-        user = await current_user(request)
-        if user is None:
-            return page(
-                "<p>Sign in with a Google account that is allowed on this server, then paste a "
-                "device key from the HYDROS app. Everyone, the server's owner included, saves "
-                "their own key here.</p>"
-                "<p><a class=btn href='/setup/login'>Sign in with Google</a></p>"
-                "<p class=note>Not on the list yet? <a href='/request'>Ask for access</a>.</p>"
-            )
-        email = str(user["email"])
-        csrf = sessions.token("csrf", user["sid"])
-        idle = tenants.idle if tenants.idle is not None and tenants.idle.on else None
-        # Signing in here keeps a saved key on for another stretch (idle_keys.py).
-        if idle is not None:
-            await idle.keep_on(email)
-        saved = await tenants.keys.get(email) if tenants.keys else None
-        msg = request.query_params.get("msg", "")
-        notes = {
-            "saved": "<p class=ok>Saved. Your assistant now reads this controller for your account.</p>",
-            "deleted": "<p class=ok>Your device key is deleted from this server.</p>",
-        }
-        can_write = bool(settings.write_tools)
-        admin = access.is_admin(email)
-        parts = [tabs("setup") if admin else "",
-                 f"<p>Signed in as <b>{html.escape(email)}</b>.</p>", notes.get(msg, "")]
-        if saved:
-            when = datetime.fromtimestamp(int(saved.get("savedAt", 0)), timezone.utc).strftime("%Y-%m-%d")
-            name = html.escape(str(saved.get("deviceName") or "your controller"))
-            parts.append(f"<p>A device key is saved for <b>{name}</b> (since {when}). "
-                         "It isn't shown here, by design.</p>")
-            if can_write:
-                parts.append(_ACCESS_SEEN[known_access(saved)])
-            found = await idle.status(email, saved) if idle is not None else None
-            if found:
-                parts.append(f"<p class=note>Keys that go {idle.days} days without use are switched off. "
-                             f"Yours stays on until {day_text(found['off_at'], settings.display_tz)}; "
-                             "using it or signing in here starts the count again.</p>")
-        else:
-            off = await tenants.usage.switched_off_at(email) if idle is not None else None
-            if off:
-                parts.append(f"<p>Your device key was switched off on {day_text(off, settings.display_tz)} "
-                             f"after {idle.days} days without use. Save one again below to carry on.</p>")
-            else:
-                parts.append("<p>No device key is saved for your account yet.</p>")
-        parts.append(
-            "<form method=post action='/setup/key'>"
-            f"<input type=hidden name=csrf value='{csrf}'>"
-            f"<label for=k>{'Replace with a new' if saved else 'Your'} device key</label><br>"
-            "<input id=k type=password name=device_key autocomplete=off required minlength=8 maxlength=512>"
-            "<p class=note>In the HYDROS app: the menu at the top right, Device Properties, Manage "
-            "Device Keys at the bottom, "
-            "tap + to add a key, pick this server's provider, and choose its access. "
-            + _ACCESS_NOTE[bool(settings.write_tools)] +
-            " The key is checked with one read, then stored encrypted.</p>"
-            "<button type=submit>Save key</button></form>"
-        )
-        if saved:
-            parts.append(
-                "<form method=post action='/setup/key/delete'>"
-                f"<input type=hidden name=csrf value='{csrf}'>"
-                "<button type=submit>Delete my key from this server</button>"
-                "<p class=note>To cut off access completely, also revoke the key in the HYDROS app.</p></form>"
-            )
-        parts.append(
-            "<form method=post action='/setup/logout'>"
-            f"<input type=hidden name=csrf value='{csrf}'><button type=submit>Sign out</button></form>"
-        )
-        return page("".join(parts), wide=admin)
-
-    def sign_in(resp: Response, email: str) -> Response:
-        """One sign-in opens both tabs for an admin: the setup session, and the admin
-        session only when the address Google verified is in ADMIN_EMAILS."""
-        resp.set_cookie(SESSION_COOKIE, sessions.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
-                                                       SESSION_SECONDS),
-                        max_age=SESSION_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
-        if access.is_admin(email):
-            resp.set_cookie(ADMIN_COOKIE, admins.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
-                                                       ADMIN_SECONDS),
-                            max_age=ADMIN_SECONDS, path="/admin", secure=True, httponly=True, samesite="lax")
-        return resp
 
     def start_login(target: str, extra: dict[str, Any] | None = None, status: int = 302) -> Response:
         state = secrets.token_urlsafe(24)
@@ -416,11 +393,12 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                         max_age=STATE_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
         return resp
 
-    signin = SignIn(start_login)
+    signin = SignIn(start_login, sessions, admins, access.is_admin, origin)
 
     @mcp.custom_route("/setup/login", methods=["GET"])
     async def setup_login(_: Request) -> Response:
-        return start_login("setup")
+        # The app page's sign-in without a note (old links and bookmarks).
+        return start_login("request")
 
     @mcp.custom_route("/admin/login", methods=["GET"])
     async def admin_login(_: Request) -> Response:
@@ -433,7 +411,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         code = request.query_params.get("code", "")
         if not saved_state or not code or not hmac.compare_digest(state, str(saved_state.get("s", ""))):
             return page("<p class=err>That sign-in link expired or didn't match. "
-                        "<a href='/setup/login'>Try again</a>.</p>", 400)
+                        "<a href='/'>Try again</a>.</p>", 400)
         other = signin.after.get(str(saved_state.get("n", "")))
         try:
             async with httpx.AsyncClient(timeout=15, transport=transport, follow_redirects=False) as http:
@@ -455,7 +433,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                 resp.delete_cookie(STATE_COOKIE, path="/setup")
                 return resp
             return page("<p class=err>Google sign-in didn't complete. "
-                        "<a href='/setup/login'>Try again</a>.</p>", 400)
+                        "<a href='/'>Try again</a>.</p>", 400)
         email = str(claims.get("email") or "").lower()
         good = (
             claims.get("iss") in GOOGLE_ISSUERS
@@ -468,79 +446,18 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             resp = await other(bool(good and email), email if good else "", saved_state)
             resp.delete_cookie(STATE_COOKIE, path="/setup")
             return resp
-        to_admin = saved_state.get("n") == "admin"
-        if to_admin:
-            if not good or not access.is_admin(email):
-                log.warning("Admin page refused an account that is not an admin")
-                resp = page("<p class=err>This Google account isn't an admin of this server.</p>", 403)
-                resp.delete_cookie(STATE_COOKIE, path="/setup")
-                return resp
-            resp = sign_in(RedirectResponse("/admin", status_code=303, headers=_HEADERS), email)
-            resp.delete_cookie(STATE_COOKIE, path="/setup")
-            log.info("An admin signed in to the admin page")
-            return resp
-        if not good or not await access.is_allowed(email):
-            log.warning("Setup page refused an account that is not on the allow-list")
-            resp = page("<p class=err>This Google account isn't on this server's list. "
-                        "<a href='/request'>Ask for access</a>, or ask the server's owner to add it.</p>", 403)
+        if saved_state.get("n") != "admin":
+            return page("<p class=err>That sign-in link expired or didn't match. "
+                        "<a href='/'>Try again</a>.</p>", 400)
+        if not good or not access.is_admin(email):
+            log.warning("Admin page refused an account that is not an admin")
+            resp = page("<p class=err>This Google account isn't an admin of this server. "
+                        "<a href='/'>Back</a></p>", 403)
             resp.delete_cookie(STATE_COOKIE, path="/setup")
             return resp
-        resp = sign_in(setup_redirect(), email)
+        resp = signin.remember(RedirectResponse("/admin", status_code=303, headers=_HEADERS), email)
         resp.delete_cookie(STATE_COOKIE, path="/setup")
-        return resp
-
-    @mcp.custom_route("/setup/key", methods=["POST"])
-    async def setup_save_key(request: Request) -> Response:
-        user = await current_user(request)
-        form = await read_form(request)
-        if user is None or form is None or not csrf_ok(request, user, form):
-            return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
-        device_key = form.get("device_key", "").strip()
-        problem = check_device_key_format(device_key)
-        if problem is None:
-            try:
-                name = await tenants.check_key(device_key)
-                # HYDROS answered for this key, so CoralVue counts it this quarter.
-                await tenants.usage.checked(str(user["email"]), device_key)
-            except HydrosError as exc:
-                problem = (
-                    "HYDROS didn't accept that key with this server's provider. Check that you picked "
-                    "this server's provider when you made the key, and that it wasn't revoked."
-                    if exc.status in (401, 403) else
-                    "Couldn't check the key with HYDROS just now. Try again in a minute."
-                )
-        if problem is None and not await tenants.room_for_new_key(str(user["email"]), access):
-            problem = (
-                f"This server has reached its limit of {settings.max_device_keys} saved device keys, "
-                "so it can't take a new one. Ask the server's owner."
-            )
-        if problem:
-            return page(f"<p class=err>{html.escape(problem)}</p><p><a href='/setup'>Back</a></p>", 400)
-        await tenants.usage.keep(str(user["email"]), await tenants.keys.get(str(user["email"])))
-        await tenants.keys.put(str(user["email"]), device_key, name)
-        log.info("A user saved a device key")
-        return setup_redirect(msg="saved")
-
-    @mcp.custom_route("/setup/key/delete", methods=["POST"])
-    async def setup_delete_key(request: Request) -> Response:
-        user = await current_user(request)
-        form = await read_form(request)
-        if user is None or form is None or not csrf_ok(request, user, form):
-            return page("<p class=err>Your session expired. <a href='/setup'>Start again</a>.</p>", 403)
-        await tenants.usage.keep(str(user["email"]), await tenants.keys.get(str(user["email"])))
-        await tenants.keys.delete(str(user["email"]))
-        log.info("A user deleted their device key")
-        return setup_redirect(msg="deleted")
-
-    @mcp.custom_route("/setup/logout", methods=["POST"])
-    async def setup_logout(request: Request) -> Response:
-        user = await current_user(request)
-        form = await read_form(request)
-        if user is None or form is None or not csrf_ok(request, user, form):
-            return setup_redirect()
-        resp = setup_redirect()
-        resp.delete_cookie(SESSION_COOKIE, path="/setup")
-        resp.delete_cookie(ADMIN_COOKIE, path="/admin")
+        log.info("An admin signed in to the admin page")
         return resp
 
     return signin

@@ -86,7 +86,7 @@ def test_one_sign_in_opens_both_tabs_for_an_admin():
         # And the other way: signing in on the admin page opens the setup tab too.
     with TestClient(app, base_url=BASE) as tc:
         admin_sign_in(tc, OWNER)
-        assert "Signed in as" in tc.get("/setup").text
+        assert "<div class=me><span>" + OWNER in tc.get("/").text
         # Sign out on either tab signs out of both.
         tc.post("/setup/logout", data={"csrf": csrf_of(tc.get("/setup").text)})
         assert "Sign in with Google" in tc.get("/admin").text
@@ -237,7 +237,9 @@ def test_replace_provider_key(as_user):
         assert "err=nodevice" in r.headers["location"] and used == []
         # They save one on the setup page, like everyone else (the admin sign-in opened that tab too).
         tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": DEVICE})
-        assert "Saved for Test Tank" in owner_row(tc.get("/admin").text)
+        page = tc.get("/admin").text
+        assert "Saved for Test Tank" in owner_row(page)
+        token = csrf_of(page)
         assert tc.post("/admin/provider", data={"csrf": token, "provider_key": "nope"}).status_code == 400
         r = tc.post("/admin/provider", data={"csrf": token, "provider_key": "hydros_provider_WRONG_TESTONLY"},
                     follow_redirects=False)

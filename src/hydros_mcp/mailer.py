@@ -21,8 +21,8 @@ What keeps it safe and quiet:
   and the note is never echoed. An admin's mail names the verified address
   and how many others wait, nothing more.
 - Each mail is sent once, when something happens (a new request, the owner's
-  Approve or Decline, a key nearing its unused date, a key switched off). A
-  repeat visit to the request page sends nothing.
+  Approve or Decline, a key nearing its unused date, a key switched off).
+  Asking again sends nothing.
 - A failed send never stops the request or the approval; it is logged and the
   page carries on.
 - The log line names the kind of mail and whether it went, never the address,
@@ -70,7 +70,7 @@ def plain_address(value: str | None) -> str:
 
 
 def _footer(site: str) -> str:
-    return f"\n\nHydros MCP\n{site}\nYou're getting this because you asked for access at {site}/request.\n"
+    return f"\n\nHydros MCP\n{site}\nYou're getting this because you asked for access at {site}.\n"
 
 
 def received_text(site: str) -> tuple[str, str]:
@@ -79,7 +79,7 @@ def received_text(site: str) -> tuple[str, str]:
         "Hi,\n\n"
         "Thanks for asking to use Hydros MCP. Your request is in, and you'll get another "
         "email when it's been looked at.\n\n"
-        f"To check on it before then, open {site}/request and press the button again."
+        f"To check on it before then, open {site} any time: it shows where your request stands."
         + _footer(site),
     )
 
@@ -93,10 +93,11 @@ def approved_mail(settings: Settings, email: str) -> tuple[str, str, str]:
     Pictures first, few words, one column that fits a phone. The words on
     buttons and the HYDROS app pictures come from the guide (the quoted
     constants and `SHOTS`), so `QUOTED` in the guide keeps the mail right too.
+    Every link leads to the one app page at the site's root.
     Only the server's own addresses and the address Google verified go in;
     nothing a visitor typed.
     """
-    from . import guide_page as g  # the guide imports the pages; keep this module light
+    from . import app_page as ap, guide_page as g  # they import the pages; keep this module light
 
     site = settings.site
     name = " ".join((settings.provider_name or "").split())[:60]
@@ -122,23 +123,23 @@ def approved_mail(settings: Settings, email: str) -> tuple[str, str, str]:
         f"   {pick}, any name. Permissions: {access}",
         "   Press Issue Key and copy the key.",
         "",
-        f"2. Save it at {site}/setup",
-        f"   {g.SIGN_IN_BUTTON} as {email}, paste the key, press {g.SAVE_BUTTON}.",
-        f"   You'll see: {g.SAVED_NOTE}",
+        f"2. Save it at {site}/",
+        f"   {ap.SIGN_IN_BUTTON} as {email}, paste the key, press {ap.SAVE_BUTTON}.",
+        f"   You'll see: {ap.SAVED_NOTE}",
         "",
         "3. Add the connector in your assistant",
         f"   Name: Hydros   Address: {connector}",
         "   Sign in with the same Google account and allow it.",
-        f"   Where each assistant keeps this: {site}{g.GUIDE_PATH}#connect",
+        f"   Where each assistant keeps this: {site}/?step=connect",
         "",
         "4. Ask it something",
         "   \"What is my tank's temperature right now, in Fahrenheit?\"",
         "",
-        f"The full guide: {site}{g.GUIDE_PATH}",
+        f"Every step, with pictures: {site}/",
     ]) + _footer(site)
 
     return APPROVED_SUBJECT, text, _approved_html(
-        site, email, path, pick, access, [g.SHOTS[k] for k in shots], connector, g)
+        site, email, path, pick, access, [g.SHOTS[k] for k in shots], connector, ap)
 
 
 # Colours from the pages' light theme; mail clients ignore style sheets, so
@@ -153,7 +154,7 @@ _OK_SOFT = "#e3f4ea"
 _FONT = "-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"
 
 
-def _approved_html(site, email, path, pick, access, shots, connector, g) -> str:
+def _approved_html(site, email, path, pick, access, shots, connector, ap) -> str:
     esc = html.escape
     s = esc(site, quote=True)
 
@@ -197,14 +198,14 @@ def _approved_html(site, email, path, pick, access, shots, connector, g) -> str:
            + line(f"Press {chip('Issue Key')} and copy the key.")
            + "".join(picture(shot) for shot in shots))
 
-    button = (f"<a href='{s}/setup' style='display:block;background:{_ACCENT};color:#fff;"
+    button = (f"<a href='{s}/' style='display:block;background:{_ACCENT};color:#fff;"
               f"text-decoration:none;font-weight:700;font-size:17px;text-align:center;"
-              f"padding:14px 18px;border-radius:10px;margin:14px 0 0'>Open the setup page</a>")
+              f"padding:14px 18px;border-radius:10px;margin:14px 0 0'>Open Hydros MCP</a>")
     save = (button
-            + line(chip(g.SIGN_IN_BUTTON) + arrow + chip("paste key") + arrow + chip(g.SAVE_BUTTON))
+            + line(chip(ap.SIGN_IN_BUTTON) + arrow + chip("paste key") + arrow + chip(ap.SAVE_BUTTON))
             + line(f"Sign in as <b>{esc(email)}</b>.", muted=True)
             + f"<div style='background:{_OK_SOFT};color:{_OK};border-radius:10px;padding:10px 14px;"
-              f"margin:12px 0 0;font-size:15px'>&#10003; {esc(g.SAVED_NOTE)}</div>")
+              f"margin:12px 0 0;font-size:15px'>&#10003; {esc(ap.SAVED_NOTE)}</div>")
 
     connect = (
         line(f"Add a custom connector named {chip('Hydros')}")
@@ -212,7 +213,7 @@ def _approved_html(site, email, path, pick, access, shots, connector, g) -> str:
           f"font-family:Menlo,Consolas,monospace;font-size:15px;color:{_TEXT};word-break:break-all'>"
           f"{esc(connector)}</div>"
         + line("Sign in with the same Google account and allow it.", muted=True)
-        + line(f"<a href='{s}{g.GUIDE_PATH}#connect' style='color:{_ACCENT};font-weight:600'>"
+        + line(f"<a href='{s}/?step=connect' style='color:{_ACCENT};font-weight:600'>"
                "Where is that in my assistant?</a>"))
 
     bubble = ("display:inline-block;max-width:85%;padding:10px 14px;border-radius:16px;"
@@ -242,11 +243,11 @@ def _approved_html(site, email, path, pick, access, shots, connector, g) -> str:
         step(3, "Connect your assistant", connect),
         step(4, "Ask it something", ask),
         f"<tr><td style='padding:26px 20px 8px;text-align:center' align=center>"
-        f"<a href='{s}{g.GUIDE_PATH}' style='color:{_ACCENT};font-weight:600'>The full guide</a>"
+        f"<a href='{s}/' style='color:{_ACCENT};font-weight:600'>Every step, with pictures</a>"
         f"</td></tr>"
         f"<tr><td align=center style='padding:6px 20px 24px;text-align:center;color:{_MUTED};font-size:13px'>"
         f"You're getting this because you asked for access at "
-        f"<a href='{s}{g.REQUEST_PATH}' style='color:{_MUTED}'>{esc(site)}{g.REQUEST_PATH}</a>.</td></tr>"
+        f"<a href='{s}/' style='color:{_MUTED}'>{esc(site)}</a>.</td></tr>"
         f"</table></td></tr></table></body></html>",
     ])
 
@@ -276,7 +277,7 @@ def admin_text(site: str, who: str, waiting: int) -> tuple[str, str]:
 
 
 def _key_footer(site: str) -> str:
-    return f"\n\nHydros MCP\n{site}\nYou're getting this because you saved a HYDROS device key at {site}/setup.\n"
+    return f"\n\nHydros MCP\n{site}\nYou're getting this because you saved a HYDROS device key at {site}.\n"
 
 
 def key_warning_text(site: str, email: str, off_day: str, days: int) -> tuple[str, str]:
@@ -285,7 +286,7 @@ def key_warning_text(site: str, email: str, off_day: str, days: int) -> tuple[st
         "Hi,\n\n"
         f"Your HYDROS device key on Hydros MCP hasn't been used for a while. Keys that go {days} days "
         f"without use are switched off, and yours will be on {off_day}.\n\n"
-        f"To keep it on, open {site}/setup and sign in with this Google account ({email}). "
+        f"To keep it on, open {site} and sign in with this Google account ({email}). "
         "Using the connector from your assistant keeps it on too.\n\n"
         "If it does switch off, you can save a key again on the same page any time."
         + _key_footer(site),
@@ -298,7 +299,7 @@ def key_off_text(site: str, email: str, days: int) -> tuple[str, str]:
         "Hi,\n\n"
         f"Your HYDROS device key wasn't used for {days} days, so Hydros MCP deleted it. "
         "You still have access.\n\n"
-        f"To use it again, open {site}/setup, sign in with this Google account ({email}) "
+        f"To use it again, open {site}, sign in with this Google account ({email}) "
         "and save a device key."
         + _key_footer(site),
     )

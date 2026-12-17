@@ -76,8 +76,8 @@ class Settings:
     # HYDROS API credentials (secrets)
     provider_key: str | None
     # Local modes only (stdio, or AUTH_MODE=none on 127.0.0.1), which have no
-    # sign-in and no setup page. A server with Google sign-in never uses it:
-    # there every account, the owner's included, saves its own key at /setup.
+    # sign-in and no app page. A server with Google sign-in never uses it:
+    # there every account, the owner's included, saves its own key on the app page.
     device_key: str | None
     api_base: str = "https://api.coralvuehydros.com"
 
@@ -209,7 +209,7 @@ class Settings:
     def site(self) -> str:
         """The server's public address with no trailing slash, or "" when none is set.
 
-        Every address the server shows or hands out (the setup page, the
+        Every address the server shows or hands out (the app page, the
         connector address, the logo) is built from this, so moving to another
         domain is one change: the BASE_URL setting."""
         return (self.base_url or "").strip().rstrip("/")

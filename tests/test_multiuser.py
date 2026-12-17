@@ -98,7 +98,7 @@ async def test_owner_has_no_default_key(as_user):
     calls.clear()
     out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
     assert "No HYDROS device key is saved" in out["error"]
-    assert f"{BASE}/setup" in out["error"]
+    assert f"at {BASE}/," in out["error"]
     assert calls == []
 
 
@@ -106,7 +106,7 @@ async def test_friend_without_key_is_sent_to_setup_page(as_user):
     as_user["email"] = FRIEND
     out = await device_name(create_server(settings(), transport=httpx.MockTransport(net)))
     assert "No HYDROS device key is saved" in out["error"]
-    assert f"{BASE}/setup" in out["error"]
+    assert f"at {BASE}/," in out["error"]
 
 
 async def test_owner_emails_gives_no_key_only_default_admins(as_user):
@@ -146,7 +146,7 @@ def test_setup_page_full_flow(as_user):
 
         sign_in(tc, FRIEND)
         page = tc.get("/setup").text
-        assert FRIEND in page and "No device key is saved" in page
+        assert FRIEND in page and "No device key saved yet" in page
         token = csrf_of(page)
 
         # Wrong key: HYDROS refuses it, nothing is stored.
@@ -177,7 +177,7 @@ def test_setup_page_full_flow(as_user):
     with TestClient(app, base_url=BASE) as tc:
         sign_in(tc, OWNER)
         page = tc.get("/setup").text
-        assert "No device key is saved for your account yet" in page
+        assert "No device key saved yet" in page
         assert "default device key" not in page and "Secret Manager" not in page
         saved = tc.post("/setup/key", data={"csrf": csrf_of(page), "device_key": DEVICE}, follow_redirects=False)
         assert saved.status_code == 303
@@ -260,8 +260,11 @@ def test_setup_refuses_accounts_not_on_the_list():
     with TestClient(app, base_url=BASE) as tc:
         sign_in(tc, STRANGER)
         page = tc.get("/setup").text
-        assert "Sign in with Google" in page  # no session was given
+        # Signing in filed a request; there is no key box until someone approves it.
+        assert "Waiting for approval" in page and "name=device_key" not in page
         assert tc.post("/setup/key", data={"csrf": "x", "device_key": FRIEND_DEVICE}).status_code == 403
+        token = csrf_of(page)  # the sign-out button's token is no pass to save a key
+        assert tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE}).status_code == 403
 
 
 def test_setup_checks_google_token_claims():
@@ -271,7 +274,8 @@ def test_setup_checks_google_token_claims():
         state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
         google_codes["c-aud"] = fake_id_token(FRIEND, aud="someone-else")
         r = tc.get(f"/setup/callback?code=c-aud&state={state}", follow_redirects=False)
-        assert r.status_code == 403
+        assert r.status_code == 303 and r.headers["location"] == "/?r=failed"
+        assert "hydros_session=" not in r.headers.get("set-cookie", "")
         google_codes["c-state"] = fake_id_token(FRIEND)
         assert tc.get("/setup/callback?code=c-state&state=wrong").status_code == 400
 

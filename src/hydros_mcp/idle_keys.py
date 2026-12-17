@@ -2,30 +2,30 @@
 
 A saved device key that goes KEY_IDLE_DAYS (default 30) without being used is
 deleted from the server. The person stays on the allow-list: they can save a
-key again on the setup page any time. CoralVue bills a provider by the device
+key again on the app page any time. CoralVue bills a provider by the device
 keys that make a request in a quarter, so a key nobody uses is better gone.
 
 What counts as use, each of which starts the 30 days again:
 
 * a tool call with the key (the usage record's last use for that key),
-* saving the key on the setup page,
-* signing in to the setup page with that Google account ("keep it on"). The
+* saving the key on the app page,
+* signing in to the app page with that Google account ("keep it on"). The
   link in the warning email goes there, so only the person who saved the key
   can keep it on: a forwarded email gets anyone else only their own page.
 
 When mail is on (mailer.py), the person gets one email WARN_DAYS before the
-key is switched off, with the setup page link, and one when it is switched
+key is switched off, with a link to the app page, and one when it is switched
 off. With mail off, the key is switched off all the same.
 
 Nothing runs on a timer of its own. The check runs as the server is used: on
-each tool call for the caller's own key, on each visit to the setup page, and
+each tool call for the caller's own key, on each visit to the app page, and
 for everyone at most every few hours (`sweep`), started by any tool call or
 the admin page. A key past its date is switched off the moment anyone uses it,
 so a late check never leaves a key working past its date.
 
 What is kept, all inside records that are already encrypted: on the saved key
 record, when the warning was sent ("warnedAt") and when the person last kept
-it on from the setup page ("keptAt"); on the usage record, when a key was last
+it on from the app page ("keptAt"); on the usage record, when a key was last
 switched off ("switchedOffAt"). The usage record keeps the key's fingerprint
 for the quarter, as for any deleted key, so CoralVue's count stays right.
 """
@@ -157,7 +157,7 @@ class IdleKeys:
             await self.mailer.key_off(email, self.days)
 
     async def keep_on(self, email: str) -> str:
-        """The person signed in to the setup page: their key stays on for another
+        """The person signed in to the app page: their key stays on for another
         stretch, unless it is already past its date. Returns what `check` does."""
         if not self.on:
             return "ok"

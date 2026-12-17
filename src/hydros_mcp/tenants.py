@@ -1,7 +1,7 @@
 """Which HYDROS device key each signed-in person uses.
 
 A shared server reads several people's controllers. Each person signs in with
-Google and saves their own device key on the setup page (/setup); each person
+Google and saves their own device key on the server's page (/); each person
 chooses in the HYDROS app whether that key is read-only or has write access.
 Tools then call HYDROS with the server's provider key and the caller's device
 key, so one person can never read or change another's tank.
@@ -10,9 +10,9 @@ Device keys are stored in Firestore under a keyed hash of the email address
 (never the address itself), encrypted with a key derived from SERVER_SECRET.
 
 There is no default key on a shared server: every account, the owner's
-included, uses only the key it saved on the setup page, and HYDROS_DEVICE_KEY
+included, uses only the key it saved on the server's page, and HYDROS_DEVICE_KEY
 is ignored there. Local modes (stdio, AUTH_MODE=none on 127.0.0.1) have no
-sign-in and no setup page, so they read the one key from HYDROS_DEVICE_KEY.
+sign-in and no server page, so they read the one key from HYDROS_DEVICE_KEY.
 """
 
 from __future__ import annotations
@@ -171,12 +171,12 @@ class Tenants:
 
     @property
     def setup_url(self) -> str | None:
-        return f"{self.settings.site}/setup" if self.settings.site else None
+        return f"{self.settings.site}/" if self.settings.site else None
 
     async def device_key_for(self, email: str | None) -> tuple[str | None, str]:
         """(device key, where it came from: 'saved', 'local' or 'none').
 
-        A signed-in account only ever gets the key it saved on the setup page.
+        A signed-in account only ever gets the key it saved on the server's page.
         `email` is None only in a local mode, which uses HYDROS_DEVICE_KEY."""
         if email is None:
             local = self.settings.local_device_key
@@ -252,10 +252,10 @@ class Tenants:
             raise HydrosError(None, "HYDROS_DEVICE_KEY is not set. Without sign-in the server reads one "
                                     "controller, with the device key from that setting (see README, Running locally).")
         if not device_key:
-            where = f" at {self.setup_url}" if self.setup_url else " on the server's setup page"
+            where = f" at {self.setup_url}" if self.setup_url else " on the server's own page"
             raise HydrosError(
                 None,
-                "No HYDROS device key is saved for this account yet. Open the setup page"
+                "No HYDROS device key is saved for this account yet. Open the server's page"
                 f"{where}, sign in with the same Google account, and paste a device key "
                 "made in the HYDROS app (Read only is enough for reading)." + self._idle_note(),
             )

@@ -2,7 +2,8 @@
 
 These are the one-time steps for running your own copy on Google Cloud Run
 and adding it to Claude. If someone invited you to their server, you don't
-need any of this: open the setup guide on their server (`/guide`) instead.
+need any of this: open their server's address in a browser and sign in; the
+page walks you through the rest.
 
 1. [Get your HYDROS API keys](#1-get-your-hydros-api-keys)
 2. [Put the code on GitHub](#2-put-the-code-on-github)
@@ -24,7 +25,7 @@ The API needs two keys, sent together on every call.
 Keep both keys somewhere safe (a password manager). The provider key goes
 into Cloud Shell in step 3, straight into Google Secret Manager. The device
 key never goes to Cloud Shell: once the server is deployed you paste it on the
-server's own setup page ([Save your device key](#save-your-device-key)), the
+server's own page ([Save your device key](#save-your-device-key)), the
 same way anyone you invite later does. Never put either key in the repo, a
 GitHub issue or a chat.
 
@@ -98,7 +99,7 @@ even when usage stays in the free tier.
      `off`; see [Changing things on the controller](changing-things.md)).
    - Asks for your HYDROS provider key. What you type is hidden and goes
      straight into Secret Manager. It doesn't ask for a device key; you save
-     that on the setup page afterwards.
+     that on the server's page afterwards.
    - Generates a random server secret, which signs sign-in tokens and encrypts
      the stored sign-in state.
    - Deploys the service and prints your **connector URL**.
@@ -125,9 +126,9 @@ even when usage stays in the free tier.
       https://hydros-mcp-123456789012.us-west1.run.app/setup/callback
       ```
 
-      The first is for Claude's sign-in, the second for the setup page where
-      everyone saves their own key. If you made the client before the setup
-      page existed, open it and add the second one.
+      The first is for Claude's sign-in, the second for the server's own page
+      (where everyone asks for access and saves their own key). If you made the
+      client before that page existed, open it and add the second one.
 
    4. Copy the Client ID and Client secret into the script when it asks.
 
@@ -139,19 +140,21 @@ answers it with Google's own "404" page even when the server is fine.)
 ### Save your device key
 
 The server has no device key of its own. Every account, yours included, uses
-only the key it saved on the setup page:
+only the key it saved on the server's page:
 
 1. In the HYDROS app, make a device key for your provider (step 1).
-2. Open `https://…run.app/setup` and sign in with your Google account.
+2. Open `https://…run.app/` and sign in with your Google account. You're
+   on the list, so the page opens at the **Device key** step.
 3. Paste the key and press **Save key**. The server checks it with one read
    call, then stores it encrypted. It's never shown back.
 
 Until you do this, the tools answer that no device key is saved and point to
-the setup page. You can replace or delete your key there any time.
+that page. You can replace or delete your key there any time (**Change** next
+to the saved key).
 
 **Coming from an earlier version?** The server used to read the owner's
 device key from a `hydros-device-key` secret. It doesn't any more: after you
-deploy this version, save your key on the setup page as above, then re-run
+deploy this version, save your key as above, then re-run
 `bash deploy/setup.sh` (same answers, `n` when it asks to replace a secret).
 That takes the old setting off the service and offers to delete the old
 secret. Or do just those two things yourself:
@@ -197,7 +200,7 @@ your own fork.
 
 **Changing settings later:** use the [admin page](sharing.md#the-admin-page) at
 `https://…run.app/admin` to add or remove people and to replace the provider
-key, and the setup page at `https://…run.app/setup` to replace your own
+key, and the **My setup** tab at `https://…run.app/` to replace your own
 device key. Re-running `bash deploy/setup.sh` (answer `y` when it asks to
 replace a secret) still works, and is the way to replace the Google client
 secret. The server secret has its own steps:
@@ -275,7 +278,7 @@ two weeks."*
 
 **Other assistants.** ChatGPT, Gemini, Grok, Perplexity, Mistral, Copilot
 Studio, Cursor and VS Code connect the same way: give them the same address
-and sign in with Google. Your server's setup guide (`/guide`, step 4) says
+and sign in with Google. Your server's page (the **Connect** step) says
 where each one keeps its "add a connector" screen. Only Claude has been tried
 from start to finish so far. An assistant that isn't on the built-in list
 needs its return address in `EXTRA_REDIRECT_URIS`

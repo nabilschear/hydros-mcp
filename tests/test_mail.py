@@ -14,7 +14,6 @@ from starlette.testclient import TestClient
 from hydros_mcp import mailer as mailer_mod
 from hydros_mcp import request_page
 from hydros_mcp.config import Settings
-from hydros_mcp.guide_page import guide_body
 from hydros_mcp.mailer import Mailer
 from hydros_mcp.server import create_server
 
@@ -76,7 +75,7 @@ def test_mail_is_off_unless_both_settings_are_good(over, outbox, google_says):
     _, app = build(**over)
     with TestClient(app, base_url=BASE) as tc:
         assert ask(tc, STRANGER, "from the reef club") == "sent"
-        assert "No email will come" in tc.get("/request?r=sent").text
+        assert "get an email" not in tc.get("/request?r=sent").text
         page = admin_page(tc)
         r = tc.post("/admin/requests/approve", data={"csrf": csrf_of(page), "email": STRANGER},
                     follow_redirects=False)
@@ -107,7 +106,7 @@ def test_asking_sends_one_received_email_to_the_verified_address(outbox, google_
         # Asking again sends nothing more.
         assert ask(tc, STRANGER, "again") == "waiting"
         assert "You'll get an email" in tc.get("/request?r=sent").text
-        assert "You'll get an email" in tc.get("/request?r=waiting").text
+        assert "You'll get an email" in tc.get("/").text  # the waiting step, on a later visit
     assert sorted(m["To"] for m in outbox) == [OWNER, STRANGER]
     msg = next(m for m in outbox if m["To"] == STRANGER)
     assert msg["To"] == STRANGER
@@ -117,7 +116,7 @@ def test_asking_sends_one_received_email_to_the_verified_address(outbox, google_
     assert msg["Auto-Submitted"] == "auto-generated"
     assert msg["Bcc"] is None and msg["Cc"] is None
     body = text_of(msg)
-    assert f"{BASE}/request" in body
+    assert f"open {BASE} any time" in body and f"{BASE}/request" not in body
     # The note is a stranger's text and never goes into a mail.
     assert "Dana" not in body and "evil" not in body
 
@@ -139,14 +138,15 @@ def test_approve_sends_the_guide_link(outbox, google_says):
                     follow_redirects=False)
         assert r.headers["location"] == "/admin?msg=approved&mail=sent"
         assert "We emailed them." in tc.get(r.headers["location"]).text
-        guide = tc.get("/guide").text
-        assert "No email comes" not in guide and "get an email" in guide
     assert len(outbox) == 1 and outbox[0]["To"] == STRANGER
     assert outbox[0]["Subject"] == "You're in: Hydros MCP"
     body = text_of(outbox[0])
-    assert f"{BASE}/guide" in body and STRANGER in body
-    # The steps are in the mail itself, as text and laid out in HTML.
-    assert f"{BASE}/setup" in body and f"{BASE}/mcp" in body and "Issue Key" in body
+    assert f"{BASE}/?step=connect" in body and STRANGER in body
+    # The steps are in the mail itself, as text and laid out in HTML, and
+    # every link leads to the one app page, not to the old addresses.
+    assert f"{BASE}/mcp" in body and "Issue Key" in body
+    for old in ("/setup", "/guide", "/request"):
+        assert f"{BASE}{old}" not in body
     page = outbox[0].get_body(("html",)).get_content()
     assert "Issue Key" in page and f"{BASE}/mcp" in page and f"{BASE}/guide-" not in page
     assert f"src='{BASE}/guide/app-menu.png'" in page
@@ -218,8 +218,11 @@ def test_a_failed_send_never_breaks_the_page_and_logs_no_details(monkeypatch, ca
     # received, the admin's notice, approved
     assert len(lines) == 3 and all(r.fields["result"] == "failed" for r in lines)
     assert {r.fields["reason"] for r in lines} == {type(error).__name__}
+    # The server's own lines (the test client logs the fake sign-in's addresses).
+    ours = "\n".join(f"{r.getMessage()} {getattr(r, 'fields', '')} {r.exc_text or ''}" for r in caplog.records
+                      if r.name.startswith("hydros_mcp"))
     for secret in (SENDER, STRANGER, OWNER, PASSWORD, "abcdefghijklmnop", "not accepted"):
-        assert secret not in caplog.text
+        assert secret not in ours
 
 
 def test_a_sent_mail_logs_its_kind_and_nothing_else(outbox, caplog):
@@ -280,15 +283,19 @@ def test_the_host_cant_be_changed_by_a_setting():
 
 # ------------------------------------------------------------ the guide
 
-def test_guide_says_email_comes_only_when_mail_is_on():
-    off = guide_body(settings())
-    on = guide_body(mail_settings(), mail_on=True)
-    assert "No email comes" in off and "No email comes" not in on
-    assert "get an email" in on and request_page.SENT in on
+def test_the_app_page_says_email_comes_only_when_mail_is_on(google_says):
+    for over, mail in (({}, True), ({"mail_from": "", "mail_app_password": None}, False)):
+        _, app = build(**over)
+        with TestClient(app, base_url=BASE) as tc:
+            assert ask(tc, STRANGER) == "sent"
+            sent, later = tc.get("/?r=sent").text, tc.get("/").text
+        assert request_page.SENT in sent and request_page.WAITING in later
+        assert ("You'll get an email" in sent) == mail and ("You'll get an email" in later) == mail
+        assert ("Come back any time" in later) == (not mail)
 
 
 def test_approved_mail_quotes_the_setup_page_and_escapes_what_it_shows():
-    from hydros_mcp.guide_page import SAVE_BUTTON, SAVED_NOTE, SIGN_IN_BUTTON
+    from hydros_mcp.app_page import SAVE_BUTTON, SAVED_NOTE, SIGN_IN_BUTTON
     from hydros_mcp.mailer import approved_mail
 
     subject, text, page = approved_mail(mail_settings(), "dana+<b>@example.com")

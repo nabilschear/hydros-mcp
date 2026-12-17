@@ -32,6 +32,7 @@ from starlette.responses import JSONResponse
 from . import analysis, logs
 from .access import AccessRequests, AccessList, ProviderKeyStore, UsageLog
 from .admin_page import add_admin_routes
+from .app_page import add_app_routes
 from .auth import build_admin_storage, build_auth, build_base_store, build_device_key_storage, build_storage
 from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
 from .config import MCP_PATH, Settings
@@ -237,7 +238,7 @@ def create_server(
     if signed_in:
         if settings.device_key:
             log.warning("HYDROS_DEVICE_KEY is set but is not used when Google sign-in is on: every "
-                        "account saves its own device key on the setup page. Remove it from the service.")
+                        "account saves its own device key on the server's page. Remove it from the service.")
         base = build_base_store(settings)
         storage = build_storage(settings, base)
         if settings.previous_secret:
@@ -287,7 +288,8 @@ def create_server(
         add_admin_routes(mcp, tenants, access, requests, mailer)
         add_request_routes(mcp, settings, access, requests, signin, mailer)
         add_public_routes(mcp, settings)
-        add_guide_routes(mcp, settings, mail_on=mailer.on)
+        add_guide_routes(mcp, settings)
+        add_app_routes(mcp, tenants, access, requests, signin, mailer)
 
     async def call(fn, *args, **kwargs) -> Any:
         """Run one tool's work, log how it went and turn any failure into a plain answer.
@@ -754,7 +756,7 @@ _KNOWN_READ_ONLY = (
     "This device key is read-only, so nothing was sent: HYDROS refused an earlier change from it for "
     "that reason, and a key's access never changes. To allow changes, the person creates a "
     "new device key with write access in the HYDROS app (their controller, Device Properties, Manage "
-    "API Keys), saves it on this server's setup page in place of the old one, then revokes the old key "
+    "API Keys), saves it on this server's page in place of the old one, then revokes the old key "
     "in the app. Tell them that; do not try another way."
 )
 

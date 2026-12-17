@@ -52,8 +52,8 @@ switch the mode. The full list is in [Tools](docs/reference.md#tools).
 
 ## Set it up
 
-**Invited to someone else's server?** You don't need any of this. Open the
-setup guide on their server (its address ending in `/guide`).
+**Invited to someone else's server?** You don't need any of this. Open their
+server's address in a browser and sign in: the page walks you through it.
 
 To run your own, follow [Setting up your own server](docs/setup.md):
 

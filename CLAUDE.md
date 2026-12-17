@@ -12,13 +12,14 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/auth.py`: Google sign-in with an email allow-list, encrypted Firestore storage
 - `src/hydros_mcp/clients.py`: which assistants may finish a sign-in: each known assistant's return address, the person's own computer, and what `EXTRA_REDIRECT_URIS` adds
 - `src/hydros_mcp/tenants.py`: which device key each signed-in user gets (only the one they saved); per-user encrypted key store
-- `src/hydros_mcp/setup_page.py`: the /setup page where each user, the owner included, saves or deletes their own device key
-- `src/hydros_mcp/public_pages.py`: public home page (/) and privacy policy (/privacy) for Google's Branding page; keep the policy in step with what the code stores
-- `src/hydros_mcp/guide_page.py`: the public setup guide (/guide) for invited people, linked from the home page; its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the setup page's buttons and messages, so keep it in step with `setup_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. Pictures and sketches carry alt text and no caption. The setup page, add-the-connector and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of an assistant's own screen. Step 4's table (`CONNECT`) says where each assistant keeps its "add a connector" screen; the setup page sketches use the quoted words, so `QUOTED` catches a change
+- `src/hydros_mcp/app_page.py`: the one app page at `/`. Signed out it is the public home page with **Ask for access**; signed in it is a wizard (`STEPS`: ask, approval, device key, connect, try) that opens at the person's own step, with the guide's pictures inside each step; admins also see the **Admin** tab. Saving and deleting a device key (`/setup/key`, `/setup/key/delete`) and sign-out live here; `/setup` only redirects to `/`
+- `src/hydros_mcp/setup_page.py`: the shared sign-in (`SignIn`: Google sign-in, the 30-day session cookie on path `/`, CSRF), the admin cookie, `tabs`, `render` and the pages' CSS, `read_form`
+- `src/hydros_mcp/public_pages.py`: privacy policy (/privacy) and words shared with the app page's signed-out home view (Google's Branding page links both); keep the policy in step with what the code stores
+- `src/hydros_mcp/guide_page.py`: the guide's pieces that `app_page.py` puts inside its steps (pictures, the connect table, sketches, things to try); `/guide` only redirects to `/`. Its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the app page's buttons and messages, so keep it in step with `app_page.py`. Its device key step shows pictures of the HYDROS app (`SHOTS`: `static/guide-app-*.png`, served at /guide/app-*.png); a picture shows only the app's own labels, never a device name, serial number, reading or key. Pictures and sketches carry alt text and no caption. The add-the-connector and first question steps show sketches drawn in the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box, and never a copy of an assistant's own screen. The Connect step's table (`CONNECT`) says where each assistant keeps its "add a connector" screen; `QUOTED` checks that the words the pieces quote are still in the code
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
-- `src/hydros_mcp/request_page.py`: the public /request page, where someone not on the list asks for access by signing in with Google; it borrows the setup page's sign-in (`SignIn` in `setup_page.py`) and files the request in `AccessRequests`
+- `src/hydros_mcp/request_page.py`: asking for access: the **Ask for access** button on the app page posts to `/request/login`, and the sign-in callback files the request in `AccessRequests` and signs the person in so the app page shows where it stands; `/request` only redirects to `/`
 - `src/hydros_mcp/mailer.py`: the optional emails to people who ask for access (received, approved, declined), sent through Gmail; off unless `MAIL_FROM` and `MAIL_APP_PASSWORD` are set
-- `src/hydros_mcp/idle_keys.py`: switches off saved device keys that go `KEY_IDLE_DAYS` (30) without use: a warning mail 5 days before, the setup page sign-in that keeps a key on, and the sweep that checks everyone (at most every 6 hours, started by a tool call or the admin page; no timer of its own)
+- `src/hydros_mcp/idle_keys.py`: switches off saved device keys that go `KEY_IDLE_DAYS` (30) without use: a warning mail 5 days before, the app page sign-in that keeps a key on, and the sweep that checks everyone (at most every 6 hours, started by a tool call or the admin page; no timer of its own)
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, requests for access, replacement provider key, last-used times and which keys were used each quarter (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
@@ -27,14 +28,15 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_server.py`: offline tests against a fake HYDROS API (the fake lives here)
 - `tests/test_history_data.py`: history tool tests (big queries cut up, hourly repeats, renamed series, the event log)
 - `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
-- `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
+- `tests/test_multiuser.py`: shared-server tests (per-user keys, saving a key, sign-in checks)
 - `tests/test_admin.py`: admin page tests
 - `tests/test_mail.py`: the access emails (off by default, only to verified addresses, Gmail over checked TLS, failures logged without details)
 - `tests/test_idle_keys.py`: keys that go unused (warning once, switch-off, what keeps a key on, use still counted for the quarter)
-- `tests/test_requests.py`: request page tests (only a Google-verified address can ask, the limits, approve and decline on the admin page, what is stored and logged)
+- `tests/test_requests.py`: asking for access (only a Google-verified address can ask, the limits, approve and decline on the admin page, what is stored and logged)
 - `tests/test_public_pages.py`: home and privacy page tests
 - `tests/test_clients.py`: sign-in return addresses (every known assistant gets through with what it sends, strangers and look-alikes don't, a loose extra address stops the server)
-- `tests/test_guide_page.py`: setup guide tests (addresses from BASE_URL, that the words it quotes are still in the code, and the pictures)
+- `tests/test_app_page.py`: the app page (public home, each wizard step, staying signed in, the Admin tab only for admins, saving and deleting a key, phone layout)
+- `tests/test_guide_page.py`: guide piece tests (addresses from BASE_URL, that the words it quotes are still in the code, and the pictures)
 - `tests/test_logs.py`: what gets logged, and what must not be
 - `tests/test_write_guard.py`: the limit on changes and the record of each one
 - `tests/test_key_access.py`: the key decides read or write; what the server learns about it and shows
@@ -85,7 +87,7 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     not registered when `WRITE_TOOLS=off`. Every other tool keeps
     `annotations=READ_ONLY` and must never reach a write call; the test
     `test_no_write_endpoints_called` must keep passing.
-  - Nothing outside a write tool writes: not the setup page, the admin page,
+  - Nothing outside a write tool writes: not the app page, the admin page,
     key checks or startup.
   - The device key decides read or write; the server has no switch of its
     own. No HYDROS read call reports a key's access, so the server learns it
@@ -100,8 +102,8 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     tool must do the same.
   - If what the server can change on a controller changes, update
     `docs/changing-things.md`, the tools tables in `docs/reference.md`, the home and privacy pages
-    (`public_pages.py`, with `POLICY_UPDATED`), the setup page note and the
-    setup guide (`_changes_section` in `guide_page.py`).
+    (`public_pages.py`, with `POLICY_UPDATED`), the app page's notes and the
+    guide pieces (`changes_section` in `guide_page.py`).
 - **Public repo.** Never commit keys, project IDs, project numbers, email
   addresses, Cloud Run URLs or real tank data. Config comes only from
   environment variables (Secret Manager on Cloud Run, `.env` locally, which is
@@ -132,7 +134,7 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     through `_fetch` in `server.py`, which asks for every known spelling.
   - The event log holds schedule steps, boots and resets. Alerts are not
     logged anywhere; only the live state has them.
-- **Users' device keys** are never returned by a tool or the setup page, never
+- **Users' device keys** are never returned by a tool or the app page, never
   logged, and only stored through `DeviceKeyStore` (encrypted, keyed by a hash
   of the email). A tool must only ever use the signed-in caller's own key, so
   a write can only reach the caller's own controller.
@@ -140,14 +142,14 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   provider by the device keys that make a request in a quarter, so `UsageLog`
   in `access.py` notes each key's use as `key_print(key)`, a short hash kept
   only inside the encrypted usage record, never the key. `Tenants.client_for`
-  notes a tool's use and the setup page notes its check of a new key. Call
+  notes a tool's use and the app page notes its check of a new key. Call
   `UsageLog.keep` before a saved key is replaced or deleted and pass the saved
   record to `UsageLog.forget`, so a key that is gone still counts for its
   quarter. The fingerprint is not derived from `SERVER_SECRET`, so replacing
   the secret doesn't change it. If what is kept changes, update the privacy
   page and `docs/security.md`.
 - **No default device key.** With Google sign-in on, every account, the
-  owner's and admins' included, uses only the key it saved at `/setup`.
+  owner's and admins' included, uses only the key it saved on the app page.
   `HYDROS_DEVICE_KEY` is read only in the local modes (stdio, `AUTH_MODE=none`),
   through `Settings.local_device_key`; `deploy/setup.sh` must not ask for a
   device key or map one onto the service.
@@ -175,7 +177,7 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   its saved record (`savedAt`, `keptAt`, `warnedAt`) and the usage record's
   last use of that key; switching off calls `UsageLog.keep` before the
   delete, so the key still counts for its quarter. Only a signed-in visit to
-  the caller's own setup page keeps a key on, never a link token. No timer or
+  the caller's own app page keeps a key on, never a link token. No timer or
   Cloud Scheduler job: the check runs on use and in `sweep`.
 - **Records that expire carry `expireAt`.** `firestore_store` in `auth.py`
   writes the expiry as a Firestore timestamp (`EXPIRY_FIELD`) on every record
@@ -194,10 +196,10 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   stays `strict`: an unreadable record is an error there, never "nothing
   saved".
 - **A request for access lets nobody in.** Only an admin's Approve (or Add)
-  on the admin page changes the allow-list; the request page must never
+  on the admin page changes the allow-list; the app page and `request_page.py` must never
   call `AccessList.add`. A request is filed only from the sign-in callback,
   with the address Google verified, never from a form field or a query
-  string. What the request page says comes from the fixed codes in
+  string. What the app page says about a request comes from the fixed codes in
   `OUTCOMES`, the note goes through `clean_note` and is escaped where it is
   shown, and the caps in `access.py` (`MAX_PENDING`, `NEW_PER_HOUR`,
   `MAX_NOTE`, the 30 and 90 days) stay in step with the privacy page and
@@ -220,8 +222,8 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   "failed" or "off", and the `mail` log line holds the kind, the result and
   an error class name only. The app password and the addresses never go in
   the repo or a log. If what is mailed changes, update the privacy page
-  (`POLICY_UPDATED`), `docs/sharing.md` and the request page and guide
-  wording (`OUTCOMES_WITH_MAIL`, `guide_body`).
+  (`POLICY_UPDATED`), `docs/sharing.md` and the app page
+  wording (`OUTCOMES_WITH_MAIL`).
 - **The sign-in's return addresses are a closed list.** A sign-in code goes
   only to an address in `clients.py` (`KNOWN`, `THIS_COMPUTER`) or one the
   owner set in `EXTRA_REDIRECT_URIS`; never pass `None` (which accepts any

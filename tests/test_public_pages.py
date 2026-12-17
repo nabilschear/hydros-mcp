@@ -1,4 +1,5 @@
-"""The public home page (/) and privacy policy (/privacy) that Google's Branding page links to."""
+"""The public home page (/, the app page signed out) and privacy policy (/privacy) that
+Google's Branding page links to."""
 
 from __future__ import annotations
 
@@ -32,20 +33,20 @@ def test_home_and_privacy_are_public_with_security_headers():
 def test_home_page_links_privacy_setup_and_source():
     with TestClient(app_for(), base_url=BASE) as tc:
         page = tc.get("/").text
-    assert "read-only" in page
-    assert "href='/privacy'" in page and "href='/setup'" in page
+    assert "Read only" in page and "Sign in with Google" in page
+    assert "href='/privacy'" in page
     assert f"href='{DEFAULT_SOURCE_URL}'" in page
 
 
 def test_pages_say_what_the_server_can_change():
     with TestClient(app_for(), base_url=BASE) as tc:
         home, privacy = tc.get("/").text, tc.get("/privacy").text
-    assert "write access" in home and "override an output" in home
+    assert "write-access key" in home and "override an output" in home
     assert "What the server reads and changes" in privacy and "switch the operating mode" in privacy
     assert "never makes a change on its own" in privacy
     with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
         home, privacy = tc.get("/").text, tc.get("/privacy").text
-    assert "It can't change outputs, modes or settings" in home and "write access" not in home
+    assert "It can't change outputs, modes or settings" in home and "write-access" not in home
     assert "The server never changes anything on your controller." in privacy
     assert "write access" not in privacy
 
@@ -56,11 +57,11 @@ def test_setup_page_explains_key_access():
     with TestClient(app_for(), base_url=BASE) as tc:
         sign_in(tc, FRIEND)
         page = tc.get("/setup").text
-    assert "Read only</b> is the safe choice" in page and "write access" in page
+    assert "The safe pick" in page and "<b>Read &amp; write</b>" in page and "write access" in page
     with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
         sign_in(tc, FRIEND)
         page = tc.get("/setup").text
-    assert "is all this server uses" in page and "write access" not in page
+    assert "That's all this server uses" in page and "Read &amp; write" not in page
 
 
 def test_privacy_page_covers_what_is_kept_and_how_to_delete_it():
@@ -156,10 +157,10 @@ def test_every_page_shows_the_logo_and_a_tab_icon():
             assert f"src='{other}" not in page and f'src="{other}' not in page, path
 
     with TestClient(app_for(), base_url=BASE) as tc:
-        for path in ("/", "/privacy", "/setup"):
+        for path in ("/", "/privacy"):
             check(tc.get(path, follow_redirects=False), path)
         sign_in(tc, FRIEND)
-        check(tc.get("/setup"), "/setup signed in")
+        check(tc.get("/"), "/ signed in")
     with TestClient(app_for(), base_url=BASE) as tc:
         admin_sign_in(tc, OWNER)
         check(tc.get("/admin"), "/admin")
@@ -209,10 +210,9 @@ def test_contact_address_comes_from_the_environment(monkeypatch):
 def test_pages_speak_of_your_assistant_and_say_who_gets_the_answers():
     for over in ({}, {"write_tools": False}):
         with TestClient(app_for(**over), base_url=BASE) as tc:
-            home, privacy, asking = tc.get("/").text, tc.get("/privacy").text, tc.get("/request").text
-        assert "an AI assistant (Claude, ChatGPT, Gemini and others)" in home
-        assert "your assistant" in home and "your assistant" in privacy
-        assert "with an AI assistant?" in asking and "Claude" not in asking
+            home, privacy = tc.get("/").text, tc.get("/privacy").text
+        assert "Claude, ChatGPT, Gemini and others can read your HYDROS controller" in home
+        assert "your AI assistant" in home and "your assistant" in privacy
         # Whichever assistant someone connects, its maker receives what the server answers.
         assert "<b>The company behind your assistant</b>" in privacy
         for maker in ("Anthropic for Claude", "OpenAI for ChatGPT", "Google for Gemini"):

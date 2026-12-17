@@ -189,23 +189,26 @@ async def test_a_tool_call_with_a_key_past_its_date_is_refused():
 
 def test_the_mails_name_the_date_and_the_setup_link_and_never_a_key():
     subject, body = key_warning_text(BASE, FRIEND, "Jan 31", 30)
-    assert "Jan 31" in subject and f"{BASE}/setup" in body and FRIEND in body and "30 days" in body
+    assert "Jan 31" in subject and f"open {BASE} and" in body and FRIEND in body and "30 days" in body
+    assert f"{BASE}/setup" not in body  # the app page is at the root now
     subject, body = key_off_text(BASE, FRIEND, 30)
-    assert "switched off" in subject and f"{BASE}/setup" in body and "still have access" in body
+    assert "switched off" in subject and f"open {BASE}," in body and "still have access" in body
     assert day_text(at(2027, 1, 31), "America/Los_Angeles") == "Jan 31"
 
 
-def test_setup_page_keeps_the_key_on_and_says_until_when(monkeypatch):
+def test_app_page_keeps_the_key_on_and_says_until_when(monkeypatch):
     sent: list = []
     monkeypatch.setattr(Mailer, "_send_now", lambda self, msg: sent.append(msg))
     mcp = create_server(settings(), transport=httpx.MockTransport(net))
     app = mcp.http_app(path="/mcp", stateless_http=True)
     with TestClient(app, base_url=BASE) as tc:
         sign_in(tc, FRIEND)
-        token = csrf_of(tc.get("/setup").text)
+        token = csrf_of(tc.get("/").text)
         tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE}, follow_redirects=False)
-        page = tc.get("/setup").text
-        assert "30 days without use are switched off" in page and "stays on until" in page
+        page = tc.get("/?step=key").text
+        assert "unused for 30 days switch off" in page and "Stays on until" in page
+        # The same note sits beside the saved key on the connect step.
+        assert "Stays on until" in tc.get("/").text
         off = day_text(time.time() + 30 * DAY)
         assert off in page
         assert FRIEND_DEVICE not in page and sent == []

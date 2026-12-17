@@ -46,7 +46,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | Variable | Default | Meaning |
 |---|---|---|
 | `HYDROS_PROVIDER_KEY` | | The provider key (Secret Manager on Cloud Run) |
-| `HYDROS_DEVICE_KEY` | | Local runs only (`stdio`, or `AUTH_MODE=none`): the one controller's device key. Ignored when Google sign-in is on, where everyone saves their own key at `/setup` |
+| `HYDROS_DEVICE_KEY` | | Local runs only (`stdio`, or `AUTH_MODE=none`): the one controller's device key. Ignored when Google sign-in is on, where everyone saves their own key on the server's page |
 | `HYDROS_API_BASE` | `https://api.coralvuehydros.com` | Must be https on coralvuehydros.com |
 | `MCP_TRANSPORT` | `http` | `http` or `stdio` |
 | `HOST`, `PORT` | `0.0.0.0`, `8080` | Where to listen |
@@ -56,7 +56,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `WRITE_LIMIT_PER_HOUR` | `30` | The same, per hour |
 | `MAX_DEVICE_KEYS` | `20` | The most device keys the server holds, one per person; `0` for no cap |
 | `KEY_IDLE_DAYS` | `30` | A saved device key that goes this many days without use is deleted, with a warning email 5 days before when mail is on; `0` keeps keys until deleted ([Sharing](sharing.md#keys-that-go-unused)) |
-| `BASE_URL` | | The public https URL, used for sign-in redirects and for every address the server shows (the setup guide's included). Moving to another domain means changing this and the redirect URIs on the Google OAuth client |
+| `BASE_URL` | | The public https URL, used for sign-in redirects and for every address the server shows (the app page's included). Moving to another domain means changing this and the redirect URIs on the Google OAuth client |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
 | `ADMIN_EMAILS` | `OWNER_EMAILS` | Accounts that may open `/admin`. Always allowed in, and can't be removed from the page |
@@ -73,7 +73,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `MAIL_APP_PASSWORD` | | A Google app password for `MAIL_FROM` (secret: Secret Manager). Sent only to smtp.gmail.com over TLS |
 | `MAIL_FROM_NAME` | `Hydros MCP` | The name shown beside `MAIL_FROM` |
 | `EXTRA_REDIRECT_URIS` | | More assistants that may finish a sign-in, on top of the built-in list (`src/hydros_mcp/clients.py`: Claude, ChatGPT, Gemini, Mistral, Perplexity, Grok, Copilot Studio, Cursor, VS Code, and tools on your own computer). Each entry is an assistant's return address (its OAuth redirect URI) as a full https address, separated by commas; a `*` may stand only in the path, after some fixed text. Whoever controls an address here can receive a person's sign-in, so add only an address the assistant's maker documents. Anything looser stops the server ([Security](security.md)) |
-| `PROVIDER_NAME` | `HYDROS MCP` | The provider name people see in the HYDROS app when they make a device key for this server. Only shown on the setup guide (`/guide`). The default is this project's own listing, so with your own provider key set it to your provider's name; set to nothing, the guide says "this server's provider" |
+| `PROVIDER_NAME` | `HYDROS MCP` | The provider name people see in the HYDROS app when they make a device key for this server. Only shown in the app page's **Device key** step. The default is this project's own listing, so with your own provider key set it to your provider's name; set to nothing, the page says "this server's provider" |
 
 ## HYDROS API limits
 
