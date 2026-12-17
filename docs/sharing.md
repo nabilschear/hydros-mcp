@@ -192,9 +192,14 @@ to ask:
 
 - **We got your request**, when a new request comes in (asking again sends
   nothing).
-- **You're in**, when you press Approve: the setup steps, with the HYDROS app
-  pictures, laid out for a phone, and a link to the server's page.
+- **You're in**, when you press Approve: a **Get started** button to the
+  server's page, which walks them through the setup.
 - **Your request**, a short decline note, when you press Decline.
+
+Every email is HTML in one layout, with the logo inside the mail (nothing
+loaded from elsewhere), a heading, a line or two and one button to the
+server's page, in light and dark. Each also has a plain-text copy for mail
+apps that don't show HTML.
 
 Each admin also gets the email about a new request
 ([above](#an-email-to-you-when-someone-asks)).
