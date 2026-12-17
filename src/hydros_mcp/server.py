@@ -54,6 +54,13 @@ READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": T
 WRITE = {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": True}
 WRITE_TOOL_NAMES = ("hydros_set_override", "hydros_clear_override", "hydros_send_command", "hydros_set_mode")
 
+
+def _tool(kind: dict, title: str) -> dict:
+    """Arguments for @mcp.tool: a title, and the READ_ONLY or WRITE marks with the title
+    in them too. Directories (Claude's among them) want both on every tool."""
+    return {"title": title, "annotations": {"title": title, **kind}}
+
+
 INSTRUCTIONS = """\
 Access to the signed-in person's own CoralVue HYDROS reef aquarium controller
 (or collective).
@@ -320,7 +327,7 @@ def create_server(
 
     # ------------------------------------------------------------- tools
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "Controller info"))
     async def hydros_device_info() -> Any:
         """The controller (or collective) this server reads: name, model, and for a
         collective each member unit with whether it is online and when it was last online."""
@@ -331,7 +338,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "Current readings and alerts"))
     async def hydros_current_state(
         section: Annotated[
             Literal["all", "summary", "inputs", "outputs", "health", "alerts"],
@@ -361,7 +368,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "List logged sensors and outputs"))
     async def hydros_list_series(
         resolution: Annotated[
             Literal["10m", "2h", "1d", "events"],
@@ -394,7 +401,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "Reading history"))
     async def hydros_history(
         names: Annotated[list[str], Field(description="Series names from hydros_list_series (1-20)")],
         hours: Annotated[float | None, Field(description="Look back this many hours")] = None,
@@ -442,7 +449,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "How long outputs stayed on"))
     async def hydros_on_periods(
         names: Annotated[list[str], Field(description="Output or on/off input series names (1-10)")],
         days: Annotated[float, Field(gt=0, le=33, description="Look back this many days (max 33)")] = 7,
@@ -481,7 +488,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "Bouncing or quiet level sensors"))
     async def hydros_sensor_flapping(
         days: Annotated[float, Field(gt=0, le=33)] = 7,
         quiet_after_hours: Annotated[
@@ -533,7 +540,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "Controller event log"))
     async def hydros_events(
         days: Annotated[float, Field(gt=0, le=93)] = 3,
         contains: Annotated[str | None, Field(description="Only events whose text contains this (case-insensitive)")] = None,
@@ -568,7 +575,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "Overrides in place"))
     async def hydros_overrides() -> Any:
         """Which outputs currently have a manual override in place (read only)."""
         async def run():
@@ -576,7 +583,7 @@ def create_server(
 
         return await call(run)
 
-    @mcp.tool(annotations=READ_ONLY)
+    @mcp.tool(**_tool(READ_ONLY, "What can be controlled"))
     async def hydros_controls() -> Any:
         """Everything on the controller that can be controlled (read only): each output,
         each channel of a multi-channel output such as auto water change drain and fill, and
@@ -854,7 +861,7 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
             out["override"] = overrides[entry["key"]]
         return out
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(**_tool(WRITE, "Override an output"))
     async def hydros_set_override(
         output: Annotated[str, Field(description="The output's name or key, exactly as hydros_controls lists it")],
         value: Annotated[
@@ -890,7 +897,7 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
 
         return await change(run, asked)
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(**_tool(WRITE, "Clear an output override"))
     async def hydros_clear_override(
         output: Annotated[str, Field(description="The output's name or key, exactly as hydros_controls lists it")],
     ) -> Any:
@@ -931,7 +938,7 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
         "checking hydros_current_state first."
     )
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(**_tool(WRITE, "Send an output command"))
     async def hydros_send_command(
         output: Annotated[str, Field(description="The output's name or key, exactly as hydros_controls lists it")],
         command: Annotated[str, Field(description="One of the commands hydros_controls lists for that output")],
@@ -959,7 +966,7 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
 
         return await change(run, asked)
 
-    @mcp.tool(annotations=WRITE)
+    @mcp.tool(**_tool(WRITE, "Change the operating mode"))
     async def hydros_set_mode(
         mode: Annotated[str, Field(description="A mode name from hydros_controls, e.g. Feeding, Water Change, Normal")],
     ) -> Any:

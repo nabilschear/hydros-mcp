@@ -46,6 +46,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_expiry.py`: records that expire carry a timestamp for Firestore's TTL policy; records kept for good never do
 - `tests/test_secret_change.py`: replacing `SERVER_SECRET` with the old one in `SERVER_SECRET_PREVIOUS` loses no saved record
 - `README.md`: the front page only. Keep it short: what the server is, example questions, the five setup steps as links, and the table of docs. Detail goes in a `docs/` file, not here
+- `docs/using.md`: for people using a shared server (ask to join, device key, connect, things to try); the public docs link for directory listings. Keep it in step with the app page's steps and buttons, and free of any server address
 - `docs/setup.md`: running your own server (keys, GitHub, Cloud Run, auto-deploy, adding it to Claude, running locally)
 - `docs/sharing.md`: inviting people, requests for access (and the alert that emails the owner about one), and the admin page
 - `docs/changing-things.md`: what the write tools do and the checks around them
@@ -83,10 +84,12 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     command is one the entry lists. Unknown types are left alone.
   - A write is sent once. Never retry one, loop over outputs, or batch several
     outputs into one tool call.
-  - Write tools carry `annotations=WRITE`, live in `_add_write_tools`, and are
-    not registered when `WRITE_TOOLS=off`. Every other tool keeps
-    `annotations=READ_ONLY` and must never reach a write call; the test
-    `test_no_write_endpoints_called` must keep passing.
+  - Write tools are declared with `@mcp.tool(**_tool(WRITE, "<title>"))`, live in
+    `_add_write_tools`, and are not registered when `WRITE_TOOLS=off`. Every
+    other tool uses `_tool(READ_ONLY, ...)` and must never reach a write call;
+    the test `test_no_write_endpoints_called` must keep passing. Every tool has
+    its own short plain title (directories such as Claude's refuse a tool
+    without one; `test_every_tool_has_a_title_and_a_read_or_change_mark`).
   - Nothing outside a write tool writes: not the app page, the admin page,
     key checks or startup.
   - The device key decides read or write; the server has no switch of its
