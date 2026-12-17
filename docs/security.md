@@ -165,6 +165,23 @@ Things to know:
   keys in that copy can be read. Ask people to delete those keys in the HYDROS
   app and save new ones.
 
+### The mail app password
+
+When email is on ([Sharing](sharing.md#emails-to-the-person-who-asked)), the
+server holds a Google app password for its sending Gmail account, read from
+Secret Manager as `MAIL_APP_PASSWORD`. It is sent only to smtp.gmail.com,
+port 587, after the connection is upgraded to TLS with Google's certificate
+checked; that host isn't a setting, so the password can't be pointed
+anywhere else. It is never logged or shown. Use an account made only for
+this server: an app password can read and send that account's mail. If it
+leaks, delete it at <https://myaccount.google.com/apppasswords> and make a
+new one.
+
+Mail only ever goes to an address Google verified for the person who asked,
+and only when something happens (a new request, an Approve or a Decline).
+Nothing a visitor types becomes an address, a subject or a header, and the
+note they typed is never put in a mail.
+
 ## What the logs hold
 
 On Cloud Run each log line is JSON with a severity, so the Logs page can
@@ -189,7 +206,14 @@ filter on it and an alert can watch for errors:
 
 - `access_request` (Info): someone filed a new request for access, with how
   many are waiting. An alert on this line is how the owner gets an email
-  ([how](sharing.md#an-email-when-someone-asks)).
+  ([how](sharing.md#an-email-to-you-when-someone-asks)).
+- `mail` (Info, or Warning when it fails): an email to someone who asked for
+  access, with its kind (`request_received`, `request_approved`,
+  `request_declined`) and `sent` or `failed`. A failure names only the kind
+  of error (for example `SMTPAuthenticationError` when the app password is
+  wrong), never the mail server's own words, which can repeat the address.
+- `mail_off` (Warning, at start): only one of `MAIL_FROM` and
+  `MAIL_APP_PASSWORD` is set, so no mail is sent.
 
 A person appears in a `write` line as a log ID, the first 12 characters of a
 keyed hash of their email address. The admin page shows each person's log ID

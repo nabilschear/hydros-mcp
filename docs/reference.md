@@ -68,6 +68,9 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |
 | `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
 | `CONTACT_EMAIL` | | An address people can write to about your copy of the server, such as a support group. Shown on the home, request, guide and privacy pages when set. Set it on the service, never in the repo |
+| `MAIL_FROM` | | The Gmail address that emails people who ask for access (request received, approved, declined). Mail is off unless this and `MAIL_APP_PASSWORD` are both set ([Sharing](sharing.md#emails-to-the-person-who-asked)) |
+| `MAIL_APP_PASSWORD` | | A Google app password for `MAIL_FROM` (secret: Secret Manager). Sent only to smtp.gmail.com over TLS |
+| `MAIL_FROM_NAME` | `Hydros MCP` | The name shown beside `MAIL_FROM` |
 | `EXTRA_REDIRECT_URIS` | | More assistants that may finish a sign-in, on top of the built-in list (`src/hydros_mcp/clients.py`: Claude, ChatGPT, Gemini, Mistral, Perplexity, Grok, Copilot Studio, Cursor, VS Code, and tools on your own computer). Each entry is an assistant's return address (its OAuth redirect URI) as a full https address, separated by commas; a `*` may stand only in the path, after some fixed text. Whoever controls an address here can receive a person's sign-in, so add only an address the assistant's maker documents. Anything looser stops the server ([Security](security.md)) |
 | `PROVIDER_NAME` | `HYDROS MCP` | The provider name people see in the HYDROS app when they make a device key for this server. Only shown on the setup guide (`/guide`). The default is this project's own listing, so with your own provider key set it to your provider's name; set to nothing, the guide says "this server's provider" |
 
@@ -100,11 +103,11 @@ published allowances; check the pricing pages if they matter to you.
 |---|---|---|
 | Cloud Run | A few hundred requests; scales to zero, 1 instance max | 2 million requests, 180,000 vCPU-seconds, 360,000 GiB-seconds |
 | Firestore | A few reads and writes per sign-in and per state session, one read per tool call to find the caller's key, an allow-list read at most every 30 seconds, and a last-used read and write at most every 10 minutes per person | 1 GiB stored, 50,000 reads and 20,000 writes a day |
-| Secret Manager | 3 secrets, read when the server starts | 6 active secret versions, 10,000 accesses |
+| Secret Manager | 3 secrets (4 with email to people who ask), read when the server starts | 6 active secret versions, 10,000 accesses |
 | Cloud Build | About 2 to 4 minutes per push | 2,500 build-minutes on the default machine |
 | Artifact Registry | 3 images kept, about 0.2 GB | 0.5 GB |
 | Cloud Logging | Small | 50 GiB |
-| Cloud Monitoring | Only if you set it up: an alert that emails you when someone asks for access | Alerting is free until at least September 2027 ([more](sharing.md#an-email-when-someone-asks)) |
+| Cloud Monitoring | Only if you set it up: an alert that emails you when someone asks for access | Alerting is free until at least September 2027 ([more](sharing.md#an-email-to-you-when-someone-asks)) |
 | Cloud Shell | Editing and setup | Free, with a weekly hours limit |
 
 What could cost money:

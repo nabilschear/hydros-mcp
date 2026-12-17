@@ -145,6 +145,15 @@ class Settings:
     # the repo. Anything that isn't one plain address is ignored.
     contact_email: str = ""
 
+    # Email to people who ask for access (request received, approved, declined),
+    # sent through Gmail. Off unless both are set: MAIL_FROM is the sending Gmail
+    # address and MAIL_APP_PASSWORD a Google app password for it (a secret: keep
+    # it in Secret Manager). Replies go to CONTACT_EMAIL when that is set.
+    mail_from: str = ""
+    mail_app_password: str | None = None
+    # The name shown beside MAIL_FROM.
+    mail_from_name: str = "Hydros MCP"
+
     # More places a sign-in may end, on top of the built-in list of known
     # assistants in clients.py: the return address (OAuth redirect URI) of an
     # assistant that list doesn't have yet. Each must be a full https address;
@@ -186,6 +195,9 @@ class Settings:
             # Unset means this project's own listing; set but empty means "don't name one".
             provider_name=os.environ.get("PROVIDER_NAME", DEFAULT_PROVIDER_NAME).strip(),
             contact_email=_env("CONTACT_EMAIL", "") or "",
+            mail_from=_env("MAIL_FROM", "") or "",
+            mail_app_password=_env("MAIL_APP_PASSWORD"),
+            mail_from_name=_env("MAIL_FROM_NAME", "Hydros MCP") or "Hydros MCP",
             extra_redirect_uris=split_extra(_env("EXTRA_REDIRECT_URIS")),
         )
 

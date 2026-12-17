@@ -24,7 +24,7 @@ from .config import DEFAULT_SOURCE_URL, Settings
 from .setup_page import render
 
 TITLE = "Hydros MCP"
-POLICY_UPDATED = "December 16, 2026"
+POLICY_UPDATED = "December 17, 2026"
 
 # Said in plain words on the home page and the setup guide (and in the README).
 UNOFFICIAL = (
@@ -191,7 +191,8 @@ def privacy_body(settings: Settings) -> str:
         "holds. The logs (kept by Google Cloud) record each request's time, page and IP "
         "address, which tool ran, how long it took and whether it failed, and events like "
         "&ldquo;a user saved a device key&rdquo; or &ldquo;a request for access came in&rdquo; "
-        "(which the operator may be alerted to by email). They hold no email addresses, notes, keys, "
+        "(which the operator may be alerted to by email), and whether an email to you went. "
+        "They hold no email addresses, notes, keys, "
         f"readings or sensor names.{logged_changes}</p>"
 
         f"<h2>{does_title}</h2>"
@@ -206,6 +207,11 @@ def privacy_body(settings: Settings) -> str:
         "<li><b>Google</b> handles sign-in and hosts the server and its storage.</li>"
         "<li><b>CoralVue</b> receives your device key and the server's provider key with each "
         f"{sent}, as its API requires.</li>"
+        "<li><b>Email.</b> If the operator has turned on email, the server writes to the address "
+        "you asked with, through a Gmail account the operator runs: once when your request "
+        "comes in, and once when it's approved or turned down. Nothing else is ever sent. "
+        "Google carries the mail, and a copy stays in that account's sent mail, which the "
+        "operator can read.</li>"
         "<li><b>The company behind your assistant</b> (Anthropic for Claude, OpenAI for "
         "ChatGPT, Google for Gemini, and so on) receives the answers the server gives your "
         "assistant in your conversations, under the terms of your own account with it. The "
