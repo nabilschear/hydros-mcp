@@ -4,6 +4,9 @@
 
 ## Tools
 
+Every tool also carries a short title that assistants show, and a mark saying
+whether it only reads or makes a change, so an assistant can ask before a change.
+
 These tools only read, and work with any device key.
 
 | Tool | What it answers |

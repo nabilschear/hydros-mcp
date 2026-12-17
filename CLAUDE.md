@@ -83,10 +83,12 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
     command is one the entry lists. Unknown types are left alone.
   - A write is sent once. Never retry one, loop over outputs, or batch several
     outputs into one tool call.
-  - Write tools carry `annotations=WRITE`, live in `_add_write_tools`, and are
-    not registered when `WRITE_TOOLS=off`. Every other tool keeps
-    `annotations=READ_ONLY` and must never reach a write call; the test
-    `test_no_write_endpoints_called` must keep passing.
+  - Write tools are declared with `@mcp.tool(**_tool(WRITE, "<title>"))`, live in
+    `_add_write_tools`, and are not registered when `WRITE_TOOLS=off`. Every
+    other tool uses `_tool(READ_ONLY, ...)` and must never reach a write call;
+    the test `test_no_write_endpoints_called` must keep passing. Every tool has
+    its own short plain title (directories such as Claude's refuse a tool
+    without one; `test_every_tool_has_a_title_and_a_read_or_change_mark`).
   - Nothing outside a write tool writes: not the app page, the admin page,
     key checks or startup.
   - The device key decides read or write; the server has no switch of its

@@ -328,6 +328,27 @@ async def test_switched_off_server_has_no_way_to_write():
     assert writes == []
 
 
+async def test_every_tool_has_a_title_and_a_read_or_change_mark():
+    """Directories (Claude's among them) refuse a tool without a title and a
+    readOnlyHint or destructiveHint, and clients use the marks to ask first."""
+    from hydros_mcp.server import WRITE_TOOL_NAMES
+
+    async with Client(make_server()) as c:
+        tools = await c.list_tools()
+    assert len(tools) >= 13
+    titles = set()
+    for t in tools:
+        a = t.annotations
+        assert t.title and a is not None and a.title == t.title, t.name
+        assert len(t.name) <= 64
+        titles.add(t.title)
+        if t.name in WRITE_TOOL_NAMES:
+            assert a.readOnlyHint is False and a.destructiveHint is True, t.name
+        else:
+            assert a.readOnlyHint is True and a.destructiveHint is False, t.name
+    assert len(titles) == len(tools)
+
+
 def test_instructions_match_what_the_server_can_do():
     off, on = instructions_for(False), instructions_for(True)
     assert "read-only" in off and "hydros_set_override" not in off
