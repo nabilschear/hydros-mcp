@@ -3,7 +3,10 @@
 - **Who can use it:** your assistant registers with the server and sends you
   through Google sign-in. The server accepts only verified Google accounts
   listed in the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin
-  page). Everyone else gets 401. The server's own page (`/`) uses its own
+  page). Anyone else stops at Google's answer: the assistant gets no code, and
+  the person sees a page saying they aren't approved yet, with a link to the
+  server's page. Every tool call is checked against the list as well, so a
+  token held by someone removed later gets 401. The server's own page (`/`) uses its own
   Google sign-in (with PKCE) and the same allow-list. Cloud Run must allow
   unauthenticated *network* access so the assistant's servers can reach it;
   the sign-in check happens inside the app.

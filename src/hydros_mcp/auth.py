@@ -5,8 +5,12 @@ the MCP OAuth flow. FastMCP's GoogleProvider acts as the OAuth server the
 assistant talks to and sends you to Google to sign in.
 This subclass adds one rule: only the Google accounts on the allow-list (with a
 verified address) get in. The list starts as ALLOWED_EMAILS and is edited on
-the admin page (see access.py); admins are always on it. Anyone else who finds the URL can start the sign-in
-but every tool call is rejected.
+the admin page (see access.py); admins are always on it. Anyone else who finds
+the URL can start the sign-in, but it stops at Google's answer: no code goes back
+to the assistant, and the person sees a page that says they aren't approved yet
+and links to the app page, where signing in asks for access (otherwise the
+assistant would send them round the sign-in again with no reason given). Every
+tool call is still checked against the list too, for someone removed later.
 
 OAuth state (client registrations, token mappings) is stored encrypted in
 Firestore so it survives Cloud Run scaling to zero.
@@ -21,15 +25,19 @@ Error".
 from __future__ import annotations
 
 import hashlib
+import html
 import logging
 import re
 from datetime import timedelta
 from typing import Any, Mapping, Sequence, SupportsFloat
+from urllib.parse import parse_qs, urlsplit
 
 from key_value.aio.errors import DecryptionError
 from key_value.aio.protocols import AsyncKeyValue
 from key_value.aio.stores.memory import MemoryStore
 from key_value.aio.wrappers.encryption import FernetEncryptionWrapper
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse
 
 from fastmcp.server.auth.auth import AccessToken
 from fastmcp.server.auth.providers.google import GoogleProvider
@@ -64,6 +72,60 @@ class AllowListGoogleProvider(GoogleProvider):
             return access
         log.warning("Rejected a sign-in from an account that is not on the allow-list")
         return None
+
+    async def _handle_idp_callback(self, request: Request) -> HTMLResponse | RedirectResponse:  # type: ignore[override]
+        """Google's answer to an assistant's sign-in: stop it here for an account
+        that isn't on the allow-list, instead of handing the assistant a code that
+        every call then refuses. FastMCP's own checks run first, unchanged."""
+        response = await super()._handle_idp_callback(request)
+        if not isinstance(response, RedirectResponse):
+            return response
+        code = parse_qs(urlsplit(response.headers.get("location", "")).query).get("code", [""])[0]
+        if not code:
+            return response  # an error passed back to the assistant
+        stored = await self._code_store.get(key=code)
+        if stored is None:
+            return response
+        email = await self._signed_in_as(stored.idp_tokens or {})
+        if email and await self._access.is_allowed(email):
+            return response
+        await self._code_store.delete(key=code)
+        log.warning("Stopped an assistant sign-in from an account that is not on the allow-list")
+        return self._not_approved_page(email)
+
+    async def _signed_in_as(self, idp_tokens: Mapping[str, Any]) -> str:
+        """The Google-verified address behind fresh sign-in tokens, or ""."""
+        token = idp_tokens.get("access_token")
+        if not token:
+            return ""
+        try:
+            checked = await self._token_validator.verify_token(token)
+        except Exception:  # noqa: BLE001 - an unreadable answer is treated as no address
+            log.warning("Could not read the account behind a new sign-in")
+            return ""
+        claims = (checked.claims if checked else None) or {}
+        verified = claims.get("email_verified")
+        if verified in ("true", "True"):
+            verified = True
+        email = str(claims.get("email") or "").lower()
+        return email if email and verified is True else ""
+
+    def _not_approved_page(self, email: str) -> HTMLResponse:
+        from .setup_page import render  # here, so auth.py stays importable on its own
+
+        home = str(self.base_url).rstrip("/") + "/"
+        who = (f"<b>{html.escape(email)}</b> isn't" if email else "This Google account isn't")
+        body = (
+            "<section class=card>"
+            f"<h2>Not approved yet</h2>"
+            f"<p>{who} on the list for this Hydros MCP server yet, so your assistant "
+            "can't connect.</p>"
+            f"<p><a href='{html.escape(home, quote=True)}'>Open the Hydros MCP page</a> and sign "
+            "in there. That asks the owner to add you, or shows where your request stands.</p>"
+            "<p>Once you're approved, connect again from your assistant.</p>"
+            "</section>"
+        )
+        return render(body, status=403, title="Hydros MCP")
 
 
 _HASHED_ID_PREFIX = "sha256~"
