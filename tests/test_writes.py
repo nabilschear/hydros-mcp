@@ -37,7 +37,7 @@ class Session:
 
     async def call(self, name: str, args: dict | None = None):
         async with Client(self.server) as c:
-            res = await c.call_tool(name, args or {})
+            res = await c.call_tool(name, args or {}, raise_on_error=False)
         return json.loads(res.content[0].text)
 
 
@@ -343,9 +343,9 @@ async def test_every_tool_has_a_title_and_a_read_or_change_mark():
         assert len(t.name) <= 64
         titles.add(t.title)
         if t.name in WRITE_TOOL_NAMES:
-            assert a.readOnlyHint is False and a.destructiveHint is True, t.name
+            assert a.read_only_hint is False and a.destructive_hint is True, t.name
         else:
-            assert a.readOnlyHint is True and a.destructiveHint is False, t.name
+            assert a.read_only_hint is True and a.destructive_hint is False, t.name
     assert len(titles) == len(tools)
 
 

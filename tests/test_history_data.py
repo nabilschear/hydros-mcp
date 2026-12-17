@@ -255,7 +255,7 @@ async def test_spellings_still_work_when_the_live_state_cannot_be_read(monkeypat
 async def test_spellings_are_looked_up_once_per_few_minutes():
     async with Client(make_server()) as c:
         for _ in range(3):
-            await c.call_tool("hydros_history", {"names": ["Temperature 1"], "hours": 2})
+            await c.call_tool("hydros_history", {"names": ["Temperature 1"], "hours": 2}, raise_on_error=False)
     assert len([c for c in calls if c[1] == "/api/v1/device/logs/series"]) == 1
     assert len([c for c in calls if c[1] == "/api/v1/device/state/session"]) == 1
 

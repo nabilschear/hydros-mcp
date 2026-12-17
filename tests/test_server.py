@@ -10,7 +10,7 @@ import httpx2 as httpx
 import pytest
 from fastmcp import Client
 
-from hydros_mcp import analysis
+from hydros_mcp import __version__, analysis
 from hydros_mcp.config import Settings
 from hydros_mcp.hydros import HydrosClient, HydrosError
 from hydros_mcp.server import create_server
@@ -249,7 +249,7 @@ def make_server(device: str = DEVICE, **over):
 
 async def call_tool(name: str, args: dict | None = None):
     async with Client(make_server()) as c:
-        res = await c.call_tool(name, args or {})
+        res = await c.call_tool(name, args or {}, raise_on_error=False)
         return json.loads(res.content[0].text)
 
 
@@ -323,9 +323,48 @@ async def test_bad_keys_give_readable_error():
                         host="127.0.0.1", storage="memory")
     hc = HydrosClient("wrong", "wrong", transport=httpx.MockTransport(handler))
     async with Client(create_server(settings, hydros=hc)) as c:
-        res = await c.call_tool("hydros_device_info", {})
+        res = await c.call_tool("hydros_device_info", {}, raise_on_error=False)
     out = json.loads(res.content[0].text)
-    assert out["status"] == 401 and "rejected the keys" in out["error"]
+    assert res.is_error is True
+    assert out["status"] == 401 and "didn't accept the keys" in out["error"]
+    assert res.structured_content == out
+
+
+async def test_a_good_answer_is_not_marked_as_an_error():
+    async with Client(make_server()) as c:
+        res = await c.call_tool("hydros_device_info", {})
+    assert res.is_error is False
+
+
+async def test_times_with_no_offset_are_read_in_the_display_zone():
+    """A time the assistant gives with no offset means the same as the times the
+    tools return, which are in DISPLAY_TZ."""
+    from hydros_mcp.server import _parse_iso
+    from zoneinfo import ZoneInfo
+
+    la = ZoneInfo("America/Los_Angeles")
+    assert _parse_iso("2026-12-01T08:00", la) == _parse_iso("2026-12-01T16:00Z")
+    assert _parse_iso("2026-12-01T08:00-05:00", la) == _parse_iso("2026-12-01T13:00Z")
+    assert _parse_iso("2026-12-01T08:00") == _parse_iso("2026-12-01T08:00+00:00")
+    with pytest.raises(HydrosError, match="with an offset"):
+        _parse_iso("last tuesday")
+
+
+async def test_history_window_uses_the_display_zone():
+    async with Client(make_server(display_tz="America/Los_Angeles")) as c:
+        res = await c.call_tool("hydros_history", {"names": ["Temperature 1"], "start": "2026-12-01T08:00",
+                                                   "end": "2026-12-01T10:00"}, raise_on_error=False)
+    out = json.loads(res.content[0].text)
+    assert out["window"] == {"start": "2026-12-01T08:00:00-08:00", "end": "2026-12-01T10:00:00-08:00"}
+
+
+async def test_instructions_name_the_units_and_the_zone():
+    from hydros_mcp.server import instructions_for
+
+    text = instructions_for(True, "America/Los_Angeles")
+    assert "Answer in the units the person uses" in text
+    assert "server's zone (America/Los_Angeles)" in text
+    assert "setup page" not in text
 
 
 async def test_client_never_sends_poll_token_off_domain():
@@ -384,8 +423,8 @@ async def test_google_mode_publishes_oauth_metadata():
                     headers={"Accept": "application/json, text/event-stream"})
         assert r.status_code == 401
         # /health is the one Cloud Run lets through; /healthz still answers locally.
-        assert tc.get("/health").json() == {"ok": True}
-        assert tc.get("/healthz").json() == {"ok": True}
+        assert tc.get("/health").json() == {"ok": True, "version": __version__}
+        assert tc.get("/healthz").json() == {"ok": True, "version": __version__}
 
 
 def test_split_point_shapes():

@@ -1,0 +1,38 @@
+# Changelog
+
+What people using or running Hydros MCP would notice, newest first. The
+version is also on the server's `/health` answer.
+
+## 0.2.0 (December 2026)
+
+- Answers get times right: every time carries its offset, a time given with
+  no offset is read in the server's zone (`DISPLAY_TZ`), and assistants are
+  asked to tell people times in their own zone.
+- Assistants are asked to answer in the person's own units (°F, specific
+  gravity) instead of HYDROS's fixed ones.
+- A tool that fails is marked as failed, so every assistant can tell.
+- A device key that HYDROS stops accepting gets plain words and a link to the
+  person's page, instead of a note about the server's secrets.
+- Assistants see the server as "Hydros MCP", the name the pages use.
+- One app page at `/` for asking to join, saving a device key and connecting
+  an assistant, with an Admin tab for admins.
+- Emails: request received, approved and declined, a note to admins about a
+  new request, and a warning before a key that goes 30 days unused is
+  switched off. All in one layout with the logo.
+- Other assistants than Claude can sign in (ChatGPT, Gemini, Mistral,
+  Perplexity, Grok, Copilot Studio, Cursor, VS Code), from a fixed list.
+- People ask for access on the page, and the owner approves or declines on
+  the admin page.
+- The admin page shows when each key was last used and how many keys were
+  used this quarter.
+- Tool titles, for connector directories.
+- A lint check and Dependabot for GitHub Actions, plus SECURITY.md,
+  CONTRIBUTING.md and issue templates.
+
+## 0.1.0 (December 2026)
+
+- First version: read tools for live state, history, on/off runs, flapping
+  sensors and the event log; write tools for overrides, commands and the
+  operating mode with a write key; Google sign-in with an allow-list; each
+  person's own device key, stored encrypted; reads paced under HYDROS's
+  limits; auto-deploy from GitHub to Cloud Run.

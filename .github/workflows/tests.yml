@@ -1,4 +1,4 @@
-# Runs the tests and a dependency audit on every pull request, on every push
+# Runs the tests, a lint check and a dependency audit on every pull request, on every push
 # to main, and once a week (so a newly published advisory shows up even when
 # nobody is pushing). It only checks: it never deploys and holds no secrets.
 # Deploys stay in Google Cloud Build (cloudbuild.yaml).
@@ -42,6 +42,26 @@ jobs:
         run: pip install -q -c constraints.txt ".[dev]"
       - name: Run the tests
         run: python -m pytest -q
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Not actions/checkout: see the note in the test job.
+      - name: Check out the commit
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install ruff
+        run: pip install -q ruff==0.17.8
+      - name: Look for mistakes (the rules are in pyproject.toml)
+        run: ruff check src tests
 
   audit:
     name: Dependency audit

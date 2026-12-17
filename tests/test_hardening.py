@@ -9,6 +9,7 @@ import pytest
 from starlette.requests import Request
 from starlette.testclient import TestClient
 
+from hydros_mcp import __version__
 from hydros_mcp.config import Settings
 from hydros_mcp.server import create_server
 from hydros_mcp.setup_page import MAX_BODY, read_form
@@ -139,8 +140,8 @@ def test_the_default_limit_is_twenty_and_zero_means_none(monkeypatch):
 def test_health_names_the_serving_revision_only_on_cloud_run(monkeypatch):
     monkeypatch.delenv("K_REVISION", raising=False)
     with TestClient(build(), base_url=BASE) as tc:
-        assert tc.get("/health").json() == {"ok": True}
+        assert tc.get("/health").json() == {"ok": True, "version": __version__}
     monkeypatch.setenv("K_REVISION", "hydros-mcp-00042-abc")
     with TestClient(build(), base_url=BASE) as tc:
-        assert tc.get("/health").json() == {"ok": True, "revision": "hydros-mcp-00042-abc"}
+        assert tc.get("/health").json() == {"ok": True, "version": __version__, "revision": "hydros-mcp-00042-abc"}
         assert tc.get("/healthz").json()["revision"] == "hydros-mcp-00042-abc"

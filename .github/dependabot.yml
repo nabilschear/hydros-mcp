@@ -1,0 +1,9 @@
+# Free GitHub checks: a pull request when a GitHub Action used in the
+# workflows has a new version. Python packages are pinned in constraints.txt
+# and checked weekly by the dependency audit in tests.yml instead.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
