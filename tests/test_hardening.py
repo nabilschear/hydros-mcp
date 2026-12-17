@@ -99,7 +99,7 @@ def test_a_new_key_is_refused_once_the_server_holds_its_limit():
         assert save(tc, OWNER, DEVICE).status_code == 303
         assert admin_sign_in(tc, OWNER).status_code == 303
         page = tc.get("/admin").text
-        assert "1 of 1 device keys saved." in page and "Nobody new can save a key" in page
+        assert "<b>1 of 1</b>" in page and "Nobody new can save a key" in page
         # Deleting one makes room again.
         tc.post("/setup/key/delete", data={"csrf": csrf_of(tc.get("/setup").text)})
     with TestClient(app, base_url=BASE) as tc:
@@ -114,7 +114,7 @@ def test_the_default_limit_is_twenty_and_zero_means_none(monkeypatch):
         assert save(tc, OWNER, DEVICE).status_code == 303
         assert admin_sign_in(tc, OWNER).status_code == 303
         page = tc.get("/admin").text
-        assert "1 of 20 device keys saved." in page and "Nobody new" not in page
+        assert "<b>1 of 20</b>" in page and "Nobody new" not in page
 
     app = build(max_device_keys=0)
     with TestClient(app, base_url=BASE) as tc:
@@ -122,7 +122,7 @@ def test_the_default_limit_is_twenty_and_zero_means_none(monkeypatch):
     with TestClient(app, base_url=BASE) as tc:
         assert save(tc, FRIEND, FRIEND_DEVICE).status_code == 303
         assert admin_sign_in(tc, OWNER).status_code == 303
-        assert "2 device keys saved." in tc.get("/admin").text
+        assert "saved<b>2</b>" in tc.get("/admin").text
 
     monkeypatch.setenv("HYDROS_PROVIDER_KEY", PROVIDER)
     monkeypatch.delenv("MAX_DEVICE_KEYS", raising=False)

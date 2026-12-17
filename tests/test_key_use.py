@@ -177,36 +177,41 @@ def row(page: str, email: str) -> str:
     return page.split("<h2>People</h2>")[1].split(email)[1].split("</tr>")[0]
 
 
+def used(page: str) -> str:
+    """The count of keys used this quarter, as the People box shows it ("1 key")."""
+    return page.split("Keys used since")[1].split("<b>")[1].split("</b>")[0]
+
+
 def test_the_admin_page_shows_each_keys_last_use_and_the_quarters_count(as_user):
     mcp = create_server(settings(), transport=httpx.MockTransport(net))
     app = mcp.http_app(path="/mcp", stateless_http=True)
     with TestClient(app, base_url=BASE) as tc:
         admin_sign_in(tc, OWNER)
         page = tc.get("/admin").text
-        assert "0 keys used since" in page and "Key last used" in page
+        assert used(page) == "0 keys" and "Key last used" in page
         assert "up to 20 are free" in page
 
         sign_in(tc, FRIEND)
         tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": FRIEND_DEVICE})
         page = tc.get("/admin").text
         # Saved and checked with HYDROS: counted, though no tool has used it.
-        assert "1 key used since" in page and "Not yet" in row(page, FRIEND)
+        assert used(page) == "1 key" and "Not yet" in row(page, FRIEND)
 
     as_user["email"] = FRIEND
     asyncio.run(device_name(mcp))
     with TestClient(app, base_url=BASE) as tc:
         admin_sign_in(tc, OWNER)
         page = tc.get("/admin").text
-        assert "Not yet" not in row(page, FRIEND) and "1 key used since" in page
+        assert "Not yet" not in row(page, FRIEND) and used(page) == "1 key"
         assert FRIEND_DEVICE not in page and key_print(FRIEND_DEVICE) not in page
 
         # Deleting the key, then removing the person, leaves the count where it was.
         tc.post("/admin/users/key/delete", data={"csrf": csrf_of(page), "email": FRIEND})
         page = tc.get("/admin").text
-        assert "None yet" in row(page, FRIEND) and "1 key used since" in page
+        assert "None yet" in row(page, FRIEND) and used(page) == "1 key"
         tc.post("/admin/users/remove", data={"csrf": csrf_of(page), "email": FRIEND})
         page = tc.get("/admin").text
-        assert FRIEND not in page.split("<h2>People</h2>")[1] and "1 key used since" in page
+        assert FRIEND not in page.split("<h2>People</h2>")[1] and used(page) == "1 key"
 
 
 def test_the_page_says_so_when_more_keys_were_used_than_are_free(monkeypatch):
