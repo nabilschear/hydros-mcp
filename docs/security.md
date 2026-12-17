@@ -178,9 +178,13 @@ leaks, delete it at <https://myaccount.google.com/apppasswords> and make a
 new one.
 
 Mail only ever goes to an address Google verified for the person who asked,
-and only when something happens (a new request, an Approve or a Decline).
-Nothing a visitor types becomes an address, a subject or a header, and the
-note they typed is never put in a mail.
+and to the admins in `ADMIN_EMAILS`, and only when something happens (a new
+request, an Approve or a Decline). An admin's email names the address Google
+verified for the person who asked and nothing else about them. Nothing a
+visitor types becomes an address, a subject or a header, and the note they
+typed is never put in a mail. The `mail` log line names the kind
+(`request_received`, `request_approved`, `request_declined`,
+`admin_new_request`), whether it went and the kind of failure only.
 
 ## What the logs hold
 
