@@ -136,6 +136,10 @@ STYLE = (
     "margin:1rem 0;box-shadow:0 1px 3px rgba(0,0,0,.05)}.card>h2:first-child{margin-top:1rem}"
     ".bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}"
     ".bar p{margin:.5rem 0}"
+    ".tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--line);margin:.5rem 0 1rem}"
+    ".tabs a{padding:.55rem .9rem;text-decoration:none;font-weight:600;color:var(--muted);"
+    "border-bottom:2px solid transparent;margin-bottom:-1px}"
+    ".tabs a:hover{color:var(--text)}.tabs a[aria-current]{color:var(--accent);border-bottom-color:var(--accent)}"
     ".stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.75rem;margin:1rem 0}"
     ".stat{background:var(--soft);border-radius:.6rem;padding:.7rem 1rem;font-size:.85rem;color:var(--muted)}"
     ".stat b{display:block;font-size:1.5rem;line-height:1.3;color:var(--text)}"
@@ -179,6 +183,14 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector", wide: 
         f"<header class=brand>{HEADER_IMG}<h1>{html.escape(title)}</h1></header>{body}</body></html>"
     )
     return HTMLResponse(doc, status_code=status, headers=_HEADERS)
+
+
+def tabs(on: str) -> str:
+    """The two tabs an admin sees: their own device key (/setup) and the admin page."""
+    links = (("setup", "/setup", "My device key"), ("admin", "/admin", "Admin"))
+    return "<nav class=tabs>" + "".join(
+        f"<a href='{href}'{' aria-current=page' if name == on else ''}>{label}</a>"
+        for name, href, label in links) + "</nav>"
 
 
 def origin_ok(request: Request, origin: str) -> bool:
@@ -320,7 +332,9 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             "deleted": "<p class=ok>Your device key is deleted from this server.</p>",
         }
         can_write = bool(settings.write_tools)
-        parts = [f"<p>Signed in as <b>{html.escape(email)}</b>.</p>", notes.get(msg, "")]
+        admin = access.is_admin(email)
+        parts = [tabs("setup") if admin else "",
+                 f"<p>Signed in as <b>{html.escape(email)}</b>.</p>", notes.get(msg, "")]
         if saved:
             when = datetime.fromtimestamp(int(saved.get("savedAt", 0)), timezone.utc).strftime("%Y-%m-%d")
             name = html.escape(str(saved.get("deviceName") or "your controller"))
@@ -353,7 +367,19 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             "<form method=post action='/setup/logout'>"
             f"<input type=hidden name=csrf value='{csrf}'><button type=submit>Sign out</button></form>"
         )
-        return page("".join(parts))
+        return page("".join(parts), wide=admin)
+
+    def sign_in(resp: Response, email: str) -> Response:
+        """One sign-in opens both tabs for an admin: the setup session, and the admin
+        session only when the address Google verified is in ADMIN_EMAILS."""
+        resp.set_cookie(SESSION_COOKIE, sessions.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
+                                                       SESSION_SECONDS),
+                        max_age=SESSION_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
+        if access.is_admin(email):
+            resp.set_cookie(ADMIN_COOKIE, admins.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
+                                                       ADMIN_SECONDS),
+                            max_age=ADMIN_SECONDS, path="/admin", secure=True, httponly=True, samesite="lax")
+        return resp
 
     def start_login(target: str, extra: dict[str, Any] | None = None, status: int = 302) -> Response:
         state = secrets.token_urlsafe(24)
@@ -434,10 +460,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                 resp = page("<p class=err>This Google account isn't an admin of this server.</p>", 403)
                 resp.delete_cookie(STATE_COOKIE, path="/setup")
                 return resp
-            resp = RedirectResponse("/admin", status_code=303, headers=_HEADERS)
-            resp.set_cookie(ADMIN_COOKIE, admins.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
-                                                       ADMIN_SECONDS),
-                            max_age=ADMIN_SECONDS, path="/admin", secure=True, httponly=True, samesite="lax")
+            resp = sign_in(RedirectResponse("/admin", status_code=303, headers=_HEADERS), email)
             resp.delete_cookie(STATE_COOKIE, path="/setup")
             log.info("An admin signed in to the admin page")
             return resp
@@ -447,10 +470,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                         "<a href='/request'>Ask for access</a>, or ask the server's owner to add it.</p>", 403)
             resp.delete_cookie(STATE_COOKIE, path="/setup")
             return resp
-        resp = setup_redirect()
-        resp.set_cookie(SESSION_COOKIE, sessions.dumps({"email": email, "sid": secrets.token_urlsafe(16)},
-                                                       SESSION_SECONDS),
-                        max_age=SESSION_SECONDS, path="/setup", secure=True, httponly=True, samesite="lax")
+        resp = sign_in(setup_redirect(), email)
         resp.delete_cookie(STATE_COOKIE, path="/setup")
         return resp
 
@@ -505,6 +525,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             return setup_redirect()
         resp = setup_redirect()
         resp.delete_cookie(SESSION_COOKIE, path="/setup")
+        resp.delete_cookie(ADMIN_COOKIE, path="/admin")
         return resp
 
     return signin
