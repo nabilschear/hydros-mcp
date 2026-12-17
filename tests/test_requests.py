@@ -476,3 +476,56 @@ async def test_requests_survive_a_change_of_server_secret():
     new = Settings(provider_key=None, device_key=None, storage="memory", server_secret="n" * 48)
     assert [r["email"] for r in await AccessRequests(build_admin_storage(new, base)).declined()] == [
         "someone@example.com"]
+
+
+# ------------------------------------------------- an assistant's sign-in before approval
+
+def assistant_sign_in(monkeypatch, email: str, verified=True):
+    """Google answers an assistant's sign-in as `email`: FastMCP files a code with the
+    Google tokens and sends the assistant back with it. Returns the page the person sees,
+    the code, and whether the code is still waiting to be exchanged."""
+    from fastmcp.server.auth.oauth_proxy.models import ClientCode
+    from starlette.responses import RedirectResponse
+
+    mcp, app = build()
+    provider = mcp.auth
+    code = f"client-code-{email}"
+
+    async def google_answered(self, request):
+        await self._code_store.put(key=code, value=ClientCode(
+            code=code, client_id="c", redirect_uri="https://claude.ai/api/mcp/auth_callback",
+            code_challenge="x", code_challenge_method="S256", scopes=["openid", "email"],
+            idp_tokens={"access_token": f"{email}|t"}, expires_at=9e9, created_at=0.0))
+        return RedirectResponse(f"https://claude.ai/api/mcp/auth_callback?code={code}&state=s", status_code=302)
+
+    async def verify(token):
+        who, _, _ = token.partition("|")
+        return AccessToken(token=token, client_id="c", scopes=["openid", "email"],
+                           claims={"email": who, "email_verified": verified})
+
+    monkeypatch.setattr(GoogleProvider, "_handle_idp_callback", google_answered)
+    monkeypatch.setattr(provider._token_validator, "verify_token", verify)
+    with TestClient(app, base_url=BASE) as tc:
+        page = tc.get(f"{provider._redirect_path}?code=g&state=s", follow_redirects=False)
+    kept = asyncio.run(provider._code_store.get(key=code)) is not None
+    return page, code, kept
+
+
+def test_assistant_sign_in_before_approval_shows_a_page_not_a_loop(monkeypatch):
+    page, code, kept = assistant_sign_in(monkeypatch, STRANGER)
+    assert page.status_code == 403
+    assert "Not approved yet" in page.text and STRANGER in page.text
+    assert f"href='{BASE}/'" in page.text  # the app page, where signing in asks for access
+    assert code not in page.text and "location" not in page.headers
+    assert not kept  # the assistant gets no code to try again with
+
+
+def test_assistant_sign_in_on_the_list_goes_back_to_the_assistant(monkeypatch):
+    page, code, kept = assistant_sign_in(monkeypatch, OWNER.upper())
+    assert page.status_code == 302 and f"code={code}" in page.headers["location"]
+    assert kept
+
+
+def test_assistant_sign_in_with_an_unverified_address_is_stopped(monkeypatch):
+    page, _, kept = assistant_sign_in(monkeypatch, OWNER, verified=False)
+    assert page.status_code == 403 and "This Google account isn't" in page.text and not kept

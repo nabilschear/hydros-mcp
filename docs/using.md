@@ -40,6 +40,9 @@ In Claude, add Hydros MCP from the connector directory, or add the server's
 address (it ends in `/mcp`) as a custom connector. Other assistants that take
 remote MCP connectors work the same way. Sign in with the same Google account.
 
+If you connect before you're approved, the sign-in stops at a page that says
+so. Connect again once you're approved.
+
 ## 5. Try it
 
 - "Look at my water changes over the last month. Are the drain and fill
