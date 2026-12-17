@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import smtplib
 
 import httpx2 as httpx
@@ -51,8 +52,13 @@ def build(**over):
     return mcp, mcp.http_app(path="/mcp", stateless_http=True)
 
 
+def text_of(msg) -> str:
+    """The plain-text part, whether the mail has an HTML part or not."""
+    return msg.get_body(("plain",)).get_content()
+
+
 def bodies(sent) -> list[str]:
-    return [m.get_content() for m in sent]
+    return [text_of(m) for m in sent]
 
 
 # ------------------------------------------------------------ off unless set up
@@ -101,16 +107,16 @@ def test_asking_sends_one_received_email_to_the_verified_address(outbox, google_
         assert ask(tc, STRANGER, "again") == "waiting"
         assert "You'll get an email" in tc.get("/request?r=sent").text
         assert "You'll get an email" in tc.get("/").text  # the waiting step, on a later visit
-    assert len(outbox) == 1
-    msg = outbox[0]
+    assert sorted(m["To"] for m in outbox) == [OWNER, STRANGER]
+    msg = next(m for m in outbox if m["To"] == STRANGER)
     assert msg["To"] == STRANGER
     assert msg["From"] == f"Hydros MCP <{SENDER}>"
     assert msg["Reply-To"] == CONTACT
     assert msg["Subject"] == "We got your Hydros MCP request"
     assert msg["Auto-Submitted"] == "auto-generated"
     assert msg["Bcc"] is None and msg["Cc"] is None
-    body = msg.get_content()
-    assert f"{BASE}/request" in body
+    body = text_of(msg)
+    assert f"open {BASE} any time" in body and f"{BASE}/request" not in body
     # The note is a stranger's text and never goes into a mail.
     assert "Dana" not in body and "evil" not in body
 
@@ -134,8 +140,16 @@ def test_approve_sends_the_guide_link(outbox, google_says):
         assert "We emailed them." in tc.get(r.headers["location"]).text
     assert len(outbox) == 1 and outbox[0]["To"] == STRANGER
     assert outbox[0]["Subject"] == "You're in: Hydros MCP"
-    body = outbox[0].get_content()
-    assert f"{BASE}/guide" in body and STRANGER in body
+    body = text_of(outbox[0])
+    assert f"{BASE}/?step=connect" in body and STRANGER in body
+    # The steps are in the mail itself, as text and laid out in HTML, and
+    # every link leads to the one app page, not to the old addresses.
+    assert f"{BASE}/mcp" in body and "Issue Key" in body
+    for old in ("/setup", "/guide", "/request"):
+        assert f"{BASE}{old}" not in body
+    page = outbox[0].get_body(("html",)).get_content()
+    assert "Issue Key" in page and f"{BASE}/mcp" in page and f"{BASE}/guide-" not in page
+    assert f"src='{BASE}/guide/app-menu.png'" in page
 
 
 def test_decline_sends_a_short_note(outbox, google_says):
@@ -153,7 +167,7 @@ def test_decline_sends_a_short_note(outbox, google_says):
             tc.post(path, data={"csrf": token, "email": STRANGER}, follow_redirects=False)
     assert len(outbox) == 1 and outbox[0]["To"] == STRANGER
     assert outbox[0]["Subject"] == "Your Hydros MCP request"
-    assert "wasn't approved" in outbox[0].get_content()
+    assert "wasn't approved" in text_of(outbox[0])
 
 
 def test_approving_an_address_nobody_asked_with_sends_nothing(outbox, google_says):
@@ -201,10 +215,14 @@ def test_a_failed_send_never_breaks_the_page_and_logs_no_details(monkeypatch, ca
             assert r.headers["location"] == "/admin?msg=approved&mail=failed"
             assert "didn't go" in tc.get(r.headers["location"]).text
     lines = [r for r in caplog.records if r.getMessage() == "mail"]
-    assert len(lines) == 2 and all(r.fields["result"] == "failed" for r in lines)
+    # received, the admin's notice, approved
+    assert len(lines) == 3 and all(r.fields["result"] == "failed" for r in lines)
     assert {r.fields["reason"] for r in lines} == {type(error).__name__}
-    for secret in (SENDER, STRANGER, PASSWORD, "abcdefghijklmnop", "not accepted"):
-        assert secret not in caplog.text
+    # The server's own lines (the test client logs the fake sign-in's addresses).
+    ours = "\n".join(f"{r.getMessage()} {getattr(r, 'fields', '')} {r.exc_text or ''}" for r in caplog.records
+                      if r.name.startswith("hydros_mcp"))
+    for secret in (SENDER, STRANGER, OWNER, PASSWORD, "abcdefghijklmnop", "not accepted"):
+        assert secret not in ours
 
 
 def test_a_sent_mail_logs_its_kind_and_nothing_else(outbox, caplog):
@@ -274,3 +292,59 @@ def test_the_app_page_says_email_comes_only_when_mail_is_on(google_says):
         assert request_page.SENT in sent and request_page.WAITING in later
         assert ("You'll get an email" in sent) == mail and ("You'll get an email" in later) == mail
         assert ("Come back any time" in later) == (not mail)
+
+
+def test_approved_mail_quotes_the_setup_page_and_escapes_what_it_shows():
+    from hydros_mcp.app_page import SAVE_BUTTON, SAVED_NOTE, SIGN_IN_BUTTON
+    from hydros_mcp.mailer import approved_mail
+
+    subject, text, page = approved_mail(mail_settings(), "dana+<b>@example.com")
+    assert subject == "You're in: Hydros MCP"
+    for words in (SIGN_IN_BUTTON, SAVE_BUTTON, SAVED_NOTE):
+        assert words in text
+    assert "dana+<b>@example.com" in text
+    assert "<b>@example.com" not in page and "dana+&lt;b&gt;@example.com" in page
+    # No script, form or tracking: links and pictures from this server only.
+    assert "<script" not in page and "<form" not in page
+    for src in re.findall(r"src='([^']+)'", page):
+        assert src.startswith(f"{BASE}/")
+    for href in re.findall(r"href='([^']+)'", page):
+        assert href.startswith(f"{BASE}/")
+
+
+def test_approved_mail_follows_read_only_servers():
+    from hydros_mcp.mailer import approved_mail
+
+    _, text, _ = approved_mail(mail_settings(write_tools=False), STRANGER)
+    assert "Read & write" not in text and "Read only" in text
+
+
+def test_each_admin_hears_of_a_new_request_without_the_note(outbox, google_says):
+    second = "second-admin@example.com"
+    _, app = build(admin_emails=[OWNER, second])
+    with TestClient(app, base_url=BASE) as tc:
+        assert ask(tc, STRANGER, "Dana from the reef club") == "sent"
+        assert ask(tc, STRANGER, "again") == "waiting"
+    notices = [m for m in outbox if m["Subject"] == "Someone asked for access to Hydros MCP"]
+    # One mail each, so admins don't see each other's addresses; none for a repeat visit.
+    assert sorted(m["To"] for m in notices) == [OWNER, second]
+    for m in notices:
+        assert m["Cc"] is None and m["Bcc"] is None
+        body = text_of(m)
+        assert STRANGER in body and f"{BASE}/admin" in body
+        assert "Dana" not in body and "reef club" not in body
+
+
+def test_admin_notice_counts_the_others_waiting():
+    from hydros_mcp.mailer import admin_text
+
+    assert "other" not in admin_text(BASE, STRANGER, 1)[1]
+    assert "1 other request also waits." in admin_text(BASE, STRANGER, 2)[1]
+    assert "3 other requests also wait." in admin_text(BASE, STRANGER, 4)[1]
+
+
+def test_no_admin_notice_when_mail_is_off(outbox, google_says):
+    _, app = build(mail_from="", mail_app_password=None)
+    with TestClient(app, base_url=BASE) as tc:
+        assert ask(tc, STRANGER) == "sent"
+    assert outbox == []

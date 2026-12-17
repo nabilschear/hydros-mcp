@@ -195,14 +195,17 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   `OUTCOMES`, the note goes through `clean_note` and is escaped where it is
   shown, and the caps in `access.py` (`MAX_PENDING`, `NEW_PER_HOUR`,
   `MAX_NOTE`, the 30 and 90 days) stay in step with the privacy page and
-  `docs/sharing.md`. The owner hears of a request through `access_request`
-  (a count only) and an alert in the owner's project. Approve works only for
+  `docs/sharing.md`. The owner hears of a request through the admin email
+  when mail is on, and through `access_request` (a count only) and an
+  optional alert in the owner's project. Approve works only for
   an address that is waiting and only while there is room under
   `MAX_DEVICE_KEYS`.
 - **Mail to people who ask is narrow and optional.** `mailer.py` sends at
-  most three kinds (request received, approved, declined), only when
-  `MAIL_FROM` and `MAIL_APP_PASSWORD` are both set, only to the address
-  Google verified for a waiting or new request, and once per event. The host
+  most four kinds (request received, approved, declined, and the admins'
+  new-request notice), only when `MAIL_FROM` and `MAIL_APP_PASSWORD` are
+  both set, only to the address Google verified for a waiting or new request
+  or to the admins (one mail each), and once per event. The admin notice
+  names the verified address and a count, never the note. The host
   is fixed to smtp.gmail.com:587 with checked STARTTLS before login; don't
   make it a setting. Nothing a visitor types (the note included) goes into a
   mail or its headers. A send never raises into a page: it returns "sent",

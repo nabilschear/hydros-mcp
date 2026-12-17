@@ -28,9 +28,10 @@ What keeps it safe to leave open:
 
 A new request writes one log line, `access_request`, with how many are
 waiting and nothing about who asked; an alert on that line (docs/sharing.md)
-is how the owner hears of it. When mail is set up (mailer.py), the person who
-asked also gets a short "we got your request" email at the address Google
-verified.
+can tell the owner. When mail is set up (mailer.py), each admin gets an email
+naming the verified address (never the note), the person who asked gets a
+short "we got your request" email at the address Google verified, and the
+app page's words say an email will come; otherwise they say to check back.
 
 /request itself is kept as an address (old links, emails): it leads to the
 app page.
@@ -38,6 +39,7 @@ app page.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -121,10 +123,13 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
             return home("failed")
         if outcome == "sent":
             # No address and no note: only that one came in, and how many wait now.
-            logs.event(log, logging.INFO, "access_request", waiting=len(await requests.pending()))
+            waiting = len(await requests.pending())
+            logs.event(log, logging.INFO, "access_request", waiting=waiting)
             if mailer:
-                # Only to the address Google just verified, and only for a new request.
-                await mailer.request_received(email)
+                # Only to the address Google just verified, and only for a new request;
+                # the admins hear of it at the same time (the note stays on /admin).
+                await asyncio.gather(mailer.request_received(email),
+                                     mailer.admin_notice(email, waiting))
         # Waiting and turned down show from the request itself on the app page.
         return signin.remember(home(outcome if outcome in OUTCOMES else ""), email)
 
