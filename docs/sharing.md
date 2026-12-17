@@ -127,12 +127,19 @@ before the server ever sees them.
 
 ### An email to you when someone asks
 
-The server doesn't email you about a request. Instead it writes one log line per new request,
-`access_request`, holding only how many are waiting, and Cloud Monitoring
-emails you when that line appears. The email says a request is waiting and
+With [email set up](#emails-to-the-person-who-asked), the server emails each
+admin itself when a new request comes in: one email each, subject "Someone
+asked for access to Hydros MCP", from the sending account. It names the
+address Google verified for the person, says how many others are waiting and
+links to the admin page. Their note is never in it; it's on the admin page.
+Asking again sends nothing.
+
+Without email set up, or if you'd rather have it as well, a Cloud Monitoring
+alert works too. The server writes one log line per new request,
+`access_request`, holding only how many are waiting, and an alert can email
+you when that line appears. That email says a request is waiting and
 carries whatever you put in the policy's note, such as your admin page
-address. It never holds the person's address or their note; those are on
-the admin page only.
+address. It never holds the person's address or their note.
 
 Run this once in Cloud Shell. It uses an email notification channel, so
 make one first if you have none (**Monitoring → Alerting → Edit
@@ -179,13 +186,17 @@ log line like this one counts, so look again before then.
 ### Emails to the person who asked
 
 Optional, and off until you set it up. Once on, the server sends three short
-plain-text emails, each only to the address Google verified when the person
-signed in to ask:
+emails, each only to the address Google verified when the person signed in
+to ask:
 
 - **We got your request**, when a new request comes in (asking again sends
   nothing).
-- **You're in**, when you press Approve, with a link to the setup guide.
+- **You're in**, when you press Approve: the setup steps, with the HYDROS app
+  pictures, laid out for a phone, and a link to the full guide.
 - **Your request**, a short decline note, when you press Decline.
+
+Each admin also gets the email about a new request
+([above](#an-email-to-you-when-someone-asks)).
 
 The request page and the setup guide then say an email will come, and the
 admin page says whether each one went. A failed send never stops a request

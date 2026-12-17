@@ -377,7 +377,7 @@ def guide_body(settings: Settings, mail_on: bool = False) -> str:
         f"<p>You should see &ldquo;{SAVED_NOTE}&rdquo;</p>"
         + saved +
         "</li>"
-        "<li><b>Add the connector in your assistant.</b>"
+        "<li><b id=connect>Add the connector in your assistant.</b>"
         "<p>Every assistant asks for the same two things: a name (Hydros) and the connector "
         "address from the table above. Leave any client ID or secret box empty.</p>"
         + _connector_sketch(a["connector"]) +

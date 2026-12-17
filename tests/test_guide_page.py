@@ -307,7 +307,8 @@ def test_connector_sketch_shows_this_servers_connector_address():
 def test_connect_step_lists_each_assistant_and_only_ones_the_sign_in_accepts():
     from hydros_mcp import clients
     step = _steps(page()).split("</li>")[3]
-    assert "<b>Add the connector in your assistant.</b>" in step
+    # id=connect: the "you're in" email links here for where each assistant keeps this.
+    assert "<b id=connect>Add the connector in your assistant.</b>" in step
     assert len(guide_page.CONNECT) >= 6
     for known, name, way in guide_page.CONNECT:
         # A row is only ever for an assistant whose return address the sign-in accepts.
