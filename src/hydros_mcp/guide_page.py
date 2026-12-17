@@ -415,6 +415,10 @@ def guide_body(settings: Settings, mail_on: bool = False) -> str:
         "tank's readings to your assistant and doesn't store them. The "
         "<a href='/privacy'>privacy policy</a> has the details, including who else sees "
         "what.</p>"
+        + (f"<p>A saved key that goes {settings.key_idle_days} days without use is switched off. "
+           "Using it, or signing in to the setup page, starts the count again"
+           + (", and you'll get an email a few days before." if mail_on else ".")
+           + " If it does switch off, save a key again.</p>" if settings.key_idle_days else "") +
         "<p>To stop: on the setup page press "
         f"<b>{DELETE_BUTTON}</b>, revoke the key in the HYDROS app, and remove the connector "
         "in your assistant.</p>"

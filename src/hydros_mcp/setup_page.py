@@ -32,6 +32,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from .access import AccessList
 from .brand import HEAD_LINKS, HEADER_IMG
 from .hydros import HydrosError
+from .idle_keys import day_text
 from .tenants import Tenants, check_device_key_format, known_access
 
 log = logging.getLogger(__name__)
@@ -325,6 +326,10 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
             )
         email = str(user["email"])
         csrf = sessions.token("csrf", user["sid"])
+        idle = tenants.idle if tenants.idle is not None and tenants.idle.on else None
+        # Signing in here keeps a saved key on for another stretch (idle_keys.py).
+        if idle is not None:
+            await idle.keep_on(email)
         saved = await tenants.keys.get(email) if tenants.keys else None
         msg = request.query_params.get("msg", "")
         notes = {
@@ -342,8 +347,18 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
                          "It isn't shown here, by design.</p>")
             if can_write:
                 parts.append(_ACCESS_SEEN[known_access(saved)])
+            found = await idle.status(email, saved) if idle is not None else None
+            if found:
+                parts.append(f"<p class=note>Keys that go {idle.days} days without use are switched off. "
+                             f"Yours stays on until {day_text(found['off_at'], settings.display_tz)}; "
+                             "using it or signing in here starts the count again.</p>")
         else:
-            parts.append("<p>No device key is saved for your account yet.</p>")
+            off = await tenants.usage.switched_off_at(email) if idle is not None else None
+            if off:
+                parts.append(f"<p>Your device key was switched off on {day_text(off, settings.display_tz)} "
+                             f"after {idle.days} days without use. Save one again below to carry on.</p>")
+            else:
+                parts.append("<p>No device key is saved for your account yet.</p>")
         parts.append(
             "<form method=post action='/setup/key'>"
             f"<input type=hidden name=csrf value='{csrf}'>"

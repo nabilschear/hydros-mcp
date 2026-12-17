@@ -55,6 +55,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `WRITE_LIMIT_PER_MINUTE` | `6` | The most changes one person can send in a minute (clearing an override is never limited); `0` for no limit |
 | `WRITE_LIMIT_PER_HOUR` | `30` | The same, per hour |
 | `MAX_DEVICE_KEYS` | `20` | The most device keys the server holds, one per person; `0` for no cap |
+| `KEY_IDLE_DAYS` | `30` | A saved device key that goes this many days without use is deleted, with a warning email 5 days before when mail is on; `0` keeps keys until deleted ([Sharing](sharing.md#keys-that-go-unused)) |
 | `BASE_URL` | | The public https URL, used for sign-in redirects and for every address the server shows (the setup guide's included). Moving to another domain means changing this and the redirect URIs on the Google OAuth client |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
@@ -68,7 +69,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |
 | `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
 | `CONTACT_EMAIL` | | An address people can write to about your copy of the server, such as a support group. Shown on the home, request, guide and privacy pages when set. Set it on the service, never in the repo |
-| `MAIL_FROM` | | The Gmail address that emails people who ask for access (request received, approved, declined). Mail is off unless this and `MAIL_APP_PASSWORD` are both set ([Sharing](sharing.md#emails-to-the-person-who-asked)) |
+| `MAIL_FROM` | | The Gmail address that emails people who ask for access (request received, approved, declined) and people whose key is about to be switched off for going unused, or was. Mail is off unless this and `MAIL_APP_PASSWORD` are both set ([Sharing](sharing.md#emails-to-the-person-who-asked)) |
 | `MAIL_APP_PASSWORD` | | A Google app password for `MAIL_FROM` (secret: Secret Manager). Sent only to smtp.gmail.com over TLS |
 | `MAIL_FROM_NAME` | `Hydros MCP` | The name shown beside `MAIL_FROM` |
 | `EXTRA_REDIRECT_URIS` | | More assistants that may finish a sign-in, on top of the built-in list (`src/hydros_mcp/clients.py`: Claude, ChatGPT, Gemini, Mistral, Perplexity, Grok, Copilot Studio, Cursor, VS Code, and tools on your own computer). Each entry is an assistant's return address (its OAuth redirect URI) as a full https address, separated by commas; a `*` may stand only in the path, after some fixed text. Whoever controls an address here can receive a person's sign-in, so add only an address the assistant's maker documents. Anything looser stops the server ([Security](security.md)) |

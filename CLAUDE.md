@@ -18,6 +18,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
 - `src/hydros_mcp/request_page.py`: the public /request page, where someone not on the list asks for access by signing in with Google; it borrows the setup page's sign-in (`SignIn` in `setup_page.py`) and files the request in `AccessRequests`
 - `src/hydros_mcp/mailer.py`: the optional emails to people who ask for access (received, approved, declined), sent through Gmail; off unless `MAIL_FROM` and `MAIL_APP_PASSWORD` are set
+- `src/hydros_mcp/idle_keys.py`: switches off saved device keys that go `KEY_IDLE_DAYS` (30) without use: a warning mail 5 days before, the setup page sign-in that keeps a key on, and the sweep that checks everyone (at most every 6 hours, started by a tool call or the admin page; no timer of its own)
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
 - `src/hydros_mcp/access.py`: runtime allow-list, requests for access, replacement provider key, last-used times and which keys were used each quarter (encrypted Firestore)
 - `src/hydros_mcp/config.py`: settings from environment variables
@@ -29,6 +30,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, setup page, sign-in checks)
 - `tests/test_admin.py`: admin page tests
 - `tests/test_mail.py`: the access emails (off by default, only to verified addresses, Gmail over checked TLS, failures logged without details)
+- `tests/test_idle_keys.py`: keys that go unused (warning once, switch-off, what keeps a key on, use still counted for the quarter)
 - `tests/test_requests.py`: request page tests (only a Google-verified address can ask, the limits, approve and decline on the admin page, what is stored and logged)
 - `tests/test_public_pages.py`: home and privacy page tests
 - `tests/test_clients.py`: sign-in return addresses (every known assistant gets through with what it sends, strangers and look-alikes don't, a loose extra address stops the server)
@@ -169,6 +171,12 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
 - **At most `MAX_DEVICE_KEYS` saved device keys** (default 20). The setup
   page refuses a new key past that (`Tenants.room_for_new_key`); replacing
   your own key is always allowed.
+- **Unused keys are switched off by `IdleKeys` only.** A key's dates come from
+  its saved record (`savedAt`, `keptAt`, `warnedAt`) and the usage record's
+  last use of that key; switching off calls `UsageLog.keep` before the
+  delete, so the key still counts for its quarter. Only a signed-in visit to
+  the caller's own setup page keeps a key on, never a link token. No timer or
+  Cloud Scheduler job: the check runs on use and in `sweep`.
 - **Records that expire carry `expireAt`.** `firestore_store` in `auth.py`
   writes the expiry as a Firestore timestamp (`EXPIRY_FIELD`) on every record
   stored with a `ttl`, so the TTL policies in `docs/security.md` can delete it. Device
@@ -198,12 +206,14 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   optional alert in the owner's project. Approve works only for
   an address that is waiting and only while there is room under
   `MAX_DEVICE_KEYS`.
-- **Mail to people who ask is narrow and optional.** `mailer.py` sends at
-  most four kinds (request received, approved, declined, and the admins'
-  new-request notice), only when `MAIL_FROM` and `MAIL_APP_PASSWORD` are
-  both set, only to the address Google verified for a waiting or new request
-  or to the admins (one mail each), and once per event. The admin notice
-  names the verified address and a count, never the note. The host
+- **Mail is narrow and optional.** `mailer.py` sends at most six kinds
+  (request received, approved, declined, the admins' new-request notice, and
+  for a saved key that goes unused a warning and a switched-off note from
+  `idle_keys.py`), only when `MAIL_FROM` and `MAIL_APP_PASSWORD` are both
+  set, only to an address Google verified (for a waiting or new request, or
+  the account that saved the key) or to the admins (one mail each), and once
+  per event. The admin notice names the verified address and a count, never
+  the note. The host
   is fixed to smtp.gmail.com:587 with checked STARTTLS before login; don't
   make it a setting. Nothing a visitor types (the note included) goes into a
   mail or its headers. A send never raises into a page: it returns "sent",

@@ -306,6 +306,9 @@ class UsageLog:
             record = await self.record(email)
             if tool:
                 record["lastUsed"] = int(now)
+            else:
+                # A key is being saved: an earlier switch-off no longer applies.
+                record.pop("switchedOffAt", None)
             if fp:
                 prints = _prints(record)
                 entry = prints.setdefault(fp, {"at": None, "q": []})
@@ -339,6 +342,22 @@ class UsageLog:
             await self._store.put(key=self._user_id(email), collection=_USAGE_COLLECTION, value=record)
         except Exception:  # noqa: BLE001 - never in the way of deleting a key
             pass
+
+    async def note_switched_off(self, email: str) -> None:
+        """A saved key of this person's was switched off for going unused."""
+        if self._store is None:
+            return
+        try:
+            record = await self.record(email)
+            record["switchedOffAt"] = int(self._clock())
+            await self._store.put(key=self._user_id(email), collection=_USAGE_COLLECTION, value=record)
+        except Exception:  # noqa: BLE001 - the key is already gone; this is only a note
+            pass
+
+    async def switched_off_at(self, email: str) -> int | None:
+        """When a key of this person's was last switched off for going unused."""
+        at = (await self.record(email)).get("switchedOffAt")
+        return int(at) if at else None
 
     async def last_used(self, email: str) -> int | None:
         record = await self.record(email)
