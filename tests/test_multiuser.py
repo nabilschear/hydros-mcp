@@ -70,7 +70,7 @@ def as_user(monkeypatch):
 
 async def device_name(mcp) -> object:
     async with Client(mcp) as c:
-        res = await c.call_tool("hydros_device_info", {})
+        res = await c.call_tool("hydros_device_info", {}, raise_on_error=False)
     return json.loads(res.content[0].text)
 
 
@@ -126,6 +126,26 @@ def test_server_key_setting_is_ignored_with_sign_in(caplog):
     with caplog.at_level("WARNING", logger="hydros_mcp"):
         create_server(settings(device_key=None), transport=httpx.MockTransport(net))
     assert "HYDROS_DEVICE_KEY" not in caplog.text
+
+
+def test_a_revoked_key_sends_the_person_to_their_page(as_user, monkeypatch):
+    """A saved key HYDROS no longer accepts gets plain words and the page's address,
+    not the operator's wording about provider and device key secrets."""
+    import asyncio
+
+    import test_server
+
+    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    with TestClient(mcp.http_app(path="/mcp", stateless_http=True), base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        token = csrf_of(tc.get("/setup").text)
+        tc.post("/setup/key", data={"csrf": token, "device_key": FRIEND_DEVICE}, follow_redirects=False)
+    monkeypatch.delitem(test_server.DEVICE_NAMES, FRIEND_DEVICE)
+    as_user["email"] = FRIEND
+    out = asyncio.run(device_name(mcp))
+    assert out["status"] == 401
+    assert "didn't accept your device key" in out["error"] and f"at {BASE}/," in out["error"]
+    assert "provider key" not in out["error"]
 
 
 async def test_no_signed_in_email_is_refused(as_user):

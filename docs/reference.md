@@ -6,6 +6,8 @@
 
 Every tool also carries a short title that assistants show, and a mark saying
 whether it only reads or makes a change, so an assistant can ask before a change.
+A tool that fails says so (the answer is marked as an error) in plain words,
+with what to do next.
 
 These tools only read, and work with any device key.
 
@@ -69,9 +71,9 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `SERVER_SECRET_PREVIOUS` | | Only while [replacing the server secret](security.md#replacing-the-server-secret): the old one, so records saved under it are still read and moved to the new one |
 | `OAUTH_STORAGE` | `firestore` | `firestore` or `memory` |
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |
-| `DISPLAY_TZ` | `UTC` | Time zone for timestamps in answers |
+| `DISPLAY_TZ` | `UTC` | Time zone the tools give times in, and read a time with no offset in. Every time carries its offset, and assistants are asked to tell people times in their own zone |
 | `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
-| `CONTACT_EMAIL` | | An address people can write to about your copy of the server, such as a support group. Shown on the home, request, guide and privacy pages when set. Set it on the service, never in the repo |
+| `CONTACT_EMAIL` | | An address people can write to about your copy of the server. Shown on the app page and the privacy page when it is one plain address. Set it on the service, never in the repo |
 | `MAIL_FROM` | | The Gmail address that emails people who ask for access (request received, approved, declined) and people whose key is about to be switched off for going unused, or was. Mail is off unless this and `MAIL_APP_PASSWORD` are both set ([Sharing](sharing.md#emails-to-the-person-who-asked)) |
 | `MAIL_APP_PASSWORD` | | A Google app password for `MAIL_FROM` (secret: Secret Manager). Sent only to smtp.gmail.com over TLS |
 | `MAIL_FROM_NAME` | `Hydros MCP` | The name shown beside `MAIL_FROM` |

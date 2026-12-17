@@ -259,7 +259,7 @@ async def test_a_tool_call_works_after_the_change_without_saving_the_key_again(m
                             transport=httpx.MockTransport(net))
     assert any("SERVER_SECRET_PREVIOUS is set" in r.getMessage() for r in caplog.records)
     async with Client(mcp) as c:
-        res = await c.call_tool("hydros_device_info", {})
+        res = await c.call_tool("hydros_device_info", {}, raise_on_error=False)
     out = json.loads(res.content[0].text)
     assert "error" not in out
     assert calls, "the friend's own controller was read"

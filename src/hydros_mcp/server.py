@@ -13,23 +13,26 @@ Run modes (set with environment variables, see README):
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import os
 import secrets
 import time
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone, tzinfo
+from zoneinfo import ZoneInfo
 from typing import Annotated, Any, Literal
 
 import httpx2 as httpx
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_access_token
+from fastmcp.tools import ToolResult
 from mcp.types import Icon
 from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import analysis, logs
+from . import __version__, analysis, logs
 from .access import AccessRequests, AccessList, ProviderKeyStore, UsageLog
 from .admin_page import add_admin_routes
 from .app_page import add_app_routes
@@ -37,7 +40,8 @@ from .auth import build_admin_storage, build_auth, build_base_store, build_devic
 from .brand import PNG_PATH, PNG_SIZE, SVG_PATH, add_brand_routes
 from .config import MCP_PATH, Settings
 from .guide_page import add_guide_routes
-from .hydros import MODE_KEY, READ_ONLY_KEY_MESSAGE, HydrosClient, HydrosError, check_command, now_ms
+from .hydros import (KEY_REFUSED_MESSAGE, MODE_KEY, READ_ONLY_KEY_MESSAGE, HydrosClient, HydrosError,
+                     check_command, now_ms)
 from .public_pages import add_public_routes
 from .idle_keys import IdleKeys
 from .mailer import Mailer
@@ -64,8 +68,8 @@ def _tool(kind: dict, title: str) -> dict:
 INSTRUCTIONS = """\
 Access to the signed-in person's own CoralVue HYDROS reef aquarium controller
 (or collective).
-If a tool says no device key is saved, the person adds one on the server's setup
-page (the error gives the address); never ask for a key in chat.
+If a tool says no device key is saved, the person adds one on the server's page
+(the error gives the address); never ask for a key in chat.
 
 Good starting points:
 - hydros_current_state: live readings, output levels and alerts right now.
@@ -82,10 +86,14 @@ Good starting points:
   keeps no alert history; hydros_current_state shows the alerts active now.
 - hydros_controls: every output and mode that can be controlled, the values and commands
   each accepts, and which overrides are in place now.
-Units: temperature °C, salinity PSU, alkalinity dKH, ORP mV, flow L/h, whatever display
-units the controller is set to. Alert text comes from the controller in its display units
-(for example salinity as SG), so a number in an alert can differ from the reading beside
-it. Output levels are percent.
+Units: readings always come in HYDROS's fixed units (temperature °C, salinity PSU,
+alkalinity dKH, ORP mV, flow L/h), whatever display units the controller is set to.
+Answer in the units the person uses (for example °F, or salinity as SG), converting as
+needed. Alert text comes from the controller in its display units, so a number in an
+alert can differ from the reading beside it. Output levels are percent.
+Times: every time a tool returns carries its UTC offset. Tell the person times in their
+own time zone, and give tools start and end times with an offset (for example
+2026-12-01T08:00-08:00); a time with no offset is read in the server's zone ({zone}).
 """
 
 READ_ONLY_INSTRUCTIONS = """
@@ -113,17 +121,17 @@ limits or how an output is configured.
 """
 
 
-def instructions_for(write_tools: bool) -> str:
+def instructions_for(write_tools: bool, zone: str = "UTC") -> str:
     """What the server tells the assistant about itself, with or without write tools."""
-    return INSTRUCTIONS + (WRITE_INSTRUCTIONS if write_tools else READ_ONLY_INSTRUCTIONS)
+    return INSTRUCTIONS.format(zone=zone) + (WRITE_INSTRUCTIONS if write_tools else READ_ONLY_INSTRUCTIONS)
 
 
 def _window(hours: float | None, days: float | None, start: str | None, end: str | None,
-            default_hours: float) -> tuple[int, int]:
+            default_hours: float, tz: tzinfo = timezone.utc) -> tuple[int, int]:
     """Resolve a time window to epoch ms. ISO times win over relative ones."""
-    end_ms = _parse_iso(end) if end else now_ms()
+    end_ms = _parse_iso(end, tz) if end else now_ms()
     if start:
-        start_ms = _parse_iso(start)
+        start_ms = _parse_iso(start, tz)
     else:
         span_h = hours if hours is not None else (days * 24 if days is not None else default_hours)
         start_ms = end_ms - int(span_h * 3_600_000)
@@ -132,13 +140,17 @@ def _window(hours: float | None, days: float | None, start: str | None, end: str
     return start_ms, end_ms
 
 
-def _parse_iso(value: str) -> int:
+def _parse_iso(value: str, tz: tzinfo = timezone.utc) -> int:
+    """An ISO time as epoch ms. A time with no offset is read in `tz`, the zone the
+    server shows times in, so it means the same as the times the tools return."""
     try:
-        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError as exc:
-        raise HydrosError(None, f"Could not read the time '{value}'; use ISO format like 2026-12-01T08:00") from exc
+        raise HydrosError(
+            None, f"Could not read the time '{value}'; use ISO format with an offset, like 2026-12-01T08:00-08:00"
+        ) from exc
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.replace(tzinfo=tz)
     return int(dt.timestamp() * 1000)
 
 
@@ -277,7 +289,7 @@ def create_server(
             raise HydrosError(401, "No signed-in account on this request.")
         return await tenants.client_for(email)
 
-    name = "HYDROS reef controller" if settings.write_tools else "HYDROS reef controller (read-only)"
+    name = "Hydros MCP" if settings.write_tools else "Hydros MCP (read-only)"
     # With sign-in on, the server has a public address, so it can tell clients
     # where its own logo and home page are.
     site = settings.site if signed_in else ""
@@ -285,7 +297,7 @@ def create_server(
         Icon(src=f"{site}{SVG_PATH}", mimeType="image/svg+xml", sizes=["any"]),
         Icon(src=f"{site}{PNG_PATH}", mimeType="image/png", sizes=[PNG_SIZE]),
     ] if site else None
-    mcp = FastMCP(name, instructions=instructions_for(settings.write_tools), auth=auth,
+    mcp = FastMCP(name, instructions=instructions_for(settings.write_tools, tz), auth=auth,
                   icons=icons, website_url=site or None)
     if signed_in:
         add_brand_routes(mcp)
@@ -317,11 +329,15 @@ def create_server(
             # (HYDROS said no, or could not be reached) is worth a warning.
             level = logging.INFO if reason == "not_sent" else logging.WARNING
             logs.event(log, level, "tool_error", tool=tool, status=exc.status, reason=reason, ms=took())
-            return {"error": exc.message, "status": exc.status}
+            message = exc.message
+            if exc.status == 401 and exc.message.startswith(KEY_REFUSED_MESSAGE) and signed_in:
+                where = f" at {tenants.setup_url}" if tenants.setup_url else " on the server's page"
+                message = DEAD_KEY_MESSAGE.format(where=where)
+            return _failed({"error": message, "status": exc.status})
         except Exception:  # noqa: BLE001 - a bug must not reach the assistant as raw error text
             ref = secrets.token_hex(4)
             logs.problem(log, "tool_crash", tool=tool, ref=ref, ms=took())
-            return {"error": _CRASH_MESSAGE.format(ref=ref), "status": None}
+            return _failed({"error": _CRASH_MESSAGE.format(ref=ref), "status": None})
         logs.event(log, logging.INFO, "tool_ok", tool=tool, ms=took())
         return result
 
@@ -406,13 +422,17 @@ def create_server(
         names: Annotated[list[str], Field(description="Series names from hydros_list_series (1-20)")],
         hours: Annotated[float | None, Field(description="Look back this many hours")] = None,
         days: Annotated[float | None, Field(description="Look back this many days (used if hours not given)")] = None,
-        start: Annotated[str | None, Field(description="ISO start time; overrides hours/days")] = None,
-        end: Annotated[str | None, Field(description="ISO end time; default now")] = None,
+        start: Annotated[str | None, Field(
+            description="ISO start time with its UTC offset, like 2026-12-01T08:00-08:00; overrides hours/days"
+        )] = None,
+        end: Annotated[str | None, Field(description="ISO end time with its UTC offset; default now")] = None,
         resolution: Annotated[
             Literal["auto", "10m", "2h", "1d"],
             Field(description="auto picks 10m up to 7 days, 2h up to 60 days, else 1d"),
         ] = "auto",
-        max_points_per_series: Annotated[int, Field(ge=5, le=500)] = 60,
+        max_points_per_series: Annotated[int, Field(
+            ge=5, le=500, description="Most points listed per series, evenly thinned (the stats use them all)"
+        )] = 60,
     ) -> Any:
         """Values over time for chosen series, with min/max/mean, latest value, gaps in
         reporting, and an evenly thinned list of points. For an on/off series: its real
@@ -424,7 +444,7 @@ def create_server(
         async def run():
             if not names or len(names) > 20:
                 raise HydrosError(None, "Give between 1 and 20 series names")
-            s, e = _window(hours, days, start, end, default_hours=24)
+            s, e = _window(hours, days, start, end, default_hours=24, tz=ZoneInfo(tz))
             res = _pick_resolution(e - s) if resolution == "auto" else resolution
             # On/off points are only in the 10m data; fetch a little earlier to know where each stood.
             fetch_from = _look_back(s) if res == "10m" else s
@@ -453,7 +473,9 @@ def create_server(
     async def hydros_on_periods(
         names: Annotated[list[str], Field(description="Output or on/off input series names (1-10)")],
         days: Annotated[float, Field(gt=0, le=33, description="Look back this many days (max 33)")] = 7,
-        max_periods: Annotated[int, Field(ge=1, le=200)] = 40,
+        max_periods: Annotated[int, Field(
+            ge=1, le=200, description="Most on-periods listed per series, the latest ones (the stats use them all)"
+        )] = 40,
     ) -> Any:
         """For outputs and on/off inputs: each period it was on, with start, end and duration,
         plus shortest/longest/average/median on-time. Use it to see how long auto water change
@@ -490,7 +512,7 @@ def create_server(
 
     @mcp.tool(**_tool(READ_ONLY, "Bouncing or quiet level sensors"))
     async def hydros_sensor_flapping(
-        days: Annotated[float, Field(gt=0, le=33)] = 7,
+        days: Annotated[float, Field(gt=0, le=33, description="Look back this many days (max 33)")] = 7,
         quiet_after_hours: Annotated[
             float, Field(gt=0, description="Flag on/off inputs with no change for this long")
         ] = 72,
@@ -542,9 +564,9 @@ def create_server(
 
     @mcp.tool(**_tool(READ_ONLY, "Controller event log"))
     async def hydros_events(
-        days: Annotated[float, Field(gt=0, le=93)] = 3,
+        days: Annotated[float, Field(gt=0, le=93, description="Look back this many days (max 93)")] = 3,
         contains: Annotated[str | None, Field(description="Only events whose text contains this (case-insensitive)")] = None,
-        limit: Annotated[int, Field(ge=1, le=500)] = 100,
+        limit: Annotated[int, Field(ge=1, le=500, description="Most events to list, newest first")] = 100,
     ) -> Any:
         """The controller's event log (kept 93 days), newest first: what each schedule did
         (water change and top-off steps, doses with amounts), boots and resets. Each event
@@ -636,12 +658,25 @@ def create_server(
     revision = (os.environ.get("K_REVISION") or "").strip()
 
     async def health(_: Request) -> JSONResponse:
-        return JSONResponse({"ok": True, "revision": revision} if revision else {"ok": True})
+        return JSONResponse({"ok": True, "version": __version__, **({"revision": revision} if revision else {})})
 
     for path in ("/health", "/healthz"):
         mcp.custom_route(path, methods=["GET"])(health)
 
     return mcp
+
+
+DEAD_KEY_MESSAGE = (
+    "HYDROS didn't accept your device key. It may have been revoked or deleted in the HYDROS app. "
+    "Make a new device key there and save it{where}, signed in with the same Google account. "
+    "If a new key is refused too, tell the server's owner."
+)
+
+
+def _failed(answer: dict[str, Any]) -> ToolResult:
+    """A tool's answer marked as an error, so every assistant sees that the call failed.
+    The same words go in the text and in the structured answer."""
+    return ToolResult(content=json.dumps(answer, ensure_ascii=False), structured_content=answer, is_error=True)
 
 
 _CRASH_MESSAGE = (
@@ -762,8 +797,8 @@ _OUTCOMES = {"hydros_refused": "refused", "hydros_error": "refused", "not_sent":
 _KNOWN_READ_ONLY = (
     "This device key is read-only, so nothing was sent: HYDROS refused an earlier change from it for "
     "that reason, and a key's access never changes. To allow changes, the person creates a "
-    "new device key with write access in the HYDROS app (their controller, Device Properties, Manage "
-    "API Keys), saves it on this server's page in place of the old one, then revokes the old key "
+    "new device key with write access in the HYDROS app (the menu at the top right, Device Properties, Manage "
+    "Device Keys), saves it on this server's page in place of the old one, then revokes the old key "
     "in the app. Tell them that; do not try another way."
 )
 
@@ -797,14 +832,14 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
         if known_access(saved) == "read":
             seen["outcome"] = "read_only_key"
             record()
-            return {"error": _KNOWN_READ_ONLY, "status": None}
+            return _failed({"error": _KNOWN_READ_ONLY, "status": None})
 
         if limited:
             wait = limiter.take(who)
             if wait is not None:
                 seen["outcome"] = "rate_limited"
                 record()
-                return {
+                return _failed({
                     "error": (
                         "Too many changes in a short time, so this one was not sent. The server allows "
                         f"{_limit_words(limiter)} per person. Try again in {wait_words(wait)}. Clearing an "
@@ -812,7 +847,7 @@ def _add_write_tools(mcp: FastMCP, client, call, limiter: WriteLimiter, actor, s
                         "person what happened."
                     ),
                     "status": None,
-                }
+                })
 
         @functools.wraps(run)
         async def tracked():

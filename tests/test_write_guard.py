@@ -33,7 +33,7 @@ def fresh():
 
 async def call(server, name: str, args: dict | None = None) -> dict:
     async with Client(server) as c:
-        res = await c.call_tool(name, args or {})
+        res = await c.call_tool(name, args or {}, raise_on_error=False)
     return json.loads(res.content[0].text)
 
 

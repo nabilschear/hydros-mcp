@@ -220,7 +220,7 @@ def approved_mail(site: str, email: str) -> Mail:
 
 def declined_mail(site: str) -> Mail:
     return compose(
-        site, "Your Hydros MCP request", "About your request",
+        site, "Your Hydros MCP request wasn't approved", "About your request",
         ["Thanks for asking about Hydros MCP. Sorry, your request wasn't approved."],
         notes=["Questions? Just reply to this email."],
         reason=_asked(site))

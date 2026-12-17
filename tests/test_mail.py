@@ -167,7 +167,7 @@ def test_decline_sends_a_short_note(outbox, google_says):
         for path in ("/admin/requests/decline", "/admin/requests/approve"):
             tc.post(path, data={"csrf": token, "email": STRANGER}, follow_redirects=False)
     assert len(outbox) == 1 and outbox[0]["To"] == STRANGER
-    assert outbox[0]["Subject"] == "Your Hydros MCP request"
+    assert outbox[0]["Subject"] == "Your Hydros MCP request wasn't approved"
     assert "wasn't approved" in text_of(outbox[0])
 
 

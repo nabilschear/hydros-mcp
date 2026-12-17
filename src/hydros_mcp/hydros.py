@@ -33,6 +33,8 @@ from urllib.parse import quote, urlparse
 import httpx2 as httpx
 from key_value.aio.protocols import AsyncKeyValue
 
+from . import __version__
+
 RESOLUTIONS = ("10m", "2h", "1d", "events")
 
 # Hosts the API may hand back in pollUrl / streamUrl. The poll token is only
@@ -84,12 +86,19 @@ _PACE_WORDS = {
     "session": "new live state sessions",
 }
 
+# HYDROS's answer to keys it doesn't accept: most often a device key that was
+# revoked or deleted in the app. A shared server replaces it with words that
+# point the person to their own page (server.DEAD_KEY_MESSAGE).
+KEY_REFUSED_MESSAGE = (
+    "HYDROS didn't accept the keys: the device key may have been revoked or deleted in the "
+    "HYDROS app, or the provider key may be wrong."
+)
+
 READ_ONLY_KEY_MESSAGE = (
     "HYDROS refused the change because this device key is read-only. Nothing was changed. "
     "A key's access can't be widened: create a new device key with write access in the HYDROS "
     "app (the menu at the top right, Device Properties, Manage Device Keys), save it on this "
-    "server's setup "
-    "page in place of the old one, then revoke the old key in the app."
+    "server's page in place of the old one, then revoke the old key in the app."
 )
 
 
@@ -200,7 +209,7 @@ class HydrosClient:
         self._http = httpx.AsyncClient(
             timeout=timeout,
             transport=transport,
-            headers={"Accept": "application/json", "User-Agent": "hydros-mcp/0.1"},
+            headers={"Accept": "application/json", "User-Agent": f"hydros-mcp/{__version__}"},
             follow_redirects=False,
         )
         self._session: dict[str, Any] | None = None
@@ -721,7 +730,7 @@ def _error_message(resp: httpx.Response) -> str:
     detail = _error_detail(resp)
     hints = {
         400: "HYDROS rejected the request as not valid.",
-        401: "HYDROS rejected the keys (check the provider key and device key secrets).",
+        401: KEY_REFUSED_MESSAGE,
         403: "HYDROS refused this request for this device key.",
         404: "HYDROS has no data for that (for live state: the controller has not reported recently).",
         413: "Too much data for one request; ask for fewer series or a shorter range.",

@@ -14,7 +14,7 @@ from hydros_mcp.config import Settings
 from hydros_mcp.hydros import HydrosClient
 from hydros_mcp.server import _failure_reason, _tool_name, create_server
 
-from test_server import DEVICE, FAKE, PROVIDER, handler, make_server, reset_fake
+from test_server import DEVICE, FAKE, PROVIDER, make_server, reset_fake
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +30,7 @@ def events(caplog) -> list[logging.LogRecord]:
 
 async def call(server, name: str, args: dict | None = None) -> dict:
     async with Client(server) as c:
-        res = await c.call_tool(name, args or {})
+        res = await c.call_tool(name, args or {}, raise_on_error=False)
     return json.loads(res.content[0].text)
 
 

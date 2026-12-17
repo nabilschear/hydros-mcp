@@ -1,6 +1,9 @@
 <p align="center"><img src="src/hydros_mcp/static/logo.png" alt="Hydros MCP logo" width="128" height="128"></p>
 
-# hydros-mcp
+# Hydros MCP
+
+[![tests](https://github.com/nabilschear/hydros-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/nabilschear/hydros-mcp/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 An [MCP](https://modelcontextprotocol.io) server for CoralVue HYDROS reef
 controllers. It lets an AI assistant (Claude, ChatGPT, Gemini and others)
@@ -66,7 +69,7 @@ To run your own, follow [Setting up your own server](docs/setup.md):
    [publish the sign-in app](docs/setup.md#publish-the-sign-in-app).
 4. [Turn on auto-deploy from GitHub](docs/setup.md#4-turn-on-auto-deploy-from-github),
    so each push to `main` is tested and deployed.
-5. [Add it to Claude](docs/setup.md#5-add-it-to-claude) as a custom connector.
+5. [Add it to your assistant](docs/setup.md#5-add-it-to-claude) (Claude or another) as a custom connector.
 
 Or skip Cloud Run and use it only on your own computer:
 [Running locally](docs/setup.md#running-locally-optional).
@@ -82,6 +85,8 @@ Or skip Cloud Run and use it only on your own computer:
 | [Security notes](docs/security.md) | Who can sign in, where keys and secrets live, and what the logs hold |
 | [Reference](docs/reference.md) | Every tool, every setting, the HYDROS API limits and costs |
 | [Working on the code](docs/development.md) | Editing from anywhere, checks on pull requests, and what's untested |
+| [Changelog](CHANGELOG.md) | What changed in each version |
+| [Contributing](CONTRIBUTING.md) and [Security](SECURITY.md) | How to help, and how to report a security problem privately |
 
 ## Not affiliated
 

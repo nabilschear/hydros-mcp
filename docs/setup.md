@@ -37,31 +37,28 @@ the device key after CoralVue has approved your provider key.
 The repo can be public: it holds no keys, project IDs, emails or tank data.
 Everything private lives in Secret Manager or Cloud Run settings.
 
-You can do all of this in **Cloud Shell** (<https://shell.cloud.google.com>),
-a free terminal in the browser, so nothing runs on your own computer.
-
-1. On GitHub, create an empty repository named `hydros-mcp`. Leave out the
-   README, license and .gitignore; this code has them.
-2. In Cloud Shell, use the **⋮ → Upload** menu to upload `hydros-mcp.zip`,
-   then:
+1. Sign in to GitHub and open <https://github.com/nabilschear/hydros-mcp>.
+   Press **Fork**, keep the name `hydros-mcp`, and press **Create fork**.
+   Your copy is at `https://github.com/YOUR-USER/hydros-mcp`.
+2. Open **Cloud Shell** (<https://shell.cloud.google.com>), a free terminal
+   in the browser, so nothing runs on your own computer, and get your copy:
 
    ```bash
-   unzip hydros-mcp.zip && cd hydros-mcp
-   gh auth login            # sign in to GitHub; choose HTTPS
-   git init -b main
-   git add .
-   git commit -m "Initial commit"
-   git remote add origin https://github.com/YOUR-USER/hydros-mcp.git
-   git push -u origin main
+   git clone https://github.com/YOUR-USER/hydros-mcp.git && cd hydros-mcp
    ```
 
-   If `gh` isn't there, `git push` asks for your GitHub user name and a
-   [personal access token](https://github.com/settings/personal-access-tokens/new)
-   (fine-grained, only this repo, *Contents: Read and write*) in place of a
-   password. If `git commit` asks who you are, set
-   `git config --global user.name "Your Name"` and `user.email` to your
-   GitHub *noreply* address (GitHub → Settings → Emails), which keeps your real
-   email out of the public history.
+That's all step 3 needs. To change the code later, edit it on GitHub or push
+from Cloud Shell; with auto-deploy on (step 4), each merge to `main` goes
+live. To pick up later fixes from this repo, press **Sync fork** on your
+fork's GitHub page.
+
+If you push from Cloud Shell, `git push` asks for your GitHub user name and a
+[personal access token](https://github.com/settings/personal-access-tokens/new)
+(fine-grained, only this repo, *Contents: Read and write*) in place of a
+password. If `git commit` asks who you are, set
+`git config --global user.name "Your Name"` and `user.email` to your GitHub
+*noreply* address (GitHub → Settings → Emails), which keeps your real email
+out of the public history.
 
 Before every push, `git status` should never list `.env` or any key file.
 `.gitignore` blocks the usual names.
@@ -71,8 +68,7 @@ Before every push, `git status` should never list `.env` or any key file.
 You need a Google Cloud project with billing turned on. Billing is required
 even when usage stays in the free tier.
 
-1. In Cloud Shell, from the `hydros-mcp` folder (or after
-   `git clone https://github.com/YOUR-USER/hydros-mcp.git && cd hydros-mcp`):
+1. In Cloud Shell, in the `hydros-mcp` folder from step 2:
 
    ```bash
    gcloud config set project YOUR-PROJECT-ID
@@ -317,7 +313,7 @@ To try the HTTP server on your own machine instead, copy `.env.example` to
 `.env`, fill in the keys, and run `.venv/bin/hydros-mcp`. Without sign-in it
 only listens on `127.0.0.1`.
 
-A local run has no sign-in and no setup page, so this is the one place the
+A local run has no sign-in and no app page, so this is the one place the
 device key comes from a setting (`HYDROS_DEVICE_KEY`). The Cloud Run server
 ignores that setting.
 

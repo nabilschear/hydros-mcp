@@ -55,7 +55,9 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `docs/development.md`: editing from anywhere, checks on pull requests, what's untested
 - `cloudbuild.yaml`: test, build and deploy on push to main. It downloads main itself, and the webhook trigger holds a copy of it (re-run `deploy/auto-deploy.sh` after changing it)
 - `deploy/auto-deploy.sh`: one-time auto-deploy setup (webhook trigger, its secret and API key), run by the owner in Cloud Shell
-- `.github/workflows/tests.yml`: tests and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets
+- `.github/workflows/tests.yml`: tests, a lint check (ruff, rules in `pyproject.toml`) and a dependency audit on pull requests, pushes to main and weekly; it only checks, never deploys, and must hold no secrets. `.github/dependabot.yml` only watches the Actions it uses
+- `CHANGELOG.md`: what people would notice, by version; bump `__version__` in `src/hydros_mcp/__init__.py` and `pyproject.toml` together (it shows on `/health`)
+- `SECURITY.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/`: how to report a problem privately, how to help, issue forms
 - `deploy/setup.sh`: one-time GCP setup, run by the owner in Cloud Shell
 
 ## Commands

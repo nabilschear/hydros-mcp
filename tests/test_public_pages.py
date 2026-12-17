@@ -105,7 +105,7 @@ def test_mcp_endpoint_and_oauth_routes_still_work_beside_the_home_page():
     with TestClient(app_for(), base_url=BASE) as tc:
         assert tc.post("/mcp", json={}).status_code == 401
         assert tc.get("/.well-known/oauth-authorization-server").status_code == 200
-        assert tc.get("/healthz").json() == {"ok": True}
+        assert tc.get("/healthz").json()["ok"] is True
 
 
 def test_public_pages_only_on_the_signed_in_server():
