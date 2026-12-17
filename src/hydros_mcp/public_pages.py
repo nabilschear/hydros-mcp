@@ -149,6 +149,14 @@ def privacy_body(settings: Settings) -> str:
         )
         sent = "read"
         logged_changes = ""
+    days = settings.key_idle_days
+    idle_note = (
+        f" If it goes {days} days without use, the server deletes it; using it or signing in to "
+        "the setup page starts the count again. With it the server notes when it last warned "
+        "you about that and when you last signed in to keep it."
+    ) if days else ""
+    idle_delete = (f"<li>A saved key that goes {days} days without use is deleted on its own.</li>"
+                   if days else "")
     kind = "connector" if settings.write_tools else "read-only connector"
     return (
         f"<p class=note>Last updated {POLICY_UPDATED}.</p>"
@@ -175,7 +183,8 @@ def privacy_body(settings: Settings) -> str:
         "controller's name, the date you saved it and, once you have asked for a change, "
         "whether HYDROS showed the key to be read only or able to make changes. "
         "It's stored encrypted, filed under a "
-        "keyed hash of your email rather than the address, and never shown back to anyone.</li>"
+        "keyed hash of your email rather than the address, and never shown back to anyone."
+        f"{idle_note}</li>"
         "<li><b>When you last used the connector</b>, filed under the same hash, so the operator "
         "can see who is active. With it, a short fingerprint of each device key you used and "
         "the quarter it was used in, because CoralVue bills the operator by the number of keys "
@@ -208,11 +217,12 @@ def privacy_body(settings: Settings) -> str:
         "<li><b>CoralVue</b> receives your device key and the server's provider key with each "
         f"{sent}, as its API requires.</li>"
         "<li><b>Email.</b> If the operator has turned on email, the server writes to the address "
-        "you asked with, through a Gmail account the operator runs: once when your request "
-        "comes in, and once when it's approved or turned down. Nothing else is ever sent to "
-        "you. When your request comes in, the operator and any admins also get an email with "
-        "the address you asked with (never your note). Google carries the mail, and a copy "
-        "stays in that account's sent mail, which the operator can read.</li>"
+        "you signed in with, through a Gmail account the operator runs: once when your request "
+        "comes in, once when it's approved or turned down, and, if your saved key goes unused, "
+        "once a few days before it is switched off and once when it is. Nothing else is ever "
+        "sent to you. When your request comes in, the operator and any admins also get an "
+        "email with the address you asked with (never your note). Google carries the mail, and "
+        "a copy stays in that account's sent mail, which the operator can read.</li>"
         "<li><b>The company behind your assistant</b> (Anthropic for Claude, OpenAI for "
         "ChatGPT, Google for Gemini, and so on) receives the answers the server gives your "
         "assistant in your conversations, under the terms of your own account with it. The "
@@ -224,6 +234,7 @@ def privacy_body(settings: Settings) -> str:
 
         "<h2>Deleting your data</h2><ul>"
         "<li>Delete your saved device key yourself on the <a href='/setup'>setup page</a>.</li>"
+        f"{idle_delete}"
         "<li>A request for access that is still waiting, or was turned down: ask the operator "
         "to delete it, or wait for it to be deleted as described above.</li>"
         "<li>Ask the operator to remove your account. That deletes your allow-list entry, your "

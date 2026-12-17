@@ -1,5 +1,7 @@
 """Emails about requests for access: to the person who asked (request received,
-approved, declined) and to each admin (a new request is waiting).
+approved, declined) and to each admin (a new request is waiting). Also two to
+a person whose saved device key goes unused: a warning before it is switched
+off, and a note when it is (idle_keys.py).
 
 Off unless the owner sets both MAIL_FROM (the sending Gmail address) and
 MAIL_APP_PASSWORD (a Google app password for that account, kept in Secret
@@ -12,13 +14,15 @@ password can only ever go to Google.
 
 What keeps it safe and quiet:
 
-- Mail only ever goes to an address Google has just verified for that
-  person (the one that signed in on the request page) or to the admins in
-  ADMIN_EMAILS, one mail each. Nothing a visitor types is used as an address,
-  a subject or a header, and the note is never echoed. An admin's mail names
-  the verified address and how many others wait, nothing more.
+- Mail only ever goes to an address Google has verified for that person
+  (the one that signed in on the request page, or, for the key mails, the one
+  that signed in to save the key) or to the admins in ADMIN_EMAILS, one mail
+  each. Nothing a visitor types is used as an address, a subject or a header,
+  and the note is never echoed. An admin's mail names the verified address
+  and how many others wait, nothing more.
 - Each mail is sent once, when something happens (a new request, the owner's
-  Approve or Decline). A repeat visit to the request page sends nothing.
+  Approve or Decline, a key nearing its unused date, a key switched off). A
+  repeat visit to the request page sends nothing.
 - A failed send never stops the request or the approval; it is logged and the
   page carries on.
 - The log line names the kind of mail and whether it went, never the address,
@@ -55,6 +59,8 @@ APPROVED = "request_approved"
 DECLINED = "request_declined"
 ADMIN_NOTICE = "admin_new_request"
 ADMIN_SUBJECT = "Someone asked for access to Hydros MCP"
+KEY_WARNING = "key_warning"
+KEY_OFF = "key_off"
 
 
 def plain_address(value: str | None) -> str:
@@ -269,6 +275,35 @@ def admin_text(site: str, who: str, waiting: int) -> tuple[str, str]:
     )
 
 
+def _key_footer(site: str) -> str:
+    return f"\n\nHydros MCP\n{site}\nYou're getting this because you saved a HYDROS device key at {site}/setup.\n"
+
+
+def key_warning_text(site: str, email: str, off_day: str, days: int) -> tuple[str, str]:
+    return (
+        f"Your Hydros MCP key switches off on {off_day}",
+        "Hi,\n\n"
+        f"Your HYDROS device key on Hydros MCP hasn't been used for a while. Keys that go {days} days "
+        f"without use are switched off, and yours will be on {off_day}.\n\n"
+        f"To keep it on, open {site}/setup and sign in with this Google account ({email}). "
+        "Using the connector from your assistant keeps it on too.\n\n"
+        "If it does switch off, you can save a key again on the same page any time."
+        + _key_footer(site),
+    )
+
+
+def key_off_text(site: str, email: str, days: int) -> tuple[str, str]:
+    return (
+        "Your Hydros MCP key was switched off",
+        "Hi,\n\n"
+        f"Your HYDROS device key wasn't used for {days} days, so Hydros MCP deleted it. "
+        "You still have access.\n\n"
+        f"To use it again, open {site}/setup, sign in with this Google account ({email}) "
+        "and save a device key."
+        + _key_footer(site),
+    )
+
+
 class Mailer:
     """Sends the access emails through Gmail, or does nothing when mail is off."""
 
@@ -347,3 +382,9 @@ class Mailer:
 
     async def declined(self, to: str) -> str:
         return await self.send(DECLINED, to, *declined_text(self.site))
+
+    async def key_warning(self, to: str, off_day: str, days: int) -> str:
+        return await self.send(KEY_WARNING, to, *key_warning_text(self.site, plain_address(to), off_day, days))
+
+    async def key_off(self, to: str, days: int) -> str:
+        return await self.send(KEY_OFF, to, *key_off_text(self.site, plain_address(to), days))
