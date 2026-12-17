@@ -1,5 +1,11 @@
 # Sharing with other reef keepers
 
+**In short:** people press **Sign in with Google** on your server's page,
+which files a request. You approve or decline it on the **Admin** tab. Each
+person then saves their own device key, so they only ever reach their own
+tank. Keys left unused for 30 days switch off, and anyone can leave on their
+own with **Leave this server**.
+
 One server can serve a few people. Each person signs in with their own Google
 account and saves their own device key on the server's page. Every
 tool call then uses the caller's own key, so nobody can read or change

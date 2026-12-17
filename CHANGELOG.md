@@ -3,6 +3,20 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.0 (December 2026)
+
+- A short terms of use page at `/terms`, linked in every page's footer.
+- **Leave this server** on the app page: deletes your key and your place on
+  the list, after asking once more.
+- **Delete my key** asks once more before it deletes.
+- The logo at the top of every page goes home, and the pages have a
+  "Skip to content" link and a main landmark for screen readers.
+- The privacy page opens with a short summary.
+- Plain wording on the admin page about requests for access, and a help row
+  for a key that switched off after going unused.
+- Link previews show the name, a description and the logo; `robots.txt`
+  keeps search engines to the public pages.
+
 ## 0.2.0 (December 2026)
 
 - Answers get times right: every time carries its offset, a time given with

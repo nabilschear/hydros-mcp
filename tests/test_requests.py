@@ -308,7 +308,8 @@ def test_the_owner_can_stop_and_restart_taking_requests():
         r = tc.post("/admin/requests/open", data={"csrf": token, "open": "no"}, follow_redirects=False)
         assert r.headers["location"] == "/admin?msg=requestsoff"
         page = tc.get("/admin").text
-        assert "is not taking requests" in page and "Take requests again" in page
+        assert "New requests for access are off" in page and "Take requests again" in page
+        assert "request page" not in page
         assert "1 waiting" in waiting_part(page)  # what was already asked stays
     with TestClient(app, base_url=BASE) as tc:
         assert ask(tc, OTHER) == "closed"

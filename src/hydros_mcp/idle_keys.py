@@ -49,13 +49,13 @@ WARN_DAYS = 5
 SWEEP_EVERY = 6 * 3600
 
 
-def day_text(ts: float, tz: str = "UTC") -> str:
-    """A date as people read it, like "Jan 16", in the server's display time zone."""
+def day_text(ts: float, tz: str = "UTC", year: bool = False) -> str:
+    """A date as people read it, like "Jan 16" (or "Jan 16, 2027"), in the server's display time zone."""
     try:
         zone = ZoneInfo(tz)
     except Exception:  # noqa: BLE001 - a bad DISPLAY_TZ shouldn't break a page or a mail
         zone = UTC
-    return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d")
+    return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d, %Y" if year else "%b %-d")
 
 
 class IdleKeys:

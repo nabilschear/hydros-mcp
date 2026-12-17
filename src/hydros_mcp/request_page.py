@@ -109,8 +109,8 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
     async def request_login(request: Request) -> Response:
         form = await read_form(request)
         if form is None or not origin_ok(request, origin):
-            return render("<p class=err>That didn't come from this page. "
-                          "<a href='/'>Start again</a>.</p>", 400)
+            return render("<p class=err>Something went wrong with that sign-in. "
+                          "<a href='/'>Try again</a>.</p>", 400)
         return signin.start("request", {"m": _fits(clean_note(form.get("note")))}, 303)
 
     async def after_sign_in(verified: bool, email: str, state: dict[str, Any]) -> Response:
