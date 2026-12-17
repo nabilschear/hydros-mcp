@@ -332,11 +332,6 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "will need new device keys too.</p>"
             "<button type=submit>Save provider key</button></form></details></section>"
         )
-
-        parts.append(
-            "<section class=card><h2>Your own device key</h2><p>Save or replace it on the "
-            "<a href='/setup'>setup page</a>.</p></section>"
-        )
         return page("".join(parts))
 
     @mcp.custom_route("/admin/users/add", methods=["POST"])

@@ -248,7 +248,7 @@ turns into a stack of cards.
 | Delete someone's saved key without removing them | **Delete key** |
 | Replace the HYDROS provider key | Open *Replace the provider key* under *HYDROS provider key* and paste it. It's checked with one read of your controller first |
 | Go back to the Secret Manager provider key | **Go back to the Secret Manager key** |
-| Replace your own device key | The [setup page](#sharing-with-other-reef-keepers) link at the bottom |
+| Replace your own device key | On the [setup page](#sharing-with-other-reef-keepers), like everyone else |
 | Sign out | **Sign out**, top right |
 
 What it can't do, and why:
