@@ -75,6 +75,7 @@ Or skip Cloud Run and use it only on your own computer:
 
 | Doc | What's in it |
 |---|---|
+| [Using Hydros MCP](docs/using.md) | For people using someone else's server: ask to join, make a device key, connect |
 | [Setting up your own server](docs/setup.md) | The five steps above in full, and running locally |
 | [Sharing with other reef keepers](docs/sharing.md) | Inviting people, what to check with CoralVue first, and the admin page |
 | [Changing things on the controller](docs/changing-things.md) | What a write key allows, the risks, and the checks before anything is sent |

@@ -46,6 +46,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_expiry.py`: records that expire carry a timestamp for Firestore's TTL policy; records kept for good never do
 - `tests/test_secret_change.py`: replacing `SERVER_SECRET` with the old one in `SERVER_SECRET_PREVIOUS` loses no saved record
 - `README.md`: the front page only. Keep it short: what the server is, example questions, the five setup steps as links, and the table of docs. Detail goes in a `docs/` file, not here
+- `docs/using.md`: for people using a shared server (ask to join, device key, connect, things to try); the public docs link for directory listings. Keep it in step with the app page's steps and buttons, and free of any server address
 - `docs/setup.md`: running your own server (keys, GitHub, Cloud Run, auto-deploy, adding it to Claude, running locally)
 - `docs/sharing.md`: inviting people, requests for access (and the alert that emails the owner about one), and the admin page
 - `docs/changing-things.md`: what the write tools do and the checks around them
