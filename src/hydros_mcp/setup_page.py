@@ -134,6 +134,10 @@ STYLE = (
     "margin:1rem 0;box-shadow:0 1px 3px rgba(0,0,0,.05)}.card>h2:first-child{margin-top:1rem}"
     ".bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}"
     ".bar p{margin:.5rem 0}"
+    ".tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--line);margin:.5rem 0 1rem}"
+    ".tabs a{padding:.55rem .9rem;text-decoration:none;font-weight:600;color:var(--muted);"
+    "border-bottom:2px solid transparent;margin-bottom:-1px}"
+    ".tabs a:hover{color:var(--text)}.tabs a[aria-current]{color:var(--accent);border-bottom-color:var(--accent)}"
     ".stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:.75rem;margin:1rem 0}"
     ".stat{background:var(--soft);border-radius:.6rem;padding:.7rem 1rem;font-size:.85rem;color:var(--muted)}"
     ".stat b{display:block;font-size:1.5rem;line-height:1.3;color:var(--text)}"
@@ -149,11 +153,7 @@ STYLE = (
     ".rows td[data-label]::before{content:attr(data-label);display:block;font-size:.72rem;font-weight:600;"
     "text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.actions{justify-content:flex-start;"
     "padding-top:.3rem}}"
-    # The app page (app_page.py): tabs, the step row, step cards, slides of the HYDROS app.
-    ".tabs{display:flex;gap:.25rem;border-bottom:1px solid var(--line);margin:.5rem 0 1rem}"
-    ".tabs a{padding:.55rem .9rem;text-decoration:none;font-weight:600;color:var(--muted);"
-    "border-bottom:2px solid transparent;margin-bottom:-1px}"
-    ".tabs a:hover{color:var(--text)}.tabs a[aria-current]{color:var(--accent);border-bottom-color:var(--accent)}"
+    # The app page (app_page.py): the step row, step cards, slides of the HYDROS app.
     ".center{text-align:center}.lead{font-size:1.45rem;font-weight:700;text-align:center;margin:1rem 0 .25rem}"
     ".me{display:flex;justify-content:flex-end;align-items:center;gap:.5rem;font-size:.85rem;color:var(--muted);"
     "overflow-wrap:anywhere}"
@@ -252,7 +252,7 @@ def render(body: str, status: int = 200, title: str = "HYDROS connector", wide: 
 
 def tabs(on: str) -> str:
     """The two tabs an admin sees: the app page (/) and the admin page. Nobody else sees them."""
-    links = (("setup", "/", "Setup"), ("admin", "/admin", "Admin"))
+    links = (("setup", "/", "My setup"), ("admin", "/admin", "Admin"))
     return "<nav class=tabs>" + "".join(
         f"<a href='{href}'{' aria-current=page' if name == on else ''}>{label}</a>"
         for name, href, label in links) + "</nav>"

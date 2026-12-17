@@ -73,6 +73,35 @@ def test_only_admins_get_the_admin_page():
         assert OWNER in page.text and FRIEND in page.text and "<span class=pill>admin</span>" in page.text
 
 
+def test_one_sign_in_opens_both_tabs_for_an_admin():
+    _, app = build()
+    # An admin signing in on the setup page gets the Admin tab and the admin page, no second sign-in.
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, OWNER)
+        setup = tc.get("/setup").text
+        assert "<nav class=tabs>" in setup and "href='/admin'" in setup
+        page = tc.get("/admin").text
+        assert "Sign in with Google" not in page and "<nav class=tabs>" in page
+        assert "Your own device key" not in page
+        # And the other way: signing in on the admin page opens the setup tab too.
+    with TestClient(app, base_url=BASE) as tc:
+        admin_sign_in(tc, OWNER)
+        assert "<div class=me><span>" + OWNER in tc.get("/").text
+        # Sign out on either tab signs out of both.
+        tc.post("/setup/logout", data={"csrf": csrf_of(tc.get("/setup").text)})
+        assert "Sign in with Google" in tc.get("/admin").text
+        assert "Sign in with Google" in tc.get("/setup").text
+    with TestClient(app, base_url=BASE) as tc:
+        admin_sign_in(tc, OWNER)
+        tc.post("/admin/logout", data={"csrf": csrf_of(tc.get("/admin").text)})
+        assert "Sign in with Google" in tc.get("/setup").text
+    # Someone who isn't an admin sees no tabs and gets no admin session.
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        assert "<nav class=tabs>" not in tc.get("/setup").text
+        assert "Sign in with Google" in tc.get("/admin").text
+
+
 def test_admin_emails_setting_picks_admins():
     mcp = create_server(settings(admin_emails=[FRIEND]), transport=httpx.MockTransport(net))
     app = mcp.http_app(path="/mcp", stateless_http=True)
@@ -206,10 +235,8 @@ def test_replace_provider_key(as_user):
         token = csrf_of(page)
         r = tc.post("/admin/provider", data={"csrf": token, "provider_key": NEW_PROVIDER}, follow_redirects=False)
         assert "err=nodevice" in r.headers["location"] and used == []
-        # They save one on the setup page, like everyone else.
-        sign_in(tc, OWNER)
+        # They save one on the setup page, like everyone else (the admin sign-in opened that tab too).
         tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": DEVICE})
-        # One sign-in serves both tabs: it started a fresh admin session too.
         page = tc.get("/admin").text
         assert "Saved for Test Tank" in owner_row(page)
         token = csrf_of(page)
