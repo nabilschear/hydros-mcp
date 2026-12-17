@@ -204,6 +204,8 @@ STYLE = (
     ".saved{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;background:var(--good-soft);"
     "border-radius:.8rem;padding:.75rem 1rem;margin:1rem 0}.saved>.ic{color:var(--good)}"
     ".saved>span{flex:1;display:flex;flex-direction:column}.saved .pill{align-self:flex-start}"
+    ".keyline{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin:0 0 .75rem;font-size:.9rem}"
+    ".keyline>.ic{color:var(--good)}.keyline>span{flex:1}"
     ".address{text-align:center;margin:1rem 0}.address code{display:inline-block;font-size:.95rem;"
     "background:var(--soft);border:1px dashed var(--accent);border-radius:.5rem;padding:.6rem .8rem;"
     "user-select:all;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}"

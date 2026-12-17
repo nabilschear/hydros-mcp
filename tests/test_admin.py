@@ -209,7 +209,10 @@ def test_replace_provider_key(as_user):
         # They save one on the setup page, like everyone else.
         sign_in(tc, OWNER)
         tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": DEVICE})
-        assert "Saved for Test Tank" in owner_row(tc.get("/admin").text)
+        # One sign-in serves both tabs: it started a fresh admin session too.
+        page = tc.get("/admin").text
+        assert "Saved for Test Tank" in owner_row(page)
+        token = csrf_of(page)
         assert tc.post("/admin/provider", data={"csrf": token, "provider_key": "nope"}).status_code == 400
         r = tc.post("/admin/provider", data={"csrf": token, "provider_key": "hydros_provider_WRONG_TESTONLY"},
                     follow_redirects=False)

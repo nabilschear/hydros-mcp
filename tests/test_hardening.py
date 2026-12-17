@@ -75,7 +75,7 @@ def test_the_pages_turn_away_an_oversized_post_signed_in_or_not():
         sign_in(tc, OWNER)
         token = csrf_of(tc.get("/setup").text)
         assert tc.post("/setup/key", data={"csrf": token, "device_key": "k" * (MAX_BODY + 100)}).status_code == 403
-        assert "No device key is saved" in tc.get("/setup").text
+        assert "No device key saved yet" in tc.get("/setup").text
 
 
 # ------------------------------------------------------- cap on device keys
@@ -93,7 +93,7 @@ def test_a_new_key_is_refused_once_the_server_holds_its_limit():
     with TestClient(app, base_url=BASE) as tc:
         refused = save(tc, FRIEND, FRIEND_DEVICE)
         assert refused.status_code == 400 and "limit of 1 saved device keys" in refused.text
-        assert "No device key is saved" in tc.get("/setup").text  # nothing was stored
+        assert "No device key saved yet" in tc.get("/setup").text  # nothing was stored
     with TestClient(app, base_url=BASE) as tc:
         # Replacing a key you already have is not a new one.
         assert save(tc, OWNER, DEVICE).status_code == 303

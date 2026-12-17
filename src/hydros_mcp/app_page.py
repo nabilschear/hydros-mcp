@@ -60,6 +60,7 @@ SAVED_NOTE = "Saved! Your assistant can read your controller now."
 KEY_REFUSED = "HYDROS didn't accept that key with this server's provider."
 SESSION_EXPIRED = "Your session expired."
 NOT_ON_LIST = "This Google account isn't on the list yet."
+NO_KEY_SAVED = "No device key saved yet."
 
 # The wizard's steps: (id, label, icon).
 STEPS = (
@@ -117,7 +118,7 @@ def panel(name: str, title: str, body: str, tone: str = "") -> str:
 _ACCESS_PILL = {
     "write": "<span class='pill good'>can make changes</span>",
     "read": "<span class=pill>read only</span>",
-    None: "",
+    None: "<span class=pill>access set by the key</span>",
 }
 
 # Messages after a redirect, by code.
@@ -158,9 +159,11 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
 
     def signed_out(top: str = "") -> str:
         if settings.write_tools:
-            safe = ("Read only, unless you choose", "Your key decides. Changes only when you ask.")
+            safe = ("Read only, unless you choose",
+                    "With a write-access key it can also override an output or switch the mode, "
+                    "only when you ask.")
         else:
-            safe = ("Read only", "It can't change anything on your controller.")
+            safe = ("Read only", "It can't change outputs, modes or settings.")
         tiles = (
             ("chat", "Ask about your tank", f"{ASSISTANTS} can read your HYDROS controller."),
             ("wave", "Live and past data", "Readings, history, run times and the event log."),
@@ -253,7 +256,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 f"<p class=center><a class=btn href='/?step=connect'>Next: connect {icon('plug', 18)}</a></p>"
             ))
         return top + panel("key", "Make a device key", (
-            f"<p class=center>{ON_THE_LIST} Now make a key in the HYDROS app. Swipe through:</p>"
+            f"<p class=center>{ON_THE_LIST} {NO_KEY_SAVED} Make one in the HYDROS app:</p>"
             + key_slides(settings) + access_choice() + key_form(csrf, False)
         ))
 
@@ -268,6 +271,13 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             f"<input type=hidden name=csrf value='{csrf}'>"
             f"<button type=submit class='danger small'>{DELETE_BUTTON}</button></form></div>"
         )
+
+    def keyline(saved: dict[str, Any]) -> str:
+        """One line that says which controller is saved, on the steps after the key."""
+        name = html.escape(str(saved.get("deviceName") or "your controller"))
+        pill = _ACCESS_PILL[known_access(saved)] if settings.write_tools else ""
+        return (f"<p class=keyline>{icon('check', 18)}<span><b>{name}</b> saved {pill}</span>"
+                "<a href='/?step=key'>Change</a></p>")
 
     def connect_step() -> str:
         return panel("plug", "Add Hydros to your assistant", (
@@ -359,7 +369,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         if current == "key":
             step = key_step(csrf, saved, top)
         elif current == "connect":
-            step = top + connect_step()
+            step = top + keyline(saved or {}) + connect_step()
         else:
             step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + (
                 "<p class=center><a href='/?step=key'>Replace it</a> &middot; "
