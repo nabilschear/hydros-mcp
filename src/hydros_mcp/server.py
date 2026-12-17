@@ -39,6 +39,7 @@ from .config import MCP_PATH, Settings
 from .guide_page import add_guide_routes
 from .hydros import MODE_KEY, READ_ONLY_KEY_MESSAGE, HydrosClient, HydrosError, check_command, now_ms
 from .public_pages import add_public_routes
+from .idle_keys import IdleKeys
 from .mailer import Mailer
 from .request_page import add_request_routes
 from .setup_page import add_setup_routes
@@ -281,8 +282,9 @@ def create_server(
                   icons=icons, website_url=site or None)
     if signed_in:
         add_brand_routes(mcp)
-        signin = add_setup_routes(mcp, tenants, access, transport=transport)
         mailer = Mailer(settings)
+        tenants.idle = IdleKeys(keys, usage, access, mailer, settings.key_idle_days, tz)
+        signin = add_setup_routes(mcp, tenants, access, transport=transport)
         add_admin_routes(mcp, tenants, access, requests, mailer)
         add_request_routes(mcp, settings, access, requests, signin, mailer)
         add_public_routes(mcp, settings)

@@ -198,6 +198,8 @@ to ask:
 
 Each admin also gets the email about a new request
 ([above](#an-email-to-you-when-someone-asks)).
+The same account also sends the two emails about a key that goes unused
+([Keys that go unused](#keys-that-go-unused)).
 
 The page then says an email will come, and the
 admin page says whether each one went. A failed send never stops a request
@@ -240,6 +242,32 @@ so make a new one and add it the same way.
 Gmail allows a free account a few hundred emails a day, far more than this
 server sends. One secret is within Secret Manager's free tier.
 
+## Keys that go unused
+
+A saved device key that goes 30 days without use is switched off: the server
+deletes it. The person stays on the list and can save a key again on the app
+page any time. CoralVue counts the keys that make a request in a quarter, so a
+key nobody uses is better gone. `KEY_IDLE_DAYS` changes the 30; `0` keeps keys
+until someone deletes them.
+
+- **What counts as use:** a tool call with the key, saving it, or signing in
+  to the app page with the same Google account. Each starts the 30 days
+  again.
+- **The warning:** with [mail](#emails-to-the-person-who-asked) on, the person
+  gets one email 5 days before, with a link to the app page. The link only works
+  for whoever signs in, so a forwarded email can't keep someone else's key on.
+  They get one more email when it is switched off. With mail off, keys are
+  switched off all the same.
+- **When it runs:** nothing runs on a timer. The server checks a person's key
+  each time they use it or open the app page (a key past its date is
+  switched off then, never used once more), and checks everyone at most every
+  6 hours while it is in use (any tool call or a visit to the admin page). So
+  a warning or a switch-off can come a few hours after its day.
+- **What CoralVue still counts:** a key that was switched off still counts for
+  the quarter it was used in, like any deleted key.
+
+The app page shows each person, next to their saved key, the date it stays on until.
+
 ## The admin page
 
 `https://…run.app/admin`, from any browser. Only admins can open it:
@@ -254,7 +282,7 @@ turns into a stack of cards.
 
 | You can | How |
 |---|---|
-| See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), and how long ago a tool last used that key (point at it for the exact time) |
+| See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), how long ago a tool last used that key (point at it for the exact time), and the date the key switches off if it stays unused, with when they were warned and last kept it on ([more](#keys-that-go-unused)) |
 | See how many keys CoralVue would count | The two boxes above the list: keys saved, and the device keys used this quarter, and last quarter's number. A key that was replaced, deleted or removed still counts for the quarter it was used in |
 | Answer a request for access | **Approve** or **Decline** under *Access requests* ([more](#requests-for-access)) |
 | Let someone in without a request | The *Add a Google account* box under the list. Works at once |

@@ -124,6 +124,16 @@ class DeviceKeyStore:
         await self._store.put(key=self.user_id(email), value={**saved, "access": level},
                               collection=_KEYS_COLLECTION)
 
+    async def mark(self, email: str, device_key: str, **fields: int) -> None:
+        """Note when the idle check warned about this key ("warnedAt") or the person
+        kept it on ("keptAt"). Skipped when the saved key is no longer this one."""
+        fields = {k: int(v) for k, v in fields.items() if k in ("warnedAt", "keptAt")}
+        saved = await self.get(email)
+        if not fields or not saved or saved.get("deviceKey") != device_key:
+            return
+        await self._store.put(key=self.user_id(email), value={**saved, **fields},
+                              collection=_KEYS_COLLECTION)
+
     async def delete(self, email: str) -> bool:
         gone = bool(await self._store.delete(key=self.user_id(email), collection=_KEYS_COLLECTION))
         return bool(await self._delete_previous(email)) or gone
@@ -147,11 +157,14 @@ class Tenants:
         transport: httpx.AsyncBaseTransport | None = None,
         provider: ProviderKeyStore | None = None,
         usage: UsageLog | None = None,
+        idle: Any | None = None,
     ) -> None:
         self.settings = settings
         self.keys = keys
         self.provider = provider or ProviderKeyStore(None, settings.provider_key)
         self.usage = usage or UsageLog(None, lambda e: e)
+        # Switches off keys that go unused (idle_keys.IdleKeys); None when off.
+        self.idle = idle
         self._session_store = session_store
         self._transport = transport
         self._clients: dict[str, HydrosClient] = {}
@@ -171,6 +184,9 @@ class Tenants:
         if self.keys is not None:
             saved = await self.keys.get(email)
             if saved and saved.get("deviceKey"):
+                # A key past its unused date is switched off now, not used once more.
+                if self.idle is not None and await self.idle.check(email, saved, mail=False) == "off":
+                    return None, "none"
                 return str(saved["deviceKey"]), "saved"
         return None, "none"
 
@@ -230,6 +246,8 @@ class Tenants:
             # Noted per key, so the admin page can show when each key was last
             # used and how many keys were used this quarter.
             await self.usage.touch(email, device_key)
+            if self.idle is not None:
+                self.idle.sweep_soon()
         if not device_key and email is None:
             raise HydrosError(None, "HYDROS_DEVICE_KEY is not set. Without sign-in the server reads one "
                                     "controller, with the device key from that setting (see README, Running locally).")
@@ -239,9 +257,15 @@ class Tenants:
                 None,
                 "No HYDROS device key is saved for this account yet. Open the server's page"
                 f"{where}, sign in with the same Google account, and paste a device key "
-                "made in the HYDROS app (Read only is enough for reading).",
+                "made in the HYDROS app (Read only is enough for reading)." + self._idle_note(),
             )
         return self.client_for_key(device_key, await self.provider_key())
+
+    def _idle_note(self) -> str:
+        if self.idle is None or not self.idle.on:
+            return ""
+        return (f" A key that goes {self.idle.days} days without use is switched off, "
+                "so you may need to save yours again.")
 
     async def check_key(self, device_key: str, provider_key: str | None = None) -> str:
         """Try a device key (and optionally a new provider key) with one read.

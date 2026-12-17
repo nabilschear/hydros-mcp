@@ -47,6 +47,7 @@ from .access import (
     quarter_start,
 )
 from .hydros import HydrosError
+from .idle_keys import day_text
 from .mailer import Mailer
 from .setup_page import (_HEADERS, ADMIN_COOKIE, OLD_SESSION_COOKIE, SESSION_COOKIE, admin_signer, origin_ok,
                          read_form, render, tabs)
@@ -177,6 +178,23 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         "listfull": "The list is full, so nobody can be added.",
     }
 
+    async def switch_off_cell(email: str, saved: dict[str, Any] | None) -> str:
+        """The date a person's key switches off for going unused, with when they were
+        warned and last kept it on; or when it was switched off."""
+        idle = tenants.idle
+        if not (saved and saved.get("deviceKey")):
+            gone = await tenants.usage.switched_off_at(email)
+            return f"<span class=note>Switched off {day_text(gone, tz)}</span>" if gone else ""
+        found = await idle.status(email, saved)
+        if not found:
+            return ""
+        lines = [f"<span title='{html.escape(_when(found['off_at'], tz))}'>{day_text(found['off_at'], tz)}</span>"]
+        if found.get("warned_at"):
+            lines.append(f"<span class=note>Warned {day_text(found['warned_at'], tz)}</span>")
+        if found.get("kept_at"):
+            lines.append(f"<span class=note>Kept on {day_text(found['kept_at'], tz)}</span>")
+        return "<br>".join(lines)
+
     @mcp.custom_route("/admin", methods=["GET"])
     async def admin_home(request: Request) -> Response:
         admin = current_admin(request)
@@ -258,6 +276,10 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         parts.append("".join(section))
 
         # People
+        idle = tenants.idle if tenants.idle is not None and tenants.idle.on else None
+        if idle is not None:
+            # Checks everyone's key for going unused, at most every few hours.
+            await idle.sweep()
         people = [(email, await tenants.keys.get(email) if tenants.keys else None)
                   for email in await access.everyone()]
         rows = []
@@ -272,10 +294,12 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
                 actions.append(button("/admin/users/remove", csrf, "Remove", "danger small", email=email))
             last = ((f"<span title='{html.escape(_when(used, tz))}'>{_ago(used)}</span>") if used
                     else "<span class=note>Not yet</span>") if has_key else ""
+            off = await switch_off_cell(email, saved) if idle is not None else ""
             rows.append(
                 f"<tr>{cell('Google account', f'<b>{html.escape(email)}</b>' + (' <span class=pill>admin</span>' if is_admin else ''))}"
                 f"{cell('Device key', key_status(saved))}"
                 f"{cell('Key last used', last)}"
+                + (cell('Switches off', off) if idle is not None else "") +
                 f"{cell('Log ID', f'<code>{log_id(email)}</code>')}"
                 f"<td><div class=actions>{''.join(actions)}</div></td></tr>"
             )
@@ -305,6 +329,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         parts.append(
             f"<section class=card><h2>People</h2><div class=stats>{saved_stat}{used_stat}</div>"
             "<div class=rows><table><tr><th>Google account</th><th>Device key</th><th>Key last used</th>"
+            + ("<th>Switches off</th>" if idle is not None else "") +
             "<th>Log ID</th><th></th></tr>"
             + "".join(rows) + "</table></div>"
             "<form class=add method=post action='/admin/users/add'>"
@@ -316,6 +341,10 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "<p class=note>CoralVue counts the keys that make a request in a quarter, and up to "
             f"{FREE_KEYS_PER_QUARTER} are free. A key that was replaced, deleted or removed still "
             "counts for that quarter.</p>"
+            + (f"<p class=note>A saved key that goes {idle.days} days without use is switched off. "
+               "Using it, or coming back to the app page, starts the count again. With email on, "
+               "the person gets a warning a few days before; <i>Switches off</i> shows that date, "
+               "when they were warned and when they last kept it on.</p>" if idle is not None else "") +
             "<p class=note>Removing someone stops their tool calls at once and deletes their saved key. "
             "Ask them to revoke the key in the HYDROS app too. Admins are set in ADMIN_EMAILS on the "
             "Cloud Run service.</p>"

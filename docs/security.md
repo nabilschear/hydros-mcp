@@ -88,6 +88,12 @@
   fingerprint is never the key and can't be turned back into one. When someone
   is removed, their fingerprints move to one record that names nobody
   (`removed-keys`) and are deleted two quarters on.
+- **Keys that go unused:** a saved key that goes `KEY_IDLE_DAYS` (30) days
+  without use is deleted ([how](sharing.md#keys-that-go-unused)). To know when,
+  the saved key record also holds when the person was last warned
+  (`warnedAt`) and when they last signed in to the app page to keep it on
+  (`keptAt`); the last-used record holds when a key of theirs was last
+  switched off (`switchedOffAt`). All of it is inside the encrypted records.
 - **Read or write:** use a **Read only** device key unless you want Claude to
   change things. Then nothing, including a bug or a mistaken request, can
   change your tank, because HYDROS itself refuses. With a write key, see
@@ -186,12 +192,13 @@ new one.
 
 Mail only ever goes to an address Google verified for the person who asked,
 and to the admins in `ADMIN_EMAILS`, and only when something happens (a new
-request, an Approve or a Decline). An admin's email names the address Google
+request, an Approve or a Decline), or to the account that saved a key that
+is going unused (a warning, then a switched-off note). An admin's email names the address Google
 verified for the person who asked and nothing else about them. Nothing a
 visitor types becomes an address, a subject or a header, and the note they
 typed is never put in a mail. The `mail` log line names the kind
 (`request_received`, `request_approved`, `request_declined`,
-`admin_new_request`), whether it went and the kind of failure only.
+`admin_new_request`, `key_warning`, `key_off`), whether it went and the kind of failure only.
 
 ## What the logs hold
 
@@ -215,12 +222,16 @@ filter on it and an alert can watch for errors:
   read-only, so it called nobody) or `crash`. In the Logs page, the filter
   `jsonPayload.message="write"` lists them all.
 
+- `key_warned` (Info) and `key_switched_off` (Notice): a key that went
+  unused got its warning email, or was deleted, with the number of days
+  only.
 - `access_request` (Info): someone filed a new request for access, with how
   many are waiting. An alert on this line is how the owner gets an email
   ([how](sharing.md#an-email-to-you-when-someone-asks)).
 - `mail` (Info, or Warning when it fails): an email to someone who asked for
-  access, with its kind (`request_received`, `request_approved`,
-  `request_declined`) and `sent` or `failed`. A failure names only the kind
+  access or whose key goes unused, with its kind (`request_received`,
+  `request_approved`, `request_declined`, `key_warning`, `key_off`) and
+  `sent` or `failed`. A failure names only the kind
   of error (for example `SMTPAuthenticationError` when the app password is
   wrong), never the mail server's own words, which can repeat the address.
 - `mail_off` (Warning, at start): only one of `MAIL_FROM` and

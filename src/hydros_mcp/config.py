@@ -77,7 +77,7 @@ class Settings:
     provider_key: str | None
     # Local modes only (stdio, or AUTH_MODE=none on 127.0.0.1), which have no
     # sign-in and no app page. A server with Google sign-in never uses it:
-    # there every account, the owner's included, saves its own key at /setup.
+    # there every account, the owner's included, saves its own key on the app page.
     device_key: str | None
     api_base: str = "https://api.coralvuehydros.com"
 
@@ -99,6 +99,9 @@ class Settings:
     # API terms count device keys per provider, so check them before raising
     # this; 0 means no cap.
     max_device_keys: int = 20
+    # A saved device key that goes this many days without use is switched off
+    # (deleted; the person can save one again). 0 keeps keys until deleted.
+    key_idle_days: int = 30
 
     # Public URL of the deployed service, e.g. https://hydros-mcp-123.us-west1.run.app
     base_url: str | None = None
@@ -179,6 +182,7 @@ class Settings:
             write_limit_per_minute=_count("WRITE_LIMIT_PER_MINUTE", 6),
             write_limit_per_hour=_count("WRITE_LIMIT_PER_HOUR", 30),
             max_device_keys=_count("MAX_DEVICE_KEYS", 20),
+            key_idle_days=_count("KEY_IDLE_DAYS", 30),
             base_url=(_env("BASE_URL") or None),
             google_client_id=_env("GOOGLE_CLIENT_ID"),
             google_client_secret=_env("GOOGLE_CLIENT_SECRET"),

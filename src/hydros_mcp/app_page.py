@@ -43,6 +43,7 @@ from .access import MAX_NOTE, AccessList, AccessRequests
 from .guide_page import (NO_KEY_YET, READ_ONLY_KEY, THINGS_TO_TRY, TRY_SKETCH, addresses, changes_section,
                          connect_table, connector_sketch, key_slides)
 from .hydros import HydrosError
+from .idle_keys import day_text
 from .mailer import Mailer
 from .public_pages import ASSISTANTS, MARKS, TITLE, UNOFFICIAL, _source_links, contact_link
 from .request_page import (CLOSED, DECLINED, NOTE_LABEL, ON_THE_LIST, OUTCOMES, OUTCOMES_WITH_MAIL, REQUEST_PATH,
@@ -248,15 +249,16 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             + changes_section(settings) + "</details>"
         )
 
-    def key_step(csrf: str, saved: dict[str, Any] | None, top: str) -> str:
+    def key_step(csrf: str, saved: dict[str, Any] | None, top: str, idle_note: str = "",
+                 lead: str = NO_KEY_SAVED) -> str:
         if saved:
-            return top + panel("key", "Your device key", saved_key(csrf, saved) + (
+            return top + panel("key", "Your device key", saved_key(csrf, saved) + idle_note + (
                 "<details><summary>Replace it</summary>" + key_slides(settings) + access_choice()
                 + key_form(csrf, True) + "</details>"
                 f"<p class=center><a class=btn href='/?step=connect'>Next: connect {icon('plug', 18)}</a></p>"
             ))
         return top + panel("key", "Make a device key", (
-            f"<p class=center>{ON_THE_LIST} {NO_KEY_SAVED} Make one in the HYDROS app:</p>"
+            f"<p class=center>{ON_THE_LIST} {lead} Make one in the HYDROS app:</p>"
             + key_slides(settings) + access_choice() + key_form(csrf, False)
         ))
 
@@ -355,7 +357,24 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 body = stepper("ask", set(), set()) + ask_step(top)
             return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer(), status, TITLE)
 
+        idle = tenants.idle if tenants.idle is not None and tenants.idle.on else None
+        if idle is not None:
+            # Coming back here signed in keeps a saved key on for another stretch
+            # (idle_keys.py); a key already past its date is switched off now.
+            await idle.keep_on(email)
         saved = await tenants.keys.get(email) if tenants.keys else None
+        idle_note, lead = "", NO_KEY_SAVED
+        if idle is not None and saved:
+            found = await idle.status(email, saved)
+            if found:
+                idle_note = (f"<p class=note>Stays on until {day_text(found['off_at'], settings.display_tz)}. "
+                             f"Keys unused for {idle.days} days switch off; using it or coming back "
+                             "here starts the count again.</p>")
+        elif idle is not None:
+            off = await tenants.usage.switched_off_at(email)
+            if off:
+                lead = (f"Your key was switched off on {day_text(off, settings.display_tz)} after "
+                        f"{idle.days} days without use. Save one again to carry on.")
         used = bool(saved) and (await tenants.usage.last_used(email)) is not None
         if not saved:
             current, done, open_steps = "key", {"ask", "approve"}, {"key"}
@@ -367,11 +386,11 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         if wanted in open_steps:
             current = wanted
         if current == "key":
-            step = key_step(csrf, saved, top)
+            step = key_step(csrf, saved, top, idle_note, lead)
         elif current == "connect":
-            step = top + keyline(saved or {}) + connect_step()
+            step = top + keyline(saved or {}) + idle_note + connect_step()
         else:
-            step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + (
+            step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + idle_note + (
                 "<p class=center><a href='/?step=key'>Replace it</a> &middot; "
                 "<a href='/?step=connect'>Add to another assistant</a></p>"))
         body = stepper(current, done, open_steps) + step
