@@ -48,7 +48,7 @@ from .access import (
 )
 from .hydros import HydrosError
 from .mailer import Mailer
-from .setup_page import _HEADERS, ADMIN_COOKIE, admin_signer, origin_ok, read_form, render
+from .setup_page import _HEADERS, ADMIN_COOKIE, SESSION_COOKIE, admin_signer, origin_ok, read_form, render, tabs
 from .tenants import Tenants, known_access
 
 log = logging.getLogger(__name__)
@@ -174,6 +174,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         msg = request.query_params.get("msg", "")
         err = request.query_params.get("err", "")
         parts = [
+            tabs("admin"),
             f"<div class=bar><p class=note>Signed in as <b>{html.escape(me)}</b></p>"
             + button("/admin/logout", csrf, "Sign out", "plain small") + "</div>",
             messages.get(msg, ""),
@@ -475,4 +476,5 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         resp = back()
         if not isinstance(got, Response):
             resp.delete_cookie(ADMIN_COOKIE, path="/admin")
+            resp.delete_cookie(SESSION_COOKIE, path="/setup")
         return resp

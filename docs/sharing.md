@@ -234,6 +234,9 @@ server sends. One secret is within Secret Manager's free tier.
 `ADMIN_EMAILS` on the Cloud Run service, or by default the owner (the first
 address in `ALLOWED_EMAILS`). It uses the same Google sign-in as the setup
 page, so it needs no extra redirect URI, and an admin session lasts an hour.
+For an admin, the setup page and the admin page are two tabs, **My device key**
+and **Admin**, and one sign-in opens both (signing out of either signs out of
+both). Nobody else sees the tabs.
 It follows the browser's light or dark setting, and on a phone each table
 turns into a stack of cards.
 
@@ -248,7 +251,7 @@ turns into a stack of cards.
 | Delete someone's saved key without removing them | **Delete key** |
 | Replace the HYDROS provider key | Open *Replace the provider key* under *HYDROS provider key* and paste it. It's checked with one read of your controller first |
 | Go back to the Secret Manager provider key | **Go back to the Secret Manager key** |
-| Replace your own device key | On the [setup page](#sharing-with-other-reef-keepers), like everyone else |
+| Replace your own device key | The **My device key** tab at the top |
 | Sign out | **Sign out**, top right |
 
 What it can't do, and why:
