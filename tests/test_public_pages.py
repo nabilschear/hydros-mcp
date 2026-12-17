@@ -263,3 +263,38 @@ def test_the_only_script_is_the_sites_own_copy_buttons():
         assert words not in js.text, words
     csp = home.headers["content-security-policy"]
     assert "script-src 'self';" in csp
+
+
+def test_terms_page_is_public_short_and_linked():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        resp = tc.get("/terms", follow_redirects=False)
+        home = tc.get("/").text
+    assert resp.status_code == 200 and "set-cookie" not in resp.headers
+    page = resp.text
+    for words in ("no warranty", "Not CoralVue", "Access can end", "your call", "href='/privacy'"):
+        assert words in page, words
+    assert "without the controller's usual safety checks" in page
+    assert "<a href='/terms'>Terms</a>" in home
+    for secret in (PROVIDER, DEVICE, OWNER):
+        assert secret not in page
+
+
+def test_terms_page_for_a_read_only_server_says_nothing_about_changes():
+    with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
+        page = tc.get("/terms").text
+    assert "write-access" not in page and "can be wrong" in page
+
+
+def test_robots_keeps_search_engines_to_the_public_pages():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        resp = tc.get("/robots.txt")
+    assert resp.status_code == 200 and resp.headers["content-type"].startswith("text/plain")
+    assert "Disallow: /\n" in resp.text and "Allow: /privacy" in resp.text and "Allow: /terms" in resp.text
+
+
+def test_privacy_page_opens_with_a_short_summary_and_says_how_to_leave():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        page = tc.get("/privacy").text
+    summary = page.split("<div class=summary>")[1].split("</div>")[0]
+    assert "aren't saved" in summary and "encrypted" in summary
+    assert "Leave this server" in page

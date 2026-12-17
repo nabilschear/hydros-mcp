@@ -56,7 +56,7 @@ from .tenants import Tenants, known_access
 
 log = logging.getLogger(__name__)
 
-TITLE = "HYDROS connector admin"
+TITLE = "Hydros MCP admin"
 
 
 def _when(ts: int | None, tz: str) -> str:
@@ -153,8 +153,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
                     "when they come back.</p>",
         "declined": "<p class=ok>Turned down. That account can't ask again unless you forget it below.</p>",
         "forgotten": "<p class=ok>Forgotten. That account can ask again.</p>",
-        "requestsoff": "<p class=ok>The request page has stopped taking requests.</p>",
-        "requestson": "<p class=ok>The request page is taking requests again.</p>",
+        "requestsoff": "<p class=ok>New requests for access are off.</p>",
+        "requestson": "<p class=ok>New requests for access are on again.</p>",
     }
     # Whether the email to the person went, after Approve or Decline (mail on only).
     mail_results = {
@@ -217,7 +217,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         limit = settings.max_device_keys
         keys_saved = await tenants.saved_key_count(access)
 
-        # Requests from the request page
+        # Requests for access, made from the app page
         waiting = await requests.pending()
         turned_down = await requests.declined()
         taking = await requests.is_open()
@@ -247,12 +247,12 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             section.append("<p class=note>No requests are waiting.</p>")
         if taking:
             section.append(
-                "<div class=bar><p class=note>The <a href='/request'>request page</a> is open.</p>"
+                "<div class=bar><p class=note>People can ask for access on the <a href='/'>home page</a>.</p>"
                 + button("/admin/requests/open", csrf, "Stop taking requests", "plain small", open="no")
                 + "</div>")
         else:
             section.append(
-                "<div class=bar><p class=err>The <a href='/request'>request page</a> is not taking requests.</p>"
+                "<div class=bar><p class=err>New requests for access are off.</p>"
                 + button("/admin/requests/open", csrf, "Take requests again", "small", open="yes")
                 + "</div>")
         if turned_down:
@@ -370,7 +370,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         added, problem = await access.add(form.get("email", ""))
         if problem or added is None:
             return page(f"<p class=err>{html.escape(problem or '')}</p><p><a href='/admin'>Back</a></p>", 400)
-        # If they had asked on the request page, that request is answered now.
+        # If they had asked for access, that request is answered now.
         await requests.resolve(added)
         log.info("An admin added an account to the allow-list")
         return back(msg="added")

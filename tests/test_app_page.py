@@ -18,7 +18,7 @@ from hydros_mcp.setup_page import OLD_ADMIN_COOKIE, OLD_SESSION_COOKIE, SESSION_
 from test_admin import admin_sign_in
 from test_multiuser import (BASE, FRIEND, OWNER, STRANGER, as_user, csrf_of, device_name,  # noqa: F401
                             net, settings, sign_in)
-from test_requests import ask, google_says  # noqa: F401 - the fixture is used by name
+from test_requests import allowed, ask, google_says  # noqa: F401 - the fixture is used by name
 from test_server import DEVICE, FRIEND_DEVICE, PROVIDER, reset_fake
 
 
@@ -280,7 +280,11 @@ def test_saving_and_deleting_a_key(caplog):
         sign_in(tc, FRIEND)
         assert save_key(tc).status_code == 303
         page = tc.get("/?step=key").text
-        assert "<b>Friend Tank</b>" in page and f">{app_page.DELETE_BUTTON}</button>" in page
+        # Delete asks once more first, on the page itself.
+        assert "<b>Friend Tank</b>" in page and "href='/?step=key&amp;del=1#del'" in page
+        assert "/setup/key/delete" not in page
+        page = tc.get("/?step=key&del=1").text
+        assert app_page.DELETE_ASK in page and f">{app_page.DELETE_BUTTON}</button>" in page
         assert FRIEND_DEVICE not in page
         gone = tc.post("/setup/key/delete", data={"csrf": csrf_of(page)}, follow_redirects=False)
         assert gone.headers["location"] == "/?msg=deleted"
@@ -352,3 +356,45 @@ def test_nothing_secret_is_on_the_page():
             # Copy buttons hold only addresses and questions, never a key.
             for value in re.findall(r"data-copy='([^']*)'", page):
                 assert DEVICE not in value and PROVIDER not in value, path
+
+
+def test_leaving_deletes_the_key_and_the_place_on_the_list():
+    mcp, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        assert save_key(tc).status_code == 303
+        page = tc.get("/?view=setup").text
+        assert "href='/?leave=1#leave'" in page and "/setup/leave" not in page
+        page = tc.get("/?leave=1").text
+        assert app_page.LEAVE_ASK in page
+        gone = tc.post("/setup/leave", data={"csrf": csrf_of(page)}, follow_redirects=False)
+        assert gone.headers["location"] == "/?msg=left"
+        assert SESSION_COOKIE in gone.headers.get("set-cookie", "")
+        home = tc.get(gone.headers["location"]).text
+        assert app_page.LEFT_NOTE in home and "name=device_key" not in home
+    assert not allowed(mcp, FRIEND)
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        page = tc.get("/?view=setup").text
+        # Signed in again, they're back at the start: no key, not on the list.
+        assert "Friend Tank" not in page and current_step(page) in ("Ask", "Approval")
+
+
+def test_admins_are_not_offered_leaving():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        admin_sign_in(tc, OWNER)
+        page = tc.get("/?view=setup&leave=1").text
+        assert app_page.LEAVE_BUTTON not in page
+        r = tc.post("/setup/leave", data={"csrf": csrf_of(page)}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/?view=setup"
+
+
+def test_every_page_has_a_home_link_skip_link_and_main_landmark():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        for path in ("/", "/privacy", "/security", "/terms"):
+            page = tc.get(path).text
+            assert "<a href='/' class=home aria-label='Hydros MCP home'>" in page, path
+            assert "<a class=skip href='#main'>" in page and "<main id=main>" in page, path
+            assert "<meta name=description" in page and "og:image" in page, path

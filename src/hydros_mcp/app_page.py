@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import html
 import logging
-from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlencode
 
@@ -57,6 +56,8 @@ SIGN_IN_BUTTON = "Sign in with Google"
 ASK_BUTTON = "Ask for access"
 SAVE_BUTTON = "Save key"
 DELETE_BUTTON = "Delete my key"
+DELETE_ASK = ("Delete your device key? Your assistant stops reaching your tank until you save "
+              "a key again. Revoke it in the HYDROS app too if you no longer need it.")
 SAVED_NOTE = "Saved! Your assistant can read your controller now."
 KEY_REFUSED = "HYDROS didn't accept that key with this server's provider."
 SESSION_EXPIRED = "Your session expired."
@@ -148,6 +149,10 @@ _NOTES = {
     "saved": ("ok", SAVED_NOTE),
     "deleted": ("ok", "Your device key is deleted from this server."),
 }
+LEAVE_BUTTON = "Leave this server"
+LEAVE_ASK = ("Leave this server? This deletes your device key and your account here, and signs "
+             "you out. To come back you'd ask for access again.")
+LEFT_NOTE = "You've left. Your device key and your account on this server are deleted."
 
 
 def _banner(kind: str, words: str) -> str:
@@ -166,6 +171,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         contact = contact_link(settings)
         return (
             "<footer class=foot><a href='/security'>Security</a><a href='/privacy'>Privacy</a>"
+            "<a href='/terms'>Terms</a>"
             f"<a href='{source}'>Source code</a>"
             + (f"<span>Contact: {contact}</span>" if contact else "")
             + f"</footer><p class='note center'>{MARKS}</p>"
@@ -218,7 +224,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             + "</ul>"
             f"<form method=post action='{REQUEST_PATH}/login' class=go>"
             f"<button type=submit class=wide>{SIGN_IN_BUTTON}</button>"
-            + note_box("New here? Add a note for the owner") +
+            + note_box("Add a note for the owner (optional)") +
             "</form>"
             "<p class='note center'>New here? Signing in asks the owner to add you. "
             "Google shares only your email address.</p>"
@@ -310,11 +316,11 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         )
 
     def key_step(csrf: str, saved: dict[str, Any] | None, top: str, idle_note: str = "",
-                 lead: str = NO_KEY_SAVED, at: int | None = None) -> str:
+                 lead: str = NO_KEY_SAVED, at: int | None = None, confirm: bool = False) -> str:
         if saved:
             replace = (key_wizard(csrf, True, at) if at else
                        "<p class=center><a href='/?step=key&amp;k=1#kw'>Replace it</a></p>")
-            return top + panel("key", "Your device key", saved_key(csrf, saved) + idle_note + replace + (
+            return top + panel("key", "Your device key", saved_key(csrf, saved, confirm) + idle_note + replace + (
                 f"<p class=center><a class=btn href='/?step=connect'>Next: connect {icon('plug', 18)}</a></p>"
             ))
         return top + panel("key", "Make a device key", (
@@ -322,16 +328,22 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             + key_wizard(csrf, False, at or 1)
         ))
 
-    def saved_key(csrf: str, saved: dict[str, Any]) -> str:
-        when = datetime.fromtimestamp(int(saved.get("savedAt", 0)), timezone.utc).strftime("%b %-d, %Y")
+    def saved_key(csrf: str, saved: dict[str, Any], confirm: bool = False) -> str:
+        when = day_text(saved.get("savedAt", 0), settings.display_tz, year=True)
         name = html.escape(str(saved.get("deviceName") or "your controller"))
         pill = _ACCESS_PILL[known_access(saved)] if settings.write_tools else ""
-        return (
-            f"<div class=saved>{icon('check', 22)}<span><b>{name}</b> {pill}"
-            f"<span class=note>Saved {when}</span></span>"
+        row = (f"<div class=saved>{icon('check', 22)}<span><b>{name}</b> {pill}"
+               f"<span class=note>Saved {when}</span></span>")
+        if not confirm:
+            # Deleting asks once more first, on the same page, with no script.
+            return row + (f"<a class='btn danger small' href='/?step=key&amp;del=1#del'>{DELETE_BUTTON}</a>"
+                          "</div>")
+        return row + "</div>" + (
+            f"<div class=confirm id=del><p>{DELETE_ASK}</p>"
             "<form method=post action='/setup/key/delete' class=inline>"
             f"<input type=hidden name=csrf value='{csrf}'>"
-            f"<button type=submit class='danger small'>{DELETE_BUTTON}</button></form></div>"
+            f"<button type=submit class='danger small'>{DELETE_BUTTON}</button></form> "
+            "<a class='btn plain small' href='/?step=key'>Keep it</a></div>"
         )
 
     def keyline(saved: dict[str, Any]) -> str:
@@ -369,11 +381,26 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             ("Your assistant isn't in the list",
              "Pick <b>Something else</b>. If it still won't connect, ask the person who runs this server."),
         ]
+        if tenants.idle is not None and tenants.idle.on:
+            rows.append(("Your key stopped working after a while",
+                         f"Keys unused for {tenants.idle.days} days switch off. Save a key again to carry on."))
         if settings.write_tools:
             rows.insert(1, (f"Your assistant says &ldquo;{READ_ONLY_KEY}&rdquo;",
                             "Your key is Read only. Save a Read &amp; write key to allow changes."))
         body = "".join(f"<tr><th>{q}</th><td>{fix}</td></tr>" for q, fix in rows)
         return f"<details class=help><summary>Something not working?</summary><table class=where>{body}</table></details>"
+
+    def leave_box(csrf: str, confirm: bool) -> str:
+        """Leaving: deletes the person's key and their place on the list. Asks once more first."""
+        if not confirm:
+            return (f"<p class='note center'><a href='/?leave=1#leave'>{LEAVE_BUTTON}</a></p>")
+        return (
+            f"<div class=confirm id=leave><p>{LEAVE_ASK}</p>"
+            "<form method=post action='/setup/leave' class=inline>"
+            f"<input type=hidden name=csrf value='{csrf}'>"
+            f"<button type=submit class='danger small'>{LEAVE_BUTTON}</button></form> "
+            "<a class='btn plain small' href='/?view=setup'>Stay</a></div>"
+        )
 
     # ------------------------------------------------------------ the page
 
@@ -383,6 +410,8 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             outcome = request.query_params.get("r", "")
             if outcome in outcomes and not top:
                 top = _banner(*outcomes[outcome])
+            if request.query_params.get("msg") == "left" and not top:
+                top = _banner("ok", LEFT_NOTE)
             return render(signed_out(top), status, TITLE)
         email = str(session["email"])
         csrf = signin.csrf(session)
@@ -443,7 +472,8 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         if current == "key":
             k = request.query_params.get("k", "")
             at = last if paste else (min(int(k), last) if k.isdigit() and 0 < int(k) < 100 else None)
-            step = key_step(csrf, saved, top, idle_note, lead, at)
+            step = key_step(csrf, saved, top, idle_note, lead, at,
+                            confirm=request.query_params.get("del") == "1")
         elif current == "connect":
             chosen = request.query_params.get("app", "")
             s = request.query_params.get("s", "")
@@ -454,7 +484,9 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 "<p class=center><a href='/?step=key'>Replace it</a> &middot; "
                 "<a href='/?step=connect'>Add to another assistant</a></p>"))
         body = stepper(current, done, open_steps) + step
-        return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer() + SCRIPT_TAG, status, TITLE)
+        leave = "" if is_admin else leave_box(csrf, request.query_params.get("leave") == "1")
+        return render((tabs("setup") if is_admin else "") + bar + body + help_box() + leave + footer() + SCRIPT_TAG,
+                      status, TITLE)
 
     async def current_user(request: Request) -> dict[str, Any] | None:
         session = signin.session(request)
@@ -537,6 +569,25 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         await tenants.keys.delete(email)
         log.info("A user deleted their device key")
         return home(msg="deleted")
+
+    @mcp.custom_route("/setup/leave", methods=["POST"])
+    async def setup_leave(request: Request) -> Response:
+        user = await current_user(request)
+        form = await read_form(request)
+        if user is None or form is None or not signin.csrf_ok(request, user, form):
+            return expired()
+        email = str(user["email"])
+        if access.is_admin(email):
+            # Admins come from ADMIN_EMAILS and can't take themselves off.
+            return home(view="setup")
+        saved = await tenants.keys.get(email) if tenants.keys is not None else None
+        await access.remove(email)
+        if tenants.keys is not None:
+            await tenants.keys.delete(email)
+        # Keeps the fingerprints of keys used this quarter and the last, unnamed.
+        await tenants.usage.forget(email, saved)
+        log.info("A user left the server")
+        return signin.forget(home(msg="left"))
 
     @mcp.custom_route("/setup/logout", methods=["POST"])
     async def setup_logout(request: Request) -> Response:

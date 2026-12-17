@@ -28,7 +28,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from .access import AccessList
-from .brand import HEAD_LINKS, HEADER_IMG
+from .brand import HEAD_LINKS, HEADER_IMG, PNG_PATH
 from .tenants import Tenants
 
 log = logging.getLogger(__name__)
@@ -122,8 +122,12 @@ STYLE = (
     "button:hover,.btn:hover{filter:brightness(1.1)}"
     ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
     "button.plain{background:transparent;color:var(--accent)}"
-    "button.danger{background:transparent;color:var(--bad);border-color:var(--bad)}"
-    "button.small{font-size:.85rem;padding:.3rem .75rem;margin:0}"
+    "button.danger,.btn.danger{background:transparent;color:var(--bad);border-color:var(--bad)}"
+    "button.small,.btn.small{font-size:.85rem;padding:.3rem .75rem;margin:0}"
+    "div.summary{margin:1rem 0;padding:.75rem 1rem;border-radius:.5rem;background:var(--soft)}"
+    "div.summary ul{margin:.4rem 0 0;padding-left:1.2rem}"
+    ".confirm{margin:.75rem 0;padding:.75rem 1rem;border:1px solid var(--bad);border-radius:.5rem;"
+    "background:var(--bad-soft)}.confirm p{margin:0 0 .6rem}"
     ".note{color:var(--muted);font-size:.9rem}.err{color:var(--bad)}.ok{color:var(--good)}"
     "p.ok,p.err{padding:.6rem .9rem;border-radius:.5rem;background:var(--good-soft)}p.err{background:var(--bad-soft)}"
     "form{margin:1rem 0}form.inline{display:inline;margin:0}"
@@ -131,7 +135,9 @@ STYLE = (
     "border-bottom:1px solid var(--line);vertical-align:top}"
     "th{font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}"
     "code{font:.85em ui-monospace,SFMono-Regular,Menlo,monospace}"
-    ".brand{display:flex;align-items:center;gap:.75rem}.brand img{flex:none}.brand h1{margin:.5rem 0}"
+    ".brand{display:flex;align-items:center;gap:.75rem}.brand img{flex:none;display:block}.brand h1{margin:.5rem 0}"
+    ".skip{position:absolute;left:-999px;top:.5rem}.skip:focus{left:.5rem;background:#fff;color:#000;"
+    "padding:.4rem .7rem;border-radius:.3rem;z-index:9}"
     ".card{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:.1rem 1.25rem 1rem;"
     "margin:1rem 0;box-shadow:0 1px 3px rgba(0,0,0,.05)}.card>h2:first-child{margin-top:1rem}"
     ".bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}"
@@ -268,13 +274,27 @@ STYLE = (
 )
 
 
-def render(body: str, status: int = 200, title: str = "HYDROS connector", wide: bool = False) -> HTMLResponse:
+# What a link preview, a search result and a phone's address bar show for every page.
+DESCRIPTION = ("Ask your AI assistant about your CoralVue HYDROS reef tank: live readings, "
+               "history and equipment run times.")
+THEME_COLOR = "#0a6c88"
+
+
+def render(body: str, status: int = 200, title: str = "Hydros MCP", wide: bool = False) -> HTMLResponse:
     doc = (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
-        f"<title>{html.escape(title)}</title>{HEAD_LINKS}<style>{STYLE}</style></head>"
+        f"<title>{html.escape(title)}</title>"
+        f"<meta name=description content='{DESCRIPTION}'>"
+        f"<meta name=theme-color content='{THEME_COLOR}'>"
+        "<meta property=og:title content='Hydros MCP'>"
+        f"<meta property=og:description content='{DESCRIPTION}'>"
+        f"<meta property=og:image content='{PNG_PATH}'>"
+        f"{HEAD_LINKS}<style>{STYLE}</style></head>"
         f"<body{' class=wide' if wide else ''}>"
-        f"<header class=brand>{HEADER_IMG}<h1>{html.escape(title)}</h1></header>{body}</body></html>"
+        "<a class=skip href='#main'>Skip to content</a>"
+        f"<header class=brand><a href='/' class=home aria-label='Hydros MCP home'>{HEADER_IMG}</a>"
+        f"<h1>{html.escape(title)}</h1></header><main id=main>{body}</main></body></html>"
     )
     return HTMLResponse(doc, status_code=status, headers=_HEADERS)
 

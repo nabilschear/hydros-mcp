@@ -1,4 +1,5 @@
-"""The privacy policy at /privacy, and words the app page (/) shares.
+"""The privacy policy at /privacy, the security page (/security), the terms of
+use (/terms), robots.txt, and words the app page (/) shares.
 
 Google asks for a home page and a privacy policy before an OAuth sign-in app
 can be published (Google Auth Platform > Branding: "Application home page" and
@@ -27,6 +28,7 @@ from .setup_page import render
 TITLE = "Hydros MCP"
 POLICY_UPDATED = "December 17, 2026"
 SECURITY_UPDATED = "December 17, 2026"
+TERMS_UPDATED = "December 17, 2026"
 
 # Said in plain words on the home page and the setup guide (and in the README).
 UNOFFICIAL = (
@@ -118,6 +120,12 @@ def privacy_body(settings: Settings) -> str:
         "reef controller and your AI assistant at this address. It's run by an individual for "
         "their own tank and a few people they invite (the &ldquo;operator&rdquo; below), not by "
         "CoralVue, Google or the maker of any assistant.</p>"
+        "<div class=summary><b>In short</b><ul>"
+        "<li>It keeps your email address and your device key, encrypted.</li>"
+        "<li>Your tank's readings pass through to your assistant and aren't saved.</li>"
+        "<li>Nothing is sold, shared or used for ads.</li>"
+        "<li>You can delete your key, or leave, any time on the <a href='/'>app page</a>.</li>"
+        "</ul></div>"
 
         "<h2>What the server keeps</h2><ul>"
         "<li><b>Your email address.</b> Google sign-in asks only for your email address "
@@ -192,7 +200,8 @@ def privacy_body(settings: Settings) -> str:
         f"{idle_delete}"
         "<li>A request for access that is still waiting, or was turned down: ask the operator "
         "to delete it, or wait for it to be deleted as described above.</li>"
-        "<li>Ask the operator to remove your account. That deletes your allow-list entry, your "
+        "<li>Leave the server yourself with <b>Leave this server</b> on the app page, or ask the "
+        "operator to remove your account. Either deletes your allow-list entry, your "
         "saved device key and your last-used record at once, and the server stops accepting "
         "your sign-in within a minute. The fingerprint of a key you used is kept for that "
         "quarter and the next, with nothing that says it was yours, so the count of keys "
@@ -273,7 +282,7 @@ def security_body(settings: Settings) -> str:
         "</ul>"
 
         "<h2>You stay in control</h2><ul>"
-        "<li>Delete your saved key any time on the <a href='/'>app page</a>.</li>"
+        "<li>Delete your saved key, or leave the server, any time on the <a href='/'>app page</a>.</li>"
         "<li>Revoke the key in the HYDROS app to cut it off.</li>"
         "<li>Remove the connector in your assistant, and this app's access in your Google "
         "Account.</li>"
@@ -285,9 +294,56 @@ def security_body(settings: Settings) -> str:
     )
 
 
+def terms_body(settings: Settings) -> str:
+    """Short terms of use, in plain words."""
+    source, _ = _source_links(settings)
+    mail = contact_link(settings)
+    if settings.write_tools:
+        changes = (
+            "<li><b>Your tank, your call.</b> With a write-access key, your assistant can change "
+            "outputs and the mode when you ask it to. HYDROS applies those changes without the "
+            "controller's usual safety checks. Check what your assistant is about to do, and "
+            "you're responsible for what you ask it to change.</li>"
+        )
+    else:
+        changes = ("<li><b>Your tank, your call.</b> Answers come from an AI assistant and can be "
+                   "wrong. Check anything important on the controller itself.</li>")
+    return (
+        f"<p class=note>Last updated {TERMS_UPDATED}.</p>"
+        "<p>By using this server you agree to these few terms.</p><ul>"
+        "<li><b>Free, as is.</b> This is a free hobby server, offered with no warranty. It may "
+        "be slow, down, or wrong at times.</li>"
+        f"{changes}"
+        "<li><b>Not CoralVue.</b> It's an independent project, not made or supported by "
+        "CoralVue. For problems with your controller, contact CoralVue.</li>"
+        "<li><b>Access can end.</b> The person who runs this server can remove anyone's access, "
+        "or shut it down, at any time. You can leave any time on the <a href='/'>app page</a>.</li>"
+        "<li><b>Use it fairly.</b> Use only your own controller and your own device key, and "
+        "don't try to get around the server's limits or reach anyone else's data.</li>"
+        "<li><b>Your details.</b> What's kept and why is in the "
+        "<a href='/privacy'>privacy policy</a>.</li>"
+        "</ul>"
+        + (f"<p>Questions: email {mail}.</p>" if mail else "")
+        + f"<p class=note>The <a href='{source}'>source code</a> is open, under the MIT license.</p>"
+    )
+
+
+ROBOTS = "User-agent: *\nAllow: /$\nAllow: /privacy\nAllow: /security\nAllow: /terms\nDisallow: /\n"
+
+
 def add_public_routes(mcp, settings: Settings) -> None:
     privacy = privacy_body(settings)
     security = security_body(settings)
+    terms = terms_body(settings)
+
+    @mcp.custom_route("/terms", methods=["GET"])
+    async def terms_page(_: Request) -> Response:
+        return render(terms, title=f"{TITLE} terms of use")
+
+    @mcp.custom_route("/robots.txt", methods=["GET"])
+    async def robots(_: Request) -> Response:
+        return Response(ROBOTS, media_type="text/plain",
+                        headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
     @mcp.custom_route("/security", methods=["GET"])
     async def security_page(_: Request) -> Response:

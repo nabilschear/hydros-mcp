@@ -1,5 +1,12 @@
 # Security notes
 
+**In short:** only Google accounts you let in can use the server. Each
+person's device key is stored encrypted, never shown or logged, and only sent
+to CoralVue's API over HTTPS. Tank readings aren't stored. Changes to a
+controller happen only with a write-access key, only when the person asks,
+and each one is checked, sent once and logged. The rest of this page has the
+detail and the one-time setup steps.
+
 - **Who can use it:** your assistant registers with the server and sends you
   through Google sign-in. The server accepts only verified Google accounts
   listed in the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin

@@ -58,11 +58,27 @@ Ask your assistant things like:
 
 Every tool is listed in [Reference](reference.md#tools).
 
+## If something isn't working
+
+- **Your assistant says no device key is saved:** you signed in to the
+  connector with a different Google account. Remove the connector and add it
+  again, signing in with the account you used on the server's page.
+- **Your assistant says HYDROS didn't accept your device key:** the key was
+  revoked or deleted in the HYDROS app, or it switched off after 30 days
+  without use. Make a new key and save it on the server's page.
+- **Your assistant says your key is read only:** you asked for a change with a
+  **Read only** key. Make a **Read & write** key if you want to allow changes.
+- **Your assistant can't connect, or keeps asking you to sign in:** check the
+  connector address, then remove the connector and add it again.
+- **Times look off:** give a time with its zone, like "since 8 AM Pacific".
+
 ## Stop using it
 
-Delete your key on the server's page, revoke it in the HYDROS app, and remove
-the connector in your assistant. The server's privacy page (`/privacy`) says
-what is kept and how to have it deleted.
+On the server's page, press **Leave this server**. That deletes your device
+key and your place on the list. Also revoke the key in the HYDROS app and
+remove the connector in your assistant. To keep your account but stop for now,
+press **Delete my key** instead. The server's privacy page (`/privacy`) says
+what is kept and for how long.
 
 ## Help
 
