@@ -11,16 +11,15 @@ import httpx2 as httpx
 import pytest
 from key_value.aio.stores.memory import MemoryStore
 from starlette.testclient import TestClient
+from test_key_use import Clock, at
+from test_multiuser import BASE, FRIEND, OWNER, csrf_of, net, settings, sign_in
+from test_server import FRIEND_DEVICE
 
 from hydros_mcp.access import UsageLog
 from hydros_mcp.idle_keys import DAY, IdleKeys, day_text
 from hydros_mcp.mailer import Mailer, key_off_text, key_warning_text
 from hydros_mcp.server import create_server
 from hydros_mcp.tenants import DeviceKeyStore, Tenants
-
-from test_key_use import Clock, at
-from test_multiuser import BASE, FRIEND, OWNER, csrf_of, net, settings, sign_in
-from test_server import FRIEND_DEVICE
 
 OTHER_DEVICE = "device_OTHER_TESTONLY"
 
@@ -231,3 +230,23 @@ def test_the_log_lines_hold_no_address_or_key(caplog):
     text = json.dumps([r.getMessage() for r in caplog.records]) + repr([r.__dict__ for r in caplog.records])
     assert "key_warned" in text and "key_switched_off" in text
     assert FRIEND not in text and FRIEND_DEVICE not in text and OWNER not in text
+
+
+def test_admin_people_table_shows_the_switch_off_date():
+    from test_admin import admin_sign_in
+
+    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    app = mcp.http_app(path="/mcp", stateless_http=True)
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/setup").text), "device_key": FRIEND_DEVICE})
+        admin_sign_in(tc, OWNER)
+        page = tc.get("/admin").text
+        assert "<th>Switches off</th>" in page
+        friend_row = page.split(FRIEND)[1].split("</tr>")[0]
+        assert day_text(time.time() + 30 * DAY) in friend_row and "Kept on" in friend_row
+        assert FRIEND_DEVICE not in page
+    off = create_server(settings(key_idle_days=0), transport=httpx.MockTransport(net))
+    with TestClient(off.http_app(path="/mcp", stateless_http=True), base_url=BASE) as tc:
+        admin_sign_in(tc, OWNER)
+        assert "Switches off" not in tc.get("/admin").text

@@ -281,7 +281,7 @@ turns into a stack of cards.
 
 | You can | How |
 |---|---|
-| See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), and how long ago a tool last used that key (point at it for the exact time) |
+| See everyone who can sign in | Each row shows whether they saved a device key (and for which controller), how long ago a tool last used that key (point at it for the exact time), and the date the key switches off if it stays unused, with when they were warned and last kept it on ([more](#keys-that-go-unused)) |
 | See how many keys CoralVue would count | The two boxes above the list: keys saved, and the device keys used this quarter, and last quarter's number. A key that was replaced, deleted or removed still counts for the quarter it was used in |
 | Answer a request for access | **Approve** or **Decline** under *Access requests* ([more](#requests-for-access)) |
 | Let someone in without a request | The *Add a Google account* box under the list. Works at once |

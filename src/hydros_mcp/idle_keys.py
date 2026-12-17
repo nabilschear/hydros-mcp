@@ -35,8 +35,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import logs
@@ -53,7 +54,7 @@ def day_text(ts: float, tz: str = "UTC") -> str:
     try:
         zone = ZoneInfo(tz)
     except Exception:  # noqa: BLE001 - a bad DISPLAY_TZ shouldn't break a page or a mail
-        zone = timezone.utc
+        zone = UTC
     return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d")
 
 
