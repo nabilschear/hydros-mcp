@@ -1,7 +1,7 @@
 # The base image is named by its digest, so a build always starts from the
 # exact image that was checked. Dependabot opens a pull request when
 # python:3.13-slim is rebuilt with newer system packages (.github/dependabot.yml).
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
