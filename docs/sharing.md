@@ -111,7 +111,8 @@ one button, **Ask for access**, and an optional one-line note. The sign-in is wh
 the request, so the address on it is one Google verified, not one somebody
 typed. The page then tells the person where they stand: the request is in,
 it is still waiting, the account is already on the list, or it was turned
-down, and it keeps showing that when they come back. Asking never lets anyone in: only your **Approve** does.
+down, and it keeps showing that when they come back. Asking never lets anyone in: only your **Approve** does,
+except for a domain you name ([below](#approving-a-domain-automatically)).
 
 On the admin page, *Access requests* lists who is waiting, with the note
 (shown as plain text) and when they asked:
@@ -136,6 +137,34 @@ answers is deleted after 30 days.
 published** ([how](setup.md#publish-the-sign-in-app)). While the app is in
 *Testing*, Google itself turns away anyone who isn't a listed test user
 before the server ever sees them.
+
+### Approving a domain automatically
+
+`AUTO_APPROVE_DOMAINS` names domains whose people skip the wait. It comes set
+to `coralvue.com`, so CoralVue's own staff can try the server without waiting
+for you. Set it to nothing to turn it off, or to your own list, separated by
+commas.
+
+- Someone who presses **Ask for access** and signs in with a Google account
+  at one of those domains goes onto the list at once.
+- Only an address Google verified counts, and the part after the `@` has to
+  be the domain exactly. A subdomain or a look-alike (`coralvue.com.example`,
+  `notcoralvue.com`) files an ordinary request.
+- You still hear about it: with email set up, each admin gets "Someone was
+  approved automatically on Hydros MCP" and the person gets **You're in**.
+- They show under *People* like anyone else, marked *approved automatically*.
+- **Remove** takes them out and puts the address under *Turned down* for 90
+  days, so signing in again doesn't let them back in. **Forget** there, or
+  adding them by hand, undoes that.
+- It holds to the same limits as your own Approve: nobody is let in while
+  you've stopped taking requests or while every device key is in use. They
+  file an ordinary request instead, or are let in the next time they sign in
+  once there's room.
+- A public mail domain such as `gmail.com` is refused, and so is anything
+  that isn't a plain domain name; the server won't start with one.
+
+It matches Google accounts only. A company whose mail isn't with Google can
+still have Google accounts on its addresses, but most of its people won't.
 
 ### An email to you when someone asks
 
@@ -213,7 +242,8 @@ server's page, in light and dark. Each also has a plain-text copy for mail
 apps that don't show HTML.
 
 Each admin also gets the email about a new request
-([above](#an-email-to-you-when-someone-asks)).
+([above](#an-email-to-you-when-someone-asks)), or the one about someone approved
+automatically ([above](#approving-a-domain-automatically)).
 The same account also sends the two emails about a key that goes unused
 ([Keys that go unused](#keys-that-go-unused)).
 
@@ -305,7 +335,7 @@ turns into a stack of cards.
 | Answer a request for access | **Approve** or **Decline** under *Access requests* ([more](#requests-for-access)) |
 | Let someone in without a request | The *Add a Google account* box under the list. Works at once |
 | Stop or restart taking requests | **Stop taking requests** / **Take requests again** |
-| Take someone out | **Remove**. Stops their tool calls at once and deletes their saved key |
+| Take someone out | **Remove**. Stops their tool calls at once and deletes their saved key. Someone at an [automatically approved domain](#approving-a-domain-automatically) also goes under *Turned down*, so they stay out |
 | Delete someone's saved key without removing them | **Delete key** |
 | Replace the HYDROS provider key | Open *Replace the provider key* under *HYDROS provider key* and paste it. It's checked with one read of your controller first |
 | Go back to the Secret Manager provider key | **Go back to the Secret Manager key** |
