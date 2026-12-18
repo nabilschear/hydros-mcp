@@ -258,7 +258,9 @@ def test_connect_step_shows_this_servers_connector_address():
 
 
 def test_connect_step_lists_each_assistant_and_only_ones_the_sign_in_accepts():
-    assert len(guide_page.PICKS) == 5
+    # Three tiles and "Something else"; the rest the sign-in accepts is listed under that.
+    assert [pick.name for pick in guide_page.PICKS] == ["Claude", "ChatGPT", "Gemini"]
+    assert {"Perplexity", "Mistral"} <= {name for _, name, _ in guide_page.OTHERS}
     assert len(set(guide_page.SLUGS)) == len(guide_page.SLUGS)
     plain, other = connect_pages(["/?step=connect", f"/?step=connect&app={guide_page.OTHER}"])
     picker = plain.split("<ul class=picker>")[1].split("</ul>")[0]
@@ -303,12 +305,12 @@ def test_each_assistant_wizard_walks_one_screen_at_a_time():
             outside = [link for link in links if not link.startswith("/")]
             assert outside == [pick.help], (pick.slug, outside)
             assert f"href='{pick.help}' rel=noopener>" in how
-            # Who can use it is said on every screen, and the screens are open while walking them.
+            # Who can use it is said on every screen, and the screens are never folded away.
             assert pick.note in how, pick.slug
-            assert "<details class=screens open><summary>See each screen</summary><div class=kw>" in how
+            assert "<details" not in how and "See each screen" not in how
 
 
-def test_each_assistant_gets_three_short_steps_and_its_makers_help_page():
+def test_each_assistant_leads_with_its_screens_then_three_short_steps_and_its_makers_help_page():
     pages = connect_pages([f"/?step=connect&app={pick.slug}" for pick in guide_page.PICKS])
     for pick, text in zip(guide_page.PICKS, pages):
         how = text.split("<div id=how class=how>")[1].split("Menus change.")[0]
@@ -327,12 +329,13 @@ def test_each_assistant_gets_three_short_steps_and_its_makers_help_page():
             said = " ".join(step.words for step in pick.steps)
             for word in line.split("<b>")[1:]:
                 assert f"<b>{word.split('</b>')[0]}</b>" in said, (pick.slug, word.split("</b>")[0])
-        # The maker's own help page comes right after them, before the screens.
-        assert how.index("</ol>") < how.index(f"href='{pick.help}' rel=noopener>") < how.index("<details")
+        # The screens come first, open at the first one with nothing to expand; the short
+        # steps follow, and the maker's own help page comes last.
+        assert how.startswith(f"<h3>In {pick.name}</h3><div class=kw><p class=kw-count>Step 1 of {len(pick.steps)}</p>")
+        assert pick.steps[0].words in how and "<details" not in how
+        assert (how.index("<div class=kw-nav>") < how.index("<h3>In short</h3><ol class=short>")
+                < how.index("</ol>") < how.index(f"href='{pick.help}' rel=noopener>"))
         assert how.count("href='http") == 1, pick.slug
-        # The screens are still there, folded away until someone opens them.
-        assert "<details class=screens><summary>See each screen</summary><div class=kw>" in how
-        assert f"Step 1 of {len(pick.steps)}" in how and pick.steps[0].words in how
         assert how.count("<div class=sketch") + how.count("<img ") == 1, pick.slug
 
 
@@ -437,8 +440,8 @@ def test_guide_only_on_the_signed_in_server():
 
 
 def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
-    assert set(guide_page.LOGOS) == {"claude", "mistral"}
-    shapes = {"claude": ("<path ", 1), "mistral": ("<rect ", 10)}
+    assert set(guide_page.LOGOS) == {"claude"}
+    shapes = {"claude": ("<path ", 1)}
     static = files("hydros_mcp").joinpath("static")
     assert {f.name for f in static.iterdir() if f.name.startswith("assistant-")} == {
         f"assistant-{slug}.svg" for slug in guide_page.LOGOS}
@@ -451,9 +454,9 @@ def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
         for words in ("<script", "href", "<metadata", "<image", "style", "url(", "<foreign"):
             assert words not in bare, (slug, words)
         assert not re.search(r"\son[a-z]+=", svg), slug
-    plain, picked = connect_pages(["/?step=connect", "/?step=connect&app=mistral"])
+    plain, picked = connect_pages(["/?step=connect", "/?step=connect&app=claude"])
     picker = plain.split("<ul class=picker>")[1].split("</ul>")[0]
-    assert picker.count("<span class=logo") == 2 and picker.count("class=has-logo") == 2
+    assert picker.count("<span class=logo") == 1 and picker.count("class=has-logo") == 1
     for pick in guide_page.PICKS:
         if pick.slug in guide_page.LOGOS:
             logo = guide_page.LOGOS[pick.slug]
@@ -462,5 +465,5 @@ def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
             # Every other AI assistant keeps a letter badge.
             assert f"<span class=mono-badge aria-hidden=true>{pick.name[0]}</span>{pick.name}</a>" in picker
     # Picked, its tile keeps the card's own background: never a colored one.
-    assert "app=mistral#how' aria-current=true class=has-logo>" in picked
+    assert "app=claude#how' aria-current=true class=has-logo>" in picked
     assert ".picker a.has-logo[aria-current]{background:var(--card)}" in picked

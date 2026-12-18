@@ -183,11 +183,11 @@ def _signin(name: str) -> Step:
 
 _CHAT = Step("In a chat, type <b>@</b> and pick Hydros.", Pic("chat"))
 
-# The five a person can add for themselves, from each maker's help page
-# (checked Dec 2026); Gemini's first three steps are from its real screens,
-# which had moved on from its help page. Grok is left to "something else":
-# only a Grok Business admin can add a custom connector there. Each one's
-# `short` says the same as its screens in two lines; keep the two in step.
+# The three with a tile of their own, from each maker's help page (checked
+# Dec 2026); Gemini's first three steps are from its real screens, which had
+# moved on from its help page. Everything else the sign-in accepts is under
+# "Something else" (`OTHERS`). Each one's `short` says the same as its
+# screens in two lines; keep the two in step.
 PICKS: tuple[Assistant, ...] = (
     Assistant("claude", "Claude", "Claude", (
         Step("On claude.ai or the desktop app, open <b>Customize</b>, then <b>Connectors</b>.",
@@ -239,42 +239,16 @@ PICKS: tuple[Assistant, ...] = (
         ("On gemini.google.com, open <b>More</b>, then <b>Customize</b>. On the <b>Connectors</b> "
          "tab, press <b>+ Custom</b>.",
          "Paste the address, press <b>Next</b> and sign in with <b>this same Google account</b>.")),
-    Assistant("perplexity", "Perplexity", "Perplexity", (
-        Step("Open <b>Plugins</b> in the sidebar.", Pic("menu", ("Plugins",))),
-        Step("Press <b>Add custom</b>, <b>Add MCP connector</b>, then <b>Remote</b>.",
-             Pic("menu", ("Add custom", "Add MCP connector", "Remote"))),
-        Step("Name it <b>Hydros</b>, paste the address as the <b>MCP Server URL</b>, choose "
-             "<b>OAuth</b> and <b>Streamable HTTP</b>.",
-             Pic("form", fields=(("Name", "Hydros"), ("MCP Server URL", ADDRESS),
-                                 ("Authentication", "OAuth"), ("Transport", "Streamable HTTP")))),
-        Step("Tick the box about the risks and press <b>Add as plugin</b>. If the button says "
-             "<b>Add</b>, press that.", Pic("press", press="Add as plugin")),
-        Step("Press <b>Connect</b> next to Hydros.", Pic("press", ("Hydros",), press="Connect")),
-        _signin("Perplexity"),
-    ), "In a team, an admin may have to allow custom connectors first.",
-        "https://www.perplexity.ai/help-center/en/articles/13915507",
-        ("In Perplexity, open <b>Plugins</b>. Press <b>Add custom</b>, <b>Add MCP connector</b>, "
-         "then <b>Remote</b>.",
-         "Name it <b>Hydros</b>, paste the address, tick the box and add it. Press <b>Connect</b> "
-         "and sign in with <b>this same Google account</b>.")),
-    Assistant("mistral", "Mistral", "Mistral", (
-        Step("Open <b>Connectors</b>.", Pic("menu", ("Connectors",))),
-        Step("Press <b>+ Add Connector</b>, then the <b>Custom MCP Connector</b> tab.",
-             Pic("menu", ("+ Add Connector", "Custom MCP Connector"))),
-        Step("Name it <b>Hydros</b> (no spaces), paste the address as the <b>Server URL</b> and "
-             "press <b>Connect</b>.",
-             Pic("form", fields=(("Connector name", "Hydros"), ("Server URL", ADDRESS)), press="Connect")),
-        _signin("Mistral"),
-    ), "In a team, only an admin can add connectors.",
-        "https://docs.mistral.ai/le-chat/knowledge-integrations/connectors/mcp-connectors",
-        ("In Mistral, open <b>Connectors</b>. Press <b>+ Add Connector</b>, then the "
-         "<b>Custom MCP Connector</b> tab.",
-         "Name it <b>Hydros</b>, paste the address, press <b>Connect</b> and sign in with "
-         "<b>this same Google account</b>.")),
 )
 
 # Everything else the sign-in accepts, in words only: no links to other sites.
 OTHERS: tuple[tuple[str, str, str], ...] = (
+    ("Perplexity", "Perplexity",
+     "<b>Plugins</b>, then <b>Add custom</b>, <b>Add MCP connector</b>, <b>Remote</b>. Choose "
+     "OAuth and Streamable HTTP, add it as a plugin, then press <b>Connect</b>."),
+    ("Mistral", "Mistral",
+     "<b>Connectors</b>, then <b>+ Add Connector</b>, then the <b>Custom MCP Connector</b> tab. "
+     "Press <b>Connect</b>."),
     ("Grok", "Grok Business",
      "A team admin adds it at console.x.ai: <b>Grok Business</b>, <b>Connectors</b>, "
      "<b>+ Add Connector</b>, <b>Other</b>. Then each person connects on grok.com."),
@@ -286,12 +260,12 @@ OTHERS: tuple[tuple[str, str, str], ...] = (
 )
 OTHER = "other"
 
-# Makers' own marks, shown as is in the picker, only from files the owner
-# supplied: Claude's spark from Anthropic's logo kit and Mistral's icon from
-# its brand kit, both unchanged apart from leaving their metadata out. Neither
-# is recolored, framed or put on a colored background. OpenAI's brand rules ask plugins not to use ChatGPT's logo, so
-# ChatGPT, like any AI assistant without a file here, keeps a letter badge.
-LOGOS = {slug: _asset(f"assistant-{slug}.svg").decode() for slug in ("claude", "mistral")}
+# A maker's own mark, shown as is in the picker, only from a file the owner
+# supplied: Claude's spark from Anthropic's logo kit, unchanged apart from
+# leaving its metadata out. It is never recolored, framed or put on a colored
+# background. An AI assistant without a file here keeps a letter badge: ChatGPT
+# (OpenAI's brand rules ask plugins not to use its logo) and Gemini.
+LOGOS = {slug: _asset(f"assistant-{slug}.svg").decode() for slug in ("claude",)}
 SLUGS = tuple(a.slug for a in PICKS) + (OTHER,)
 
 
@@ -333,9 +307,9 @@ def step_sketch(name: str, pic: Pic, connector: str) -> str:
 
 
 def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str = "") -> str:
-    """Tiles to pick an AI assistant, then that one's three short steps and its maker's
-    help page. Its screens, one at a time, are folded under them, and open once
-    someone is walking through them (`at`, the screen asked for in the address).
+    """Tiles to pick an AI assistant, then that one's screens, one at a time (`at`,
+    the screen asked for in the address; the first without it), and under them
+    the same steps in three short lines and its maker's help page.
     `copy` is the app page's Copy button for the address."""
     tiles = "".join(
         f"<li><a href='/?step=connect&amp;app={slug}#how'"
@@ -350,7 +324,6 @@ def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str
     pick = next((a for a in PICKS if a.slug == chosen and a.known in KNOWN), None)
     if pick is not None:
         last = len(pick.steps)
-        walking = " open" if at else ""
         at = min(max(at or 1, 1), last)
         step = pick.steps[at - 1]
 
@@ -360,18 +333,18 @@ def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str
         back = f"<a class='btn plain' href='{go(at - 1)}'>Back</a>" if at > 1 else "<span></span>"
         forward = f"<a class=btn href='{go(at + 1)}'>Next</a>" if at < last else "<span></span>"
         how = (f"<h3>In {html.escape(pick.name)}</h3>"
-               f"<ol class=short><li>Copy the address above.{copy}</li>"
-               f"<li>{pick.short[0]}</li><li>{pick.short[1]}</li></ol>"
-               f"<p>More help: <a href='{pick.help}' rel=noopener>{html.escape(pick.name)}'s "
-               "own help page</a>.</p>"
-               f"<p class=note>{pick.note}</p>"
-               f"<details class=screens{walking}><summary>See each screen</summary>"
                f"<div class=kw><p class=kw-count>Step {at} of {last}</p>"
                f"<div class=dots aria-hidden=true>{dots}</div>"
                + (shot(step.shot, step.words) if step.shot else
                   f"<div class=slide><p>{step.words}</p></div>"
                   + step_sketch(pick.name, step.pic, connector))
-               + f"<div class=kw-nav>{back}{forward}</div></div></details>")
+               + f"<div class=kw-nav>{back}{forward}</div></div>"
+               f"<p class=note>{pick.note}</p>"
+               "<h3>In short</h3>"
+               f"<ol class=short><li>Copy the address above.{copy}</li>"
+               f"<li>{pick.short[0]}</li><li>{pick.short[1]}</li></ol>"
+               f"<p>More help: <a href='{pick.help}' rel=noopener>{html.escape(pick.name)}'s "
+               "own help page</a>.</p>")
     elif chosen == OTHER:
         how = ("<h3>Other AI assistants</h3>"
                "<p>Every AI assistant asks for a name (<b>Hydros</b>) and the address above. Leave any "

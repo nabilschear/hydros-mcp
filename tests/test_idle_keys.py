@@ -16,6 +16,7 @@ from test_multiuser import BASE, FRIEND, OWNER, csrf_of, net, settings, sign_in
 from test_server import FRIEND_DEVICE
 
 from hydros_mcp.access import UsageLog
+from hydros_mcp.config import Settings
 from hydros_mcp.idle_keys import DAY, IdleKeys, day_text
 from hydros_mcp.mailer import Mailer, key_off_mail, key_warning_mail
 from hydros_mcp.server import create_server
@@ -202,7 +203,7 @@ def test_the_mails_name_the_date_and_the_setup_link_and_never_a_key():
 def test_app_page_keeps_the_key_on_and_says_until_when(monkeypatch):
     sent: list = []
     monkeypatch.setattr(Mailer, "_send_now", lambda self, msg: sent.append(msg))
-    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    mcp = create_server(settings(key_idle_days=30), transport=httpx.MockTransport(net))
     app = mcp.http_app(path="/mcp", stateless_http=True)
     with TestClient(app, base_url=BASE) as tc:
         sign_in(tc, FRIEND)
@@ -241,7 +242,7 @@ def test_the_log_lines_hold_no_address_or_key(caplog):
 def test_admin_people_table_shows_the_switch_off_date():
     from test_admin import admin_sign_in
 
-    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    mcp = create_server(settings(key_idle_days=30), transport=httpx.MockTransport(net))
     app = mcp.http_app(path="/mcp", stateless_http=True)
     with TestClient(app, base_url=BASE) as tc:
         sign_in(tc, FRIEND)
@@ -256,3 +257,21 @@ def test_admin_people_table_shows_the_switch_off_date():
     with TestClient(off.http_app(path="/mcp", stateless_http=True), base_url=BASE) as tc:
         admin_sign_in(tc, OWNER)
         assert "Switches off" not in tc.get("/admin").text
+
+
+def test_keys_are_kept_unless_the_owner_sets_the_days(monkeypatch):
+    # Off by default: CoralVue counts only keys that make a request, so an unused saved key costs nothing.
+    assert settings().key_idle_days == 0
+    monkeypatch.delenv("KEY_IDLE_DAYS", raising=False)
+    assert Settings.from_env().key_idle_days == 0
+    monkeypatch.setenv("KEY_IDLE_DAYS", "30")
+    assert Settings.from_env().key_idle_days == 30
+    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    with TestClient(mcp.http_app(path="/mcp", stateless_http=True), base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/").text), "device_key": FRIEND_DEVICE},
+                follow_redirects=False)
+        for path in ("/", "/?step=key", "/privacy", "/security"):
+            page = tc.get(path).text
+            assert "Stays on until" not in page and "switch off" not in page and "switched off" not in page, path
+            assert "without use" not in page, path

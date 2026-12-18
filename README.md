@@ -21,9 +21,7 @@ affiliated with, made by or endorsed by CoralVue
 
 It runs on Google Cloud Run behind Google sign-in that only lets in the Google
 accounts you list, and you add it to your AI assistant as a custom connector. One server can also serve other reef keepers: each signs in with Google
-and saves their own device key, so each reaches only their own tank. A saved
-key that goes 30 days without use is switched off, with a warning email first
-([Keys that go unused](docs/sharing.md#keys-that-go-unused)).
+and saves their own device key, so each reaches only their own tank.
 
 - **Read-only unless you choose otherwise:** HYDROS fixes each device key as
   read or write when you create it. With a **Read only** key the API itself

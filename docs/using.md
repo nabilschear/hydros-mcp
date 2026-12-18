@@ -30,17 +30,16 @@ provider **HYDROS MCP**, give the key a name and choose:
   ([what that means](changing-things.md)).
 
 Copy the key, paste it on the server's page and press **Save key**. The key is stored
-encrypted and never shown again. A key that goes 30 days without use is
-switched off; signing in to the page keeps it on.
+encrypted and never shown again.
 
 ## 4. Connect your AI assistant
 
 In Claude, add Hydros MCP from the connector directory, or add the server's
 address (it ends in `/mcp`) as a custom connector. Other AI assistants that take
 remote MCP connectors work the same way. Sign in with the same Google account.
-The server's page has three short steps for Claude, ChatGPT, Gemini,
-Perplexity and Mistral, with each screen if you want it: pick yours on the
-**Connect** step.
+The server's page walks you through each screen for Claude, ChatGPT and
+Gemini, with the same steps in three short lines under them, and lists the
+others under **Something else**: pick yours on the **Connect** step.
 
 If you connect before you're approved, the sign-in stops at a page that says
 so. Connect again once you're approved.
@@ -64,8 +63,8 @@ Every tool is listed in [Reference](reference.md#tools).
   connector with a different Google account. Remove the connector and add it
   again, signing in with the account you used on the server's page.
 - **Your AI assistant says HYDROS didn't accept your device key:** the key was
-  revoked or deleted in the HYDROS app, or it switched off after 30 days
-  without use. Make a new key and save it on the server's page.
+  revoked or deleted in the HYDROS app. Make a new key and save it on the
+  server's page.
 - **Your AI assistant says your key is read only:** you asked for a change with a
   **Read only** key. Make a **Read & write** key if you want to allow changes.
 - **Your AI assistant can't connect, or keeps asking you to sign in:** check the

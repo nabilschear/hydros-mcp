@@ -126,8 +126,8 @@ detail and the one-time setup steps.
   fingerprint is never the key and can't be turned back into one. When someone
   is removed, their fingerprints move to one record that names nobody
   (`removed-keys`) and are deleted two quarters on.
-- **Keys that go unused:** a saved key that goes `KEY_IDLE_DAYS` (30) days
-  without use is deleted ([how](sharing.md#keys-that-go-unused)). To know when,
+- **Keys that go unused:** only when the owner sets `KEY_IDLE_DAYS` (off by
+  default), a saved key that goes that many days without use is deleted ([how](sharing.md#keys-that-go-unused)). To know when,
   the saved key record also holds when the person was last warned
   (`warnedAt`) and when they last signed in to the app page to keep it on
   (`keptAt`); the last-used record holds when a key of theirs was last

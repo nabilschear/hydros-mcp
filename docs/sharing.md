@@ -3,8 +3,7 @@
 **In short:** people press **Sign in with Google** on your server's page,
 which files a request. You approve or decline it on the **Admin** tab. Each
 person then saves their own device key, so they only ever reach their own
-tank. Keys left unused for 30 days switch off, and anyone can leave on their
-own with **Leave this server**.
+tank. Anyone can leave on their own with **Leave this server**.
 
 One server can serve other reef keepers too. Each person signs in with their own Google
 account and saves their own device key on the server's page. Every
@@ -60,7 +59,7 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    remembers them (they stay signed in for 30 days) and walks them through
    the rest as steps with pictures: Ask, Approval, Device key, Connect, Done. Making a device key is a small
    Back/Next wizard with a picture of each HYDROS app screen, and Connect lets
-   them pick their assistant (Claude, ChatGPT, Gemini, Perplexity, Mistral or
+   them pick their assistant (Claude, ChatGPT, Gemini or
    something else) and walks them through it one step at a time, with a real
    picture of the AI assistant's screen where one has been captured (Gemini so
    far) and a plain drawing elsewhere.
@@ -287,14 +286,18 @@ server sends. One secret is within Secret Manager's free tier.
 
 ## Keys that go unused
 
-A saved device key that goes 30 days without use is switched off: the server
-deletes it. The person stays on the list and can save a key again on the app
-page any time. CoralVue counts the keys that make a request in a quarter, so a
-key nobody uses is better gone. `KEY_IDLE_DAYS` changes the 30; `0` keeps keys
-until someone deletes them.
+Saved keys are kept until the person deletes theirs, leaves, or an admin
+removes them. That costs nothing with CoralVue, which counts only the keys
+that make a request in a quarter: a saved key nobody uses isn't counted.
+
+If you would rather not hold keys nobody uses (fewer stored keys, and places
+freed under `MAX_DEVICE_KEYS`), set `KEY_IDLE_DAYS` to a number of days, for
+example `30`. A saved key that goes that long without use is then switched
+off: the server deletes it. The person stays on the list and can save a key
+again on the app page any time. With it on:
 
 - **What counts as use:** a tool call with the key, saving it, or signing in
-  to the app page with the same Google account. Each starts the 30 days
+  to the app page with the same Google account. Each starts the days
   again.
 - **The warning:** with [mail](#emails-to-the-person-who-asked) on, the person
   gets one email 5 days before, with a link to the app page. The link only works
@@ -309,7 +312,7 @@ until someone deletes them.
 - **What CoralVue still counts:** a key that was switched off still counts for
   the quarter it was used in, like any deleted key.
 
-The app page shows each person, next to their saved key, the date it stays on until.
+With it on, the app page shows each person, next to their saved key, the date it stays on until.
 
 ## The admin page
 
