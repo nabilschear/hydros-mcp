@@ -60,15 +60,48 @@ def test_signed_out_it_is_the_public_home_page():
         assert resp.headers.get(header) == privacy.headers.get(header), header
     page = resp.text
     assert "<title>Hydros MCP</title>" in page and "<script" not in page
-    assert "Talk to your reef tank." in page
+    # No tagline under the headline: the tiles say what it does.
+    assert "<p class=lead>Manage your reef tank with AI</p><ul class=tiles>" in page
+    # How it works is a heading of the same size as the headline.
+    assert "<h2 class=lead>How it works</h2><ol class=mini>" in page
+    assert "can read your HYDROS controller.</span>" in page
+    # The third tile: control is optional, and only on the person's word.
+    assert "<b>Optional control</b><span>With a write key, your AI can also turn outputs on or off" in page
+    assert "only when you ask.</span>" in page and "Read only, unless" not in page
+    # Free and open source, and the official API, as two tiles of their own under How it works.
+    assert page.count("<ul class=tiles>") == 2
+    assert "<b>Free and open source</b><span>MIT licensed, with the <a href='" in page
+    assert f"<b>Official HYDROS API</b><span>{app_page.OFFICIAL_API}</span>" in page
     # One button: it signs in, and asks for access if the address isn't on the list.
-    assert page.count("<form method=post action='/request/login' class=go>") == 1
-    assert f">{app_page.SIGN_IN_BUTTON}</button>" in page
+    assert page.count("<form method=post action='/request/login' class=start>") == 1
+    assert f"<b>{app_page.READY}<svg " in page and page.index(app_page.READY) < page.index("class=gsi")
+    # Google's own button: its G and its words, as a plain submit button (no Google script).
+    assert "<button type=submit class=gsi><svg " in page
+    assert f"<span>{app_page.SIGN_IN_BUTTON}</span></button>" in page
     # What happens next, as the five steps, with no step row yet.
     assert "<ol class=stepper>" not in page and page.count("<ol class=mini>") == 1
     for _, label, _ in app_page.STEPS:
         assert f"<span>{label}</span>" in page, label
-    assert "<b>Unofficial.</b>" in page and "href='/privacy'" in page
+    # The order: headline, what it does, how it works, free and official, then the button.
+    assert (page.index("class=lead") < page.index("<ul class=tiles>") < page.index("How it works")
+            < page.index("<ol class=mini>") < page.index("<b>Free and open source</b>")
+            < page.index("action='/request/login'") < page.index("Safe and private"))
+    # The safety card: three short lines, then one link to the security page.
+    card = page.split("<h2>Safe and private</h2>")[1].split("</section>")[0]
+    for line in ("<b>Your key stays locked</b> Stored encrypted and never shown to anyone.",
+                 "<b>Only your own tank</b> Each person's AI can reach only their own controller.",
+                 "<b>Nothing kept</b> Readings pass through and aren't saved. No ads, no tracking."):
+        assert line in card, line
+    assert card.count("<a ") == 1 and "<a href='/security'>Learn more on the security page</a>" in card
+    assert "of the key they saved" not in page
+    # The foot: one row of links, then one note that says unofficial and whose names these are.
+    foot = page.split("<footer class=foot>")[1].split("</footer>")[0]
+    assert page.count("<footer") == 1 and page.count("Unofficial") == 1 and page.count("trademark of CoralVue") == 1
+    for link in (">Source on GitHub</a>", "/blob/HEAD/LICENSE'>MIT License</a>", "href='/security'>Security</a>",
+                 "href='/privacy'>Privacy</a>", "href='/terms'>Terms</a>"):
+        assert link in foot, link
+    assert "<b>Unofficial.</b>" in foot and "not affiliated with or endorsed by CoralVue" in foot
+    assert "The AI assistants named here belong to their makers." in foot and "Copyright" not in page and "&copy;" not in page
     assert "<nav class=tabs>" not in page and "/admin" not in page
 
 
@@ -85,6 +118,11 @@ def test_the_page_works_on_a_phone():
     # side parts stack.
     narrow = style.split("@media (max-width:30rem)")[1]
     assert ".stepper .lbl{display:none}.stepper .now .lbl{display:block}" in narrow
+    # The How it works steps have an arrow between each two, and stay on one row on a phone.
+    assert ".mini .arr{position:absolute" in style and out.count("<svg class=arr") == 5
+    assert ".mini{flex-wrap:nowrap" in narrow
+    # The start line's Google button is the standard one scaled up as a whole.
+    assert ".start .gsi{margin:0;height:52px" in style and ".start .gsi svg{width:26px;height:26px}" in style
     # The pictures shrink to fit, one at a time, and nothing scrolls sideways.
     assert "overflow-x:auto" not in style.split(".kw{")[1].split(".picker")[0]
     assert ".slide img{width:100%" in style and "max-width:100%" in style

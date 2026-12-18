@@ -6,7 +6,7 @@ person then saves their own device key, so they only ever reach their own
 tank. Keys left unused for 30 days switch off, and anyone can leave on their
 own with **Leave this server**.
 
-One server can serve a few people. Each person signs in with their own Google
+One server can serve other reef keepers too. Each person signs in with their own Google
 account and saves their own device key on the server's page. Every
 tool call then uses the caller's own key, so nobody can read or change
 anyone else's tank, and each controller keeps its own HYDROS rate limits.
@@ -62,7 +62,7 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    Back/Next wizard with a picture of each HYDROS app screen, and Connect lets
    them pick their assistant (Claude, ChatGPT, Gemini, Perplexity, Mistral or
    something else) and walks them through it one step at a time, with a real
-   picture of the assistant's screen where one has been captured (Gemini so
+   picture of the AI assistant's screen where one has been captured (Gemini so
    far) and a plain drawing elsewhere.
    It shows the connector URL (`/mcp`) when they get there. It names the provider to pick as **HYDROS MCP**, this project's
    own listing in the app. With your own provider key, set `PROVIDER_NAME` to
@@ -107,21 +107,20 @@ MCP". That's cosmetic.
 ## Requests for access
 
 The server's page, `https://…run.app/`, shows anyone who isn't signed in
-one button, **Ask for access**, and an optional one-line note. The sign-in is what files
+one button, **Ask for access**. The sign-in is what files
 the request, so the address on it is one Google verified, not one somebody
 typed. The page then tells the person where they stand: the request is in,
 it is still waiting, the account is already on the list, or it was turned
 down, and it keeps showing that when they come back. Asking never lets anyone in: only your **Approve** does.
 
-On the admin page, *Access requests* lists who is waiting, with the note
-(shown as plain text) and when they asked:
+On the admin page, *Access requests* lists who is waiting and when they asked:
 
 - **Approve** puts the address on the list at once and deletes the request.
   With [email set up](#emails-to-the-person-who-asked) the server emails them
   a link to the page; without it, tell them yourself (the page shows them the
   next step when they come back). Approve waits while every device key is in use
   (`MAX_DEVICE_KEYS`), because that person couldn't save a key.
-- **Decline** deletes the request and its note and keeps the address under
+- **Decline** deletes the request and keeps the address under
   *Turned down* for 90 days, so the same account can't ask over and over.
   **Forget** there removes it sooner and lets them ask again.
 - **Stop taking requests** closes the page to new requests until you press
@@ -129,8 +128,7 @@ On the admin page, *Access requests* lists who is waiting, with the note
 
 The limits that keep the page from being abused: only an address Google
 verified, one request per address, at most 25 waiting at a time, at most 10
-new ones an hour, a note of at most 200 characters, and a request nobody
-answers is deleted after 30 days.
+new ones an hour, and a request nobody answers is deleted after 30 days.
 
 **Asking only works for everyone once the Google sign-in app is
 published** ([how](setup.md#publish-the-sign-in-app)). While the app is in
@@ -143,15 +141,14 @@ With [email set up](#emails-to-the-person-who-asked), the server emails each
 admin itself when a new request comes in: one email each, subject "Someone
 asked for access to Hydros MCP", from the sending account. It names the
 address Google verified for the person, says how many others are waiting and
-links to the admin page. Their note is never in it; it's on the admin page.
-Asking again sends nothing.
+links to the admin page. Asking again sends nothing.
 
 Without email set up, or if you'd rather have it as well, a Cloud Monitoring
 alert works too. The server writes one log line per new request,
 `access_request`, holding only how many are waiting, and an alert can email
 you when that line appears. That email says a request is waiting and
 carries whatever you put in the policy's note, such as your admin page
-address. It never holds the person's address or their note.
+address. It never holds the person's address.
 
 Run this once in Cloud Shell. It uses an email notification channel, so
 make one first if you have none (**Monitoring → Alerting → Edit

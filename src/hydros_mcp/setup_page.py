@@ -183,7 +183,7 @@ STYLE = (
     "text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.actions{justify-content:flex-start;"
     "padding-top:.3rem}}"
     # The app page (app_page.py): the step row and step cards.
-    ".center{text-align:center}.lead{font-size:1.45rem;font-weight:700;text-align:center;margin:1rem 0 .25rem}"
+    ".center{text-align:center}.lead{font-size:1.45rem;font-weight:700;text-align:center;margin:1rem 0 .25rem}h2.lead{margin:1.75rem 0 .75rem}"
     ".me{display:flex;justify-content:flex-end;align-items:center;gap:.5rem;font-size:.85rem;color:var(--muted);"
     "overflow-wrap:anywhere}"
     ".stepper{display:flex;list-style:none;padding:0;margin:1rem 0;counter-reset:none}"
@@ -208,11 +208,11 @@ STYLE = (
     "gap:.3rem;font-size:.85rem;color:var(--muted)}.tiles b{color:var(--text);font-size:.95rem}"
     ".tiles .big{background:var(--card);align-self:flex-start;padding:.45rem}"
     ".go{text-align:center}button.wide{width:100%;max-width:22rem;padding:.8rem 1rem;font-size:1.05rem}"
-    ".note-box{text-align:left;max-width:22rem;margin:.6rem auto}.note-box summary{font-size:.9rem;font-weight:400}"
-    ".note-box input{margin-top:.4rem}"
     ".mini{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.5rem;justify-content:space-between}"
     ".mini li{flex:1;min-width:5rem;display:flex;flex-direction:column;align-items:center;gap:.3rem;"
-    "font-size:.82rem;color:var(--muted);text-align:center}.mini .ic{color:var(--accent)}"
+    "font-size:.82rem;color:var(--muted);text-align:center;position:relative}.mini .ic{color:var(--accent)}"
+    ".arr{fill:var(--accent);flex:none}"
+    ".mini .arr{position:absolute;left:-.25rem;top:-3px;transform:translateX(-50%);width:28px;height:28px}"
     ".next,.tip{display:flex;gap:.6rem;align-items:center;background:var(--soft);border-radius:.6rem;"
     "padding:.6rem .8rem;font-size:.9rem;margin:1rem 0}.next .ic,.tip .ic{color:var(--accent)}"
     # The device key wizard: one screen at a time, with Back and Next.
@@ -251,7 +251,7 @@ STYLE = (
     ".sketch .row-name{font-weight:600;margin-bottom:.3rem}.sketch .pickrow{margin-top:.4rem}"
     ".sketch .pickrow span{display:inline-block}"
     ".safe{list-style:none;padding:0;display:flex;flex-direction:column;gap:.6rem;margin:.75rem 0}"
-    ".safe li{display:flex;gap:.6rem;align-items:flex-start;font-size:.92rem;color:var(--muted)}"
+    ".safe li{display:flex;gap:.6rem;align-items:flex-start;font-size:.88rem;color:var(--muted)}"
     ".safe .ic{color:var(--accent);margin-top:.1rem}.safe b{color:var(--text)}"
     ".choice{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:1rem 0}"
     ".choice div{border:1px solid var(--line);border-radius:.8rem;padding:.75rem;display:flex;"
@@ -273,8 +273,32 @@ STYLE = (
     ".step .btn .ic{margin-left:.3rem}.step .btn{margin-top:.5rem}"
     "table.where th{font-size:.85rem;text-transform:none;letter-spacing:0;color:var(--text);width:35%}"
     ".help{margin:1.5rem 0}"
-    ".foot{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;justify-content:center;font-size:.9rem;margin-top:2rem}"
-    "@media (max-width:30rem){.stepper .lbl{display:none}.stepper .now .lbl{display:block}"
+    ".start{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.5rem .75rem;"
+    "margin:1.75rem 0 1rem}.start b{display:inline-flex;align-items:center;gap:.5rem;font-size:1.3rem}"
+    ".start .gsi{margin:0;height:52px;padding:0 16px;gap:13px;border-radius:26px;"
+    "font-size:18px;line-height:26px}.start .gsi svg{width:26px;height:26px}"
+    ""
+    # The security page's picture: boxes joined by labelled hops.
+    ".flow{display:flex;flex-direction:column;max-width:24rem;margin:1rem auto}"
+    ".flow .box{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:.7rem .9rem;"
+    "text-align:center}.flow .box b{display:block}.flow .box>span{display:block;font-size:.85rem;color:var(--muted)}"
+    ".flow .us{border:2px solid var(--accent);background:var(--soft)}"
+    ".flow ul{list-style:none;padding:0;margin:.6rem 0 0;display:grid;gap:.45rem;font-size:.88rem}"
+    ".flow .hop{display:flex;align-items:center;justify-content:center;gap:.5rem;padding:.4rem .25rem;"
+    "font-size:.82rem;color:var(--muted)}.flow .hop svg{flex:none}.flow .hop>svg{color:var(--accent)}"
+    ".flow .pill svg{vertical-align:-1px}.flow .us .pill:not(.good){background:var(--card);color:var(--muted)}"
+    ".foot{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line);text-align:center;font-size:.9rem}"
+    ".foot nav{display:flex;flex-wrap:wrap;gap:.4rem 1.25rem;justify-content:center}.foot p{margin:.75rem 0 0}"
+    # Google's sign-in button, to its branding guidelines: its own colours in light and dark,
+    # 12px before the G, 10px after it, 12px after the words, medium 14/20 type.
+    ".gsi{display:inline-flex;align-items:center;gap:10px;height:40px;box-sizing:border-box;padding:0 12px;"
+    "margin:.25rem 0;border:1px solid #747775;border-radius:20px;background:#fff;color:#1f1f1f;"
+    "font:500 14px/20px 'Google Sans',Roboto,Arial,sans-serif;letter-spacing:.25px;text-decoration:none;"
+    "cursor:pointer;white-space:nowrap}.gsi svg{flex:none;display:block}"
+    ".gsi:hover{filter:none;box-shadow:0 1px 2px rgba(60,64,67,.3),0 1px 3px 1px rgba(60,64,67,.15)}"
+    "@media (prefers-color-scheme:dark){.gsi{background:#131314;border-color:#8e918f;color:#e3e3e3}}"
+    "@media (max-width:30rem){.stepper .lbl{display:none}.stepper .now .lbl{display:block}.start{flex-direction:column}"
+    ".mini{flex-wrap:nowrap;gap:.25rem}.mini li{min-width:0}.mini .arr{left:-.125rem;top:1px;width:20px;height:20px}.start .arr{transform:rotate(90deg)}"
     ".choice{grid-template-columns:1fr}table.where th,table.where td{display:block;width:auto;border:0;"
     "padding:.2rem 0}table.where tr{display:block;padding:.5rem 0;border-bottom:1px solid var(--line)}"
     ".mini .ic+span{font-size:.75rem}}"
@@ -361,6 +385,33 @@ def local_time(ts: float | None, tz: str = "UTC", show: str = "full", tip: bool 
         mark = ""
     title = f" title='{html.escape(full, quote=True)}'" if tip else ""
     return f"<time datetime='{stamp}'{mark}{title}>{html.escape(text)}</time>"
+
+
+# Google's "G", as Google publishes it for a sign-in button: its own four colours,
+# never recoloured, resized out of shape or shown without the button around it.
+GOOGLE_G = (
+    "<svg width=20 height=20 viewBox='0 0 48 48' aria-hidden=true focusable=false>"
+    "<path fill='#EA4335' d='M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 "
+    "14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z'/>"
+    "<path fill='#4285F4' d='M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 "
+    "5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z'/>"
+    "<path fill='#FBBC05' d='M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 "
+    "16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z'/>"
+    "<path fill='#34A853' d='M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 "
+    "2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z'/>"
+    "</svg>"
+)
+GOOGLE_SIGN_IN = "Sign in with Google"
+
+
+def google_button(href: str | None = None) -> str:
+    """Google's "Sign in with Google" button: a form's submit button, or a link when given an address.
+
+    Only the look is Google's. The sign-in is still this server's own; no Google script is loaded."""
+    inner = f"{GOOGLE_G}<span>{GOOGLE_SIGN_IN}</span>"
+    if href:
+        return f"<a class=gsi href='{html.escape(href, quote=True)}'>{inner}</a>"
+    return f"<button type=submit class=gsi>{inner}</button>"
 
 
 def render(body: str, status: int = 200, title: str = "Hydros MCP", wide: bool = False) -> HTMLResponse:
@@ -516,7 +567,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
 
     @mcp.custom_route("/setup/login", methods=["GET"])
     async def setup_login(_: Request) -> Response:
-        # The app page's sign-in without a note (old links and bookmarks).
+        # The app page's sign-in as a plain link (old links and bookmarks).
         return start_login("request")
 
     @mcp.custom_route("/admin/login", methods=["GET"])

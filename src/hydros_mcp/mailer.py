@@ -22,8 +22,8 @@ What keeps it safe and quiet:
 - Mail only ever goes to an address Google has verified for that person
   (the one that signed in on the request page, or, for the key mails, the one
   that signed in to save the key) or to the admins in ADMIN_EMAILS, one mail
-  each. Nothing a visitor types is used as an address, a subject or a header,
-  and the note is never echoed. An admin's mail names the verified address
+  each. Nothing a visitor types is used as an address, a subject or a header.
+  An admin's mail names the verified address
   and how many others wait, nothing more.
 - Each mail is sent once, when something happens (a new request, the owner's
   Approve or Decline, a key nearing its unused date, a key switched off).
@@ -212,7 +212,7 @@ def approved_mail(site: str, email: str) -> Mail:
     return compose(
         site, APPROVED_SUBJECT, "You're in",
         ["Your request to use Hydros MCP was approved. The app takes you through the rest: "
-         "make a device key, save it, and connect your assistant."],
+         "make a device key, save it, and connect your AI assistant."],
         ("Get started", f"{site}/"),
         [f"Sign in with the Google account you asked with: {email}"],
         reason=_asked(site))
@@ -227,7 +227,7 @@ def declined_mail(site: str) -> Mail:
 
 
 def admin_mail(site: str, who: str, waiting: int) -> Mail:
-    """The mail to each admin about a new request: the verified address, never the note."""
+    """The mail to each admin about a new request: the verified address and a count."""
     others = waiting - 1
     more = (f" {others} other request{'s' if others != 1 else ''} also wait{'s' if others == 1 else ''}."
             if others > 0 else "")
@@ -235,7 +235,6 @@ def admin_mail(site: str, who: str, waiting: int) -> Mail:
         site, ADMIN_SUBJECT, "New request for access",
         [f"{who} asked to use Hydros MCP.{more}"],
         ("Approve or decline", f"{site}/admin"),
-        ["Their note, if they left one, is on the admin page."],
         reason="You're getting this because you're an admin of this server.")
 
 
@@ -245,7 +244,7 @@ def key_warning_mail(site: str, email: str, off_day: str, days: int) -> Mail:
         [f"Your HYDROS device key on Hydros MCP hasn't been used in a while. Keys that go {days} days "
          "without use are switched off."],
         ("Keep my key on", f"{site}/"),
-        [f"Sign in as {email} to keep it. Using Hydros from your assistant keeps it on too.",
+        [f"Sign in as {email} to keep it. Using Hydros from your AI assistant keeps it on too.",
          "If it does switch off, you can save a key again any time."],
         reason=_saved(site))
 

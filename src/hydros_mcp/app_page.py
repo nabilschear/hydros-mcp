@@ -6,7 +6,7 @@ Everything a person does happens here, as a step-by-step wizard:
    address isn't on the list yet).
 2. Approval: waiting, or turned down.
 3. Device key: pictures of the HYDROS app, then the box to save the key.
-4. Connect: the connector address and where each assistant keeps it.
+4. Connect: the connector address and where each AI assistant keeps it.
 5. Done: a first question and things to ask.
 
 The sign-in is remembered for SESSION_COOKIE's 30 days (`SignIn.remember`),
@@ -38,32 +38,42 @@ from urllib.parse import urlencode
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from .access import MAX_KEYS_PER_PERSON, MAX_NOTE, AccessList, AccessRequests, key_print
+from .access import MAX_KEYS_PER_PERSON, AccessList, AccessRequests, key_print
 from .guide_page import (NO_KEY_YET, READ_ONLY_KEY, THINGS_TO_TRY, TRY_SKETCH, addresses, changes_section,
                          SLUGS, connect_picker, key_screens)
 from .hydros import HydrosError
 from .mailer import Mailer
-from .public_pages import ASSISTANTS, MARKS, TITLE, UNOFFICIAL, _source_links, contact_link
-from .request_page import (CLOSED, DECLINED, NOTE_LABEL, ON_THE_LIST, OUTCOMES, OUTCOMES_WITH_MAIL, REQUEST_PATH,
+from .public_pages import ASSISTANTS, TITLE, _source_links, contact_link, page_footer
+from .request_page import (CLOSED, DECLINED, ON_THE_LIST, OUTCOMES, OUTCOMES_WITH_MAIL, REQUEST_PATH,
                            WAITING)
-from .setup_page import (_HEADERS, COPY_SCRIPT, COPY_SCRIPT_PATH, OLD_SESSION_COOKIE, SCRIPT_TAG, SignIn,
-                         browser_zone, local_time, read_form, render, small_number, tabs)
+from .setup_page import (_HEADERS, COPY_SCRIPT, COPY_SCRIPT_PATH, GOOGLE_SIGN_IN, OLD_SESSION_COOKIE, SCRIPT_TAG,
+                         SignIn, browser_zone, google_button, local_time, read_form, render, small_number, tabs)
 from .tenants import Tenants, check_device_key_format, known_access
 from .write_guard import WriteLimiter, wait_words
 
 log = logging.getLogger(__name__)
 
-SIGN_IN_BUTTON = "Sign in with Google"
+SIGN_IN_BUTTON = GOOGLE_SIGN_IN
 ASK_BUTTON = "Ask for access"
 SAVE_BUTTON = "Save key"
 DELETE_BUTTON = "Delete my key"
-DELETE_ASK = ("Delete your device key? Your assistant stops reaching your tank until you save "
+DELETE_ASK = ("Delete your device key? Your AI assistant stops reaching your tank until you save "
               "a key again. Revoke it in the HYDROS app too if you no longer need it.")
-SAVED_NOTE = "Saved! Your assistant can read your controller now."
+SAVED_NOTE = "Saved! Your AI assistant can read your controller now."
 KEY_REFUSED = "HYDROS didn't accept that key with this server's provider."
 SESSION_EXPIRED = "Your session expired."
 NOT_ON_LIST = "This Google account isn't on the list yet."
 NO_KEY_SAVED = "No device key saved yet."
+
+# The signed-out home page's opening lines.
+HEADLINE = "Manage your reef tank with AI"
+OFFICIAL_API = "It reaches your tank only through CoralVue's own API."
+READY = "Ready to get started?"
+# A solid arrow: between the How it works steps and before the sign-in button.
+ARROW = (
+    "<svg class=arr width=30 height=30 viewBox='0 0 24 24' aria-hidden=true focusable=false>"
+    "<path d='M3 9.5h9.5V5l8.5 7-8.5 7v-4.5H3z'/></svg>"
+)
 
 # The wizard's steps: (id, label, icon).
 STEPS = (
@@ -88,6 +98,9 @@ _ICONS = {
     "eye": "<path d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/><circle cx='12' cy='12' r='3'/>",
     "shield": "<path d='M12 2l8 3v6c0 5.5-3.5 9-8 11-4.5-2-8-5.5-8-11V5z'/><path d='M8.5 12l2.5 2.5 4.5-5'/>",
     "wave": "<path d='M2 9c3 0 3-2 5-2s2 2 5 2 3-2 5-2 3 2 5 2M2 15c3 0 3-2 5-2s2 2 5 2 3-2 5-2 3 2 5 2'/>",
+    "arrow": "<path d='M4 12h16M14 6l6 6-6 6'/>",
+    "code": "<path d='M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14'/>",
+    "badge": "<circle cx='12' cy='12' r='9'/><path d='M8 12.5l3 3 5-6'/>",
     "lock": "<rect x='4' y='10' width='16' height='11' rx='2'/><path d='M8 10V7a4 4 0 0 1 8 0v3M12 14v3'/>",
 }
 
@@ -162,43 +175,26 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
     outcomes = OUTCOMES_WITH_MAIL if mail_on else OUTCOMES
 
     def footer() -> str:
-        contact = contact_link(settings)
-        return (
-            "<footer class=foot><a href='/security'>Security</a><a href='/privacy'>Privacy</a>"
-            "<a href='/terms'>Terms</a>"
-            f"<a href='{source}'>Source code</a>"
-            + (f"<span>Contact: {contact}</span>" if contact else "")
-            + f"</footer><p class='note center'>{MARKS}</p>"
-        )
-
-    def note_box(label: str) -> str:
-        return (f"<details class=note-box><summary>{label}</summary>"
-                f"<input id=n type=text name=note autocomplete=off maxlength={MAX_NOTE} "
-                "aria-label='Note for the owner' placeholder='Who you are, or how you heard about this'>"
-                "</details>")
+        return page_footer(settings)
 
     # ------------------------------------------------------------ signed out
 
     def security_card() -> str:
         points = [
-            ("lock", "Your key stays locked", "Your HYDROS device key is stored encrypted and never "
-             "shown back to anyone."),
-            ("eye", "Only your own tank", "Each person's assistant can reach only the controller "
-             "of the key they saved."),
-            ("shield", "Nothing kept from your tank", "Readings pass through to your assistant and "
-             "aren't saved. No ads, no tracking."),
+            ("lock", "Your key stays locked", "Stored encrypted and never shown to anyone."),
+            ("eye", "Only your own tank", "Each person's AI can reach only their own controller."),
+            ("shield", "Nothing kept", "Readings pass through and aren't saved. No ads, no tracking."),
         ]
         return (
             "<section class=card><h2>Safe and private</h2><ul class=safe>"
             + "".join(f"<li>{icon(i, 22)}<span><b>{t}</b> {d}</span></li>" for i, t, d in points)
-            + "</ul><p class=center><a href='/security'>How it's kept safe</a> &middot; "
-            "<a href='/privacy'>Privacy policy</a></p></section>"
+            + "</ul><p class=center><a href='/security'>Learn more on the security page</a></p></section>"
         )
 
     def signed_out(top: str = "") -> str:
         if settings.write_tools:
-            safe = ("Read only, unless you choose",
-                    "With a write-access key it can also override an output or switch the mode, "
+            safe = ("Optional control",
+                    "With a write key, your AI can also turn outputs on or off and switch modes, "
                     "only when you ask.")
         else:
             safe = ("Read only", "It can't change outputs, modes or settings.")
@@ -207,27 +203,30 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             ("wave", "Live and past data", "Readings, history, run times and the event log."),
             ("shield", safe[0], safe[1]),
         )
+        about = (
+            ("code", "Free and open source", f"MIT licensed, with the <a href='{source}'>code on GitHub</a>."),
+            ("badge", "Official HYDROS API", OFFICIAL_API),
+        )
         return (
             top +
             "<section class='card welcome'>"
-            "<p class=lead>Talk to your reef tank.</p>"
-            "<p>Hydros MCP connects a CoralVue HYDROS controller to your AI assistant, through "
-            "CoralVue's official API.</p>"
+            f"<p class=lead>{HEADLINE}</p>"
             "<ul class=tiles>"
             + "".join(f"<li>{icon(i, 28, 'big')}<b>{t}</b><span>{d}</span></li>" for i, t, d in tiles)
             + "</ul>"
-            f"<form method=post action='{REQUEST_PATH}/login' class=go>"
-            f"<button type=submit class=wide>{SIGN_IN_BUTTON}</button>"
-            + note_box("Add a note for the owner (optional)") +
+            "<h2 class=lead>How it works</h2><ol class=mini>"
+            + "".join(
+                f"<li>{ARROW if n else ''}{icon(ic, 22)}<span>{label}</span></li>"
+                for n, (_, label, ic) in enumerate(STEPS)
+            )
+            + "</ol><ul class=tiles>"
+            + "".join(f"<li>{icon(i, 28, 'big')}<b>{t}</b><span>{d}</span></li>" for i, t, d in about)
+            + "</ul>"
+            f"<form method=post action='{REQUEST_PATH}/login' class=start>"
+            f"<b>{READY}{ARROW}</b>{google_button()}"
             "</form>"
-            "<p class='note center'>New here? Signing in asks the owner to add you. "
-            "Google shares only your email address.</p>"
             "</section>"
-            + security_card() +
-            "<section class=card><h2>How it works</h2><ol class=mini>"
-            + "".join(f"<li>{icon(ic, 22)}<span>{label}</span></li>" for _, label, ic in STEPS)
-            + "</ol></section>"
-            + UNOFFICIAL.replace("<p>", "<p class='note center'>", 1)
+            + security_card()
             + footer()
         )
 
@@ -235,11 +234,9 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
 
     def ask_step(top: str) -> str:
         return top + panel("ask", "Ask to join", (
-            f"<p class=center>{NOT_ON_LIST} This is a small private server, so the owner lets "
-            "people in.</p>"
+            f"<p class=center>{NOT_ON_LIST} The person who runs this server lets people in.</p>"
             f"<form method=post action='{REQUEST_PATH}/login' class=go>"
             f"<button type=submit class=wide>{ASK_BUTTON}</button>"
-            + note_box(NOTE_LABEL) +
             "</form>"
             "<p class='note center'>Google will ask which account to use. Pick this one.</p>"
         ))
@@ -348,10 +345,10 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 "<a href='/?step=key'>Change</a></p>")
 
     def connect_step(chosen: str, at: int | None) -> str:
-        return panel("plug", "Add Hydros to your assistant", (
+        return panel("plug", "Add Hydros to your AI assistant", (
             "<p class=center>Your connector address:</p>"
             f"<p class=address><code>{a['connector']}</code>{copy_button(a['connector'])}</p>"
-            "<p class=center>Which assistant do you use?</p>"
+            "<p class=center>Which AI assistant do you use?</p>"
             + connect_picker(chosen, a["connector"], at, copy_button(a["connector"])) +
             f"<p class=center><a class=btn href='/?step=try'>Done: try it {icon('spark', 18)}</a></p>"
         ))
@@ -360,7 +357,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         chips = "".join(f"<li><span>&ldquo;{html.escape(q)}&rdquo;</span>{copy_button(html.escape(q))}</li>"
                         for q in THINGS_TO_TRY)
         lead = ("You're all set." if used else
-                "In a new chat, ask your assistant:")
+                "In a new chat, ask your AI assistant:")
         return panel("spark", "Done", (
             f"<p class=center>{lead}</p>" + TRY_SKETCH +
             f"<h3>More to try</h3><ul class=chips>{chips}</ul>"
@@ -368,18 +365,18 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
 
     def help_box() -> str:
         rows = [
-            (f"Your assistant says &ldquo;{NO_KEY_YET}&rdquo;",
+            (f"Your AI assistant says &ldquo;{NO_KEY_YET}&rdquo;",
              "You signed in to the connector with another Google account. Use this one."),
-            ("Your assistant can't connect, or keeps asking you to sign in",
+            ("Your AI assistant can't connect, or keeps asking you to sign in",
              "Check the address, then remove the connector and add it again."),
-            ("Your assistant isn't in the list",
+            ("Your AI assistant isn't in the list",
              "Pick <b>Something else</b>. If it still won't connect, ask the person who runs this server."),
         ]
         if tenants.idle is not None and tenants.idle.on:
             rows.append(("Your key stopped working after a while",
                          f"Keys unused for {tenants.idle.days} days switch off. Save a key again to carry on."))
         if settings.write_tools:
-            rows.insert(1, (f"Your assistant says &ldquo;{READ_ONLY_KEY}&rdquo;",
+            rows.insert(1, (f"Your AI assistant says &ldquo;{READ_ONLY_KEY}&rdquo;",
                             "Your key is Read only. Save a Read &amp; write key to allow changes."))
         body = "".join(f"<tr><th>{q}</th><td>{fix}</td></tr>" for q, fix in rows)
         return f"<details class=help><summary>Something not working?</summary><table class=where>{body}</table></details>"
@@ -478,7 +475,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         else:
             step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + idle_note + (
                 "<p class=center><a href='/?step=key'>Replace it</a> &middot; "
-                "<a href='/?step=connect'>Add to another assistant</a></p>"))
+                "<a href='/?step=connect'>Add to another AI assistant</a></p>"))
         body = stepper(current, done, open_steps) + step
         leave = "" if is_admin else leave_box(csrf, request.query_params.get("leave") == "1")
         return render((tabs("setup") if is_admin else "") + bar + body + help_box() + leave + footer() + SCRIPT_TAG,

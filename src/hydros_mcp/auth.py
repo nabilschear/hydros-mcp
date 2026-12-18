@@ -7,7 +7,7 @@ This subclass adds one rule: only the Google accounts on the allow-list (with a
 verified address) get in. The list starts as ALLOWED_EMAILS and is edited on
 the admin page (see access.py); admins are always on it. Anyone else who finds
 the URL can start the sign-in, but it stops at Google's answer: no code goes back
-to the assistant, and the person sees a page that says they aren't approved yet
+to the AI assistant, and the person sees a page that says they aren't approved yet
 and links to the app page, where signing in asks for access (otherwise the
 assistant would send them round the sign-in again with no reason given). Every
 tool call is still checked against the list too, for someone removed later.
@@ -74,15 +74,15 @@ class AllowListGoogleProvider(GoogleProvider):
         return None
 
     async def _handle_idp_callback(self, request: Request) -> HTMLResponse | RedirectResponse:  # type: ignore[override]
-        """Google's answer to an assistant's sign-in: stop it here for an account
-        that isn't on the allow-list, instead of handing the assistant a code that
+        """Google's answer to an AI assistant's sign-in: stop it here for an account
+        that isn't on the allow-list, instead of handing the AI assistant a code that
         every call then refuses. FastMCP's own checks run first, unchanged."""
         response = await super()._handle_idp_callback(request)
         if not isinstance(response, RedirectResponse):
             return response
         code = parse_qs(urlsplit(response.headers.get("location", "")).query).get("code", [""])[0]
         if not code:
-            return response  # an error passed back to the assistant
+            return response  # an error passed back to the AI assistant
         stored = await self._code_store.get(key=code)
         if stored is None:
             return response
@@ -90,7 +90,7 @@ class AllowListGoogleProvider(GoogleProvider):
         if email and await self._access.is_allowed(email):
             return response
         await self._code_store.delete(key=code)
-        log.warning("Stopped an assistant sign-in from an account that is not on the allow-list")
+        log.warning("Stopped an AI assistant sign-in from an account that is not on the allow-list")
         return self._not_approved_page(email)
 
     async def _signed_in_as(self, idp_tokens: Mapping[str, Any]) -> str:
@@ -118,11 +118,11 @@ class AllowListGoogleProvider(GoogleProvider):
         body = (
             "<section class=card>"
             f"<h2>Not approved yet</h2>"
-            f"<p>{who} on the list for this Hydros MCP server yet, so your assistant "
+            f"<p>{who} on the list for this Hydros MCP server yet, so your AI assistant "
             "can't connect.</p>"
             f"<p><a href='{html.escape(home, quote=True)}'>Open the Hydros MCP page</a> and sign "
             "in there. That asks the owner to add you, or shows where your request stands.</p>"
-            "<p>Once you're approved, connect again from your assistant.</p>"
+            "<p>Once you're approved, connect again from your AI assistant.</p>"
             "</section>"
         )
         return render(body, status=403, title="Hydros MCP")
@@ -330,7 +330,7 @@ def build_auth(settings: Settings, storage: AsyncKeyValue, access: AccessList) -
         # Sign-in codes go only to known assistants' own return addresses, the
         # person's own computer, and what the owner added (clients.py says why).
         allowed_client_redirect_uris=allowed_redirects(settings.extra_redirect_uris),
-        # The page that asks the person to allow the assistant, naming it and
+        # The page that asks the person to allow the AI assistant, naming it and
         # where the code goes. FastMCP's default; said here so it stays on.
         require_authorization_consent=True,
         extra_authorize_params={"prompt": "select_account consent", "access_type": "offline"},
