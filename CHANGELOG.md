@@ -3,6 +3,15 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.4 (December 2026)
+
+- The Connect step is shorter. Pick your assistant and you get three short
+  steps (copy the address, where to add it, paste and sign in) and a link to
+  that assistant's own help page. Its screens, one at a time, are still
+  there under **See each screen**.
+- Perplexity's steps follow its help page as it reads now: **Add custom**,
+  **Add MCP connector**, **Remote**, then **Add as plugin** and **Connect**.
+
 ## 0.3.3 (December 2026)
 
 Fixes from a security review. Nothing was known to be misused.
