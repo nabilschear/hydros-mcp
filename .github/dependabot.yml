@@ -1,9 +1,31 @@
-# Free GitHub checks: a pull request when a GitHub Action used in the
-# workflows has a new version. Python packages are pinned in constraints.txt
-# and checked weekly by the dependency audit in tests.yml instead.
+# Free GitHub checks. Dependabot opens a pull request when:
+# - a Python package pinned here has a security advisory with a fixed version
+#   (security updates only: the limit of 0 turns plain version bumps off, and
+#   this needs "Dependabot security updates" switched on in the repository's
+#   settings). The weekly dependency audit in tests.yml checks the same pins.
+# - the Dockerfile's base image has been rebuilt with newer system packages
+# - a GitHub Action used in the workflows has a new version
 version: 2
 updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
