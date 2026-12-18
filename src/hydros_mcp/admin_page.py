@@ -25,7 +25,6 @@ back, and never logs keys or emails.
 
 from __future__ import annotations
 
-import hmac
 import html
 import logging
 import time
@@ -48,7 +47,7 @@ from .access import (
 from .hydros import HydrosError
 from .mailer import Mailer
 from .setup_page import (_HEADERS, SCRIPT_TAG, SignIn, browser_zone, local_time, origin_ok,
-                         read_form, render, tabs)
+                         read_form, render, same, tabs)
 from .tenants import Tenants, known_access
 
 log = logging.getLogger(__name__)
@@ -91,7 +90,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     def csrf_ok(request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
         if not origin_ok(request, origin):
             return False
-        return hmac.compare_digest(form.get("csrf", ""), csrf_of(session))
+        return same(form.get("csrf", ""), csrf_of(session))
 
     async def checked(request: Request) -> tuple[dict[str, Any], dict[str, str]] | Response:
         admin = current_admin(request)

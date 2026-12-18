@@ -48,7 +48,11 @@ _GONE_KEY = "removed-keys"  # in the usage collection, beside the per-person rec
 # CoralVue's API terms: a provider key stays free while 20 or fewer device keys
 # make a request in a billing quarter.
 FREE_KEYS_PER_QUARTER = 20
-_MAX_PRINTS = 12  # fingerprints kept for one person; far more than anyone replaces a key
+_MAX_PRINTS = 40  # fingerprints kept for one person; far more than anyone replaces a key
+# The most different device keys one person can put to HYDROS in a quarter by
+# saving them. Each one counts toward what CoralVue bills, so replacing a key
+# over and over must stop somewhere. Admins are not held to it: the bill is theirs.
+MAX_KEYS_PER_PERSON = 5
 _MAX_GONE = 400   # fingerprints kept for keys whose owners were removed
 
 MAX_USERS = 100  # Google's limit on test users; far more than this server is meant for
@@ -417,6 +421,11 @@ class UsageLog:
             return None
         at = _seen(await self.record(email), saved).get(key_print(key), {}).get("at")
         return int(at) if at else None
+
+    async def keys_this_quarter(self, email: str, saved: dict[str, Any] | None) -> set[str]:
+        """The fingerprints of the device keys this person has put to HYDROS this quarter."""
+        quarter = quarter_of(self._clock())
+        return {fp for fp, e in _seen(await self.record(email), saved).items() if quarter in e["q"]}
 
     async def keys_used(self, people: list[tuple[str, dict[str, Any] | None]], quarter: str) -> int:
         """How many different device keys made a request in a quarter.

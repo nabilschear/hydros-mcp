@@ -1,4 +1,4 @@
-"""Small protections: oversized form posts, the cap on saved device keys, the version on the health check."""
+"""Small protections: oversized form posts, the caps on device keys, odd input, the version on the health check."""
 
 from __future__ import annotations
 
@@ -10,13 +10,15 @@ from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from hydros_mcp import __version__
+from hydros_mcp.access import MAX_KEYS_PER_PERSON
 from hydros_mcp.config import Settings
-from hydros_mcp.server import create_server
+from hydros_mcp.hydros import HydrosClient, HydrosError
+from hydros_mcp.server import _window, create_server
 from hydros_mcp.setup_page import MAX_BODY, read_form
 
 from test_admin import admin_sign_in
 from test_multiuser import BASE, FRIEND, OWNER, csrf_of, net, settings, sign_in
-from test_server import DEVICE, FRIEND_DEVICE, PROVIDER, reset_fake
+from test_server import DEVICE, FRIEND_DEVICE, PROVIDER, calls, reset_fake
 
 
 @pytest.fixture(autouse=True)
@@ -145,3 +147,91 @@ def test_health_names_the_serving_revision_only_on_cloud_run(monkeypatch):
     with TestClient(build(), base_url=BASE) as tc:
         assert tc.get("/health").json() == {"ok": True, "version": __version__, "revision": "hydros-mcp-00042-abc"}
         assert tc.get("/healthz").json()["revision"] == "hydros-mcp-00042-abc"
+
+
+# ------------------------------------------- odd input must not be an error
+
+def test_a_cookie_token_or_state_with_odd_characters_is_just_wrong_not_an_error():
+    # hmac.compare_digest raises on a str outside ASCII; anyone could have used
+    # that to make the server log an error on demand.
+    app = build()
+    with TestClient(app, base_url=BASE, raise_server_exceptions=True) as tc:
+        odd = {"Cookie": b"hydros_session=abc.d\xe9f"}
+        assert tc.get("/", headers=odd).status_code == 200
+        assert tc.get("/admin", headers=odd, follow_redirects=False).status_code in (200, 302, 303, 403)
+        tc.get("/setup/login", follow_redirects=False)  # sets a real state cookie
+        assert tc.get("/setup/callback?code=x&state=%C3%A9").status_code == 400
+        sign_in(tc, FRIEND)
+        assert tc.post("/setup/key", data={"csrf": "\u00e9", "device_key": FRIEND_DEVICE}).status_code == 403
+        assert admin_sign_in(tc, OWNER).status_code == 303
+        assert tc.post("/admin/users/add", data={"csrf": "\u00e9", "email": "x@example.com"}).status_code == 403
+
+
+def test_a_step_number_that_only_looks_like_a_digit_is_ignored():
+    app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        assert save(tc, FRIEND, FRIEND_DEVICE).status_code == 303
+        for address in ("/?step=key&k=%C2%B2", "/?step=connect&app=claude&s=%C2%B2", "/?step=key&k=999999999999",
+                        "/?step=key&k=2", "/?step=connect&app=claude&s=2"):
+            assert tc.get(address).status_code == 200, address
+
+
+def test_pages_ask_browsers_to_stay_on_https():
+    with TestClient(build(), base_url=BASE) as tc:
+        for address in ("/", "/privacy", "/security"):
+            assert tc.get(address).headers["strict-transport-security"] == "max-age=31536000", address
+
+
+# ------------------------------------- how many keys one person can try
+
+def test_one_person_cannot_run_up_the_count_of_keys_by_replacing_theirs(monkeypatch):
+    # CoralVue counts every key HYDROS answers for in a quarter, so a person
+    # who keeps saving different keys is stopped, before HYDROS is asked.
+    monkeypatch.setattr("hydros_mcp.app_page.MAX_KEYS_PER_PERSON", 1)
+    app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        assert save(tc, FRIEND, FRIEND_DEVICE).status_code == 303
+        calls.clear()
+        refused = save(tc, FRIEND, DEVICE)
+        assert refused.status_code == 400 and "different device keys this quarter" in refused.text
+        assert calls == []                                        # HYDROS never heard of the second key
+        assert "Friend Tank" in tc.get("/setup").text             # and the saved one is untouched
+        assert save(tc, FRIEND, FRIEND_DEVICE).status_code == 303  # the same key again is not another key
+    with TestClient(app, base_url=BASE) as tc:
+        # An admin pays the bill, so the limit is not theirs.
+        assert save(tc, OWNER, DEVICE).status_code == 303
+        assert save(tc, OWNER, FRIEND_DEVICE).status_code == 303
+
+
+def test_the_default_is_five_different_keys_a_quarter():
+    assert MAX_KEYS_PER_PERSON == 5
+
+
+def test_keys_cannot_be_tried_one_after_another_without_end():
+    app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        sign_in(tc, FRIEND)
+        token = csrf_of(tc.get("/setup").text)
+        calls.clear()
+        answers = [tc.post("/setup/key", data={"csrf": token, "device_key": f"device_WRONG_{n}_TESTONLY"})
+                   for n in range(7)]
+        assert all(a.status_code == 400 for a in answers)
+        assert "wasn't accepted" in answers[4].text or "provider" in answers[4].text
+        assert "a lot of keys in a short time" in answers[5].text and "a lot of keys" in answers[6].text
+        assert len(calls) == 5   # the sixth and seventh never reached HYDROS
+
+
+# ------------------------------------------------ odd values from elsewhere
+
+@pytest.mark.parametrize("hours, days", [(float("nan"), None), (float("inf"), None), (1e308, None),
+                                         (None, float("nan")), (None, 1e308), (0, None), (-3, None)])
+def test_a_window_that_is_not_a_sensible_length_is_refused_in_plain_words(hours, days):
+    with pytest.raises(HydrosError, match="window"):
+        _window(hours, days, None, None, default_hours=24)
+
+
+async def test_an_override_key_that_would_change_the_address_is_left_out():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[{"key": ".."}, {"key": "."}, {"key": "output/3"}, {"key": ""}])
+    hc = HydrosClient(PROVIDER, DEVICE, transport=httpx.MockTransport(handler))
+    assert [e["key"] for e in await hc.get_override_metadata()] == ["output/3"]

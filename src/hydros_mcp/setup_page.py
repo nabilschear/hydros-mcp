@@ -59,6 +59,9 @@ _HEADERS = {
     # pages' own forms. "same-origin" still gives other sites no referrer at all.
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
+    # Browsers ignore this on plain http (a local run), so it only ever applies
+    # to the https site. No includeSubDomains: the server may share a domain.
+    "Strict-Transport-Security": "max-age=31536000",
 }
 
 
@@ -68,6 +71,22 @@ def _b64(data: bytes) -> str:
 
 def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def same(a: str, b: str) -> bool:
+    """Whether two strings are equal, compared in constant time.
+
+    As bytes: the standard comparison raises on a str with a character outside
+    ASCII, and these values come from cookies, forms and the address."""
+    return hmac.compare_digest(a.encode("utf-8", "surrogatepass"), b.encode("utf-8", "surrogatepass"))
+
+
+def small_number(text: str, most: int = 99) -> int | None:
+    """A page number from the address (1 to `most`), or None. ASCII digits only:
+    `str.isdigit` also says yes to characters like "²" that `int` can't read."""
+    if text.isascii() and text.isdigit() and len(text) <= 3 and 0 < int(text) <= most:
+        return int(text)
+    return None
 
 
 class Signer:
@@ -87,7 +106,7 @@ class Signer:
         if not value or "." not in value:
             return None
         body, mac = value.rsplit(".", 1)
-        if not hmac.compare_digest(mac, self._mac(body)):
+        if not same(mac, self._mac(body)):
             return None
         try:
             payload = json.loads(_unb64(body))
@@ -387,7 +406,7 @@ async def read_form(request: Request) -> dict[str, str] | None:
     routes can be reached without signing in) is dropped after a few kilobytes
     instead of being held in memory whole."""
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_BODY:
+    if declared.isascii() and declared.isdigit() and int(declared) > MAX_BODY:
         return None
     body = b""
     async for chunk in request.stream():
@@ -448,7 +467,7 @@ class SignIn:
         return self._sessions.token("csrf", str(session["sid"]))
 
     def csrf_ok(self, request: Request, session: dict[str, Any], form: dict[str, str]) -> bool:
-        return origin_ok(request, self._origin) and hmac.compare_digest(form.get("csrf", ""), self.csrf(session))
+        return origin_ok(request, self._origin) and same(form.get("csrf", ""), self.csrf(session))
 
 
 def _decode_id_token(id_token: str) -> dict[str, Any]:
@@ -507,7 +526,7 @@ def add_setup_routes(mcp, tenants: Tenants, access: AccessList,
         saved_state = states.loads(request.cookies.get(STATE_COOKIE))
         state = request.query_params.get("state", "")
         code = request.query_params.get("code", "")
-        if not saved_state or not code or not hmac.compare_digest(state, str(saved_state.get("s", ""))):
+        if not saved_state or not code or not same(state, str(saved_state.get("s", ""))):
             return page("<p class=err>That sign-in link expired or didn't match. "
                         "<a href='/'>Try again</a>.</p>", 400)
         other = signin.after.get(str(saved_state.get("n", "")))

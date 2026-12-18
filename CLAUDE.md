@@ -179,6 +179,16 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
 - **At most `MAX_DEVICE_KEYS` saved device keys** (default 20). The setup
   page refuses a new key past that (`Tenants.room_for_new_key`); replacing
   your own key is always allowed.
+- **One person, at most `MAX_KEYS_PER_PERSON` different keys a quarter** (5,
+  in `access.py`; admins aside), and a key check with HYDROS only a few times
+  a minute (`key_checks` in `app_page.py`). Both are settled in
+  `setup_save_key` before `Tenants.check_key`, because every key HYDROS
+  answers for counts toward the quarter's bill. Don't add a call to HYDROS
+  ahead of them.
+- **Compare secrets with `same`, read page numbers with `small_number`** (both
+  in `setup_page.py`). `hmac.compare_digest` raises on a str outside ASCII and
+  `str.isdigit` accepts characters `int` can't read; either turns a stranger's
+  odd input into a logged error.
 - **Unused keys are switched off by `IdleKeys` only.** A key's dates come from
   its saved record (`savedAt`, `keptAt`, `warnedAt`) and the usage record's
   last use of that key; switching off calls `UsageLog.keep` before the

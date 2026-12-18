@@ -38,7 +38,7 @@ from urllib.parse import urlencode
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from .access import MAX_NOTE, AccessList, AccessRequests
+from .access import MAX_KEYS_PER_PERSON, MAX_NOTE, AccessList, AccessRequests, key_print
 from .guide_page import (NO_KEY_YET, READ_ONLY_KEY, THINGS_TO_TRY, TRY_SKETCH, addresses, changes_section,
                          SLUGS, connect_picker, key_screens)
 from .hydros import HydrosError
@@ -47,8 +47,9 @@ from .public_pages import ASSISTANTS, MARKS, TITLE, UNOFFICIAL, _source_links, c
 from .request_page import (CLOSED, DECLINED, NOTE_LABEL, ON_THE_LIST, OUTCOMES, OUTCOMES_WITH_MAIL, REQUEST_PATH,
                            WAITING)
 from .setup_page import (_HEADERS, COPY_SCRIPT, COPY_SCRIPT_PATH, OLD_SESSION_COOKIE, SCRIPT_TAG, SignIn,
-                         browser_zone, local_time, read_form, render, tabs)
+                         browser_zone, local_time, read_form, render, small_number, tabs)
 from .tenants import Tenants, check_device_key_format, known_access
+from .write_guard import WriteLimiter, wait_words
 
 log = logging.getLogger(__name__)
 
@@ -466,13 +467,13 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             current = wanted
         if current == "key":
             k = request.query_params.get("k", "")
-            at = last if paste else (min(int(k), last) if k.isdigit() and 0 < int(k) < 100 else None)
+            at = last if paste else (min(small_number(k) or last, last) if small_number(k) else None)
             step = key_step(csrf, saved, top, idle_note, lead, at,
                             confirm=request.query_params.get("del") == "1")
         elif current == "connect":
             chosen = request.query_params.get("app", "")
             s = request.query_params.get("s", "")
-            at = int(s) if s.isdigit() and 0 < int(s) < 100 else 1
+            at = small_number(s) or 1
             step = top + keyline(saved or {}) + idle_note + connect_step(chosen if chosen in SLUGS else "", at)
         else:
             step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + idle_note + (
@@ -520,6 +521,12 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         msg = request.query_params.get("msg", "")
         return home(view="setup", msg=msg) if msg in _NOTES else home(view="setup")
 
+    full = (f"This server has reached its limit of {settings.max_device_keys} saved device keys, "
+            "so it can't take a new one. Ask the server's owner.")
+    # How often one person may have a key checked with HYDROS: plenty for
+    # someone fixing a typo, far too few to guess a key or run up requests.
+    key_checks = WriteLimiter(per_minute=5, per_hour=15)
+
     @mcp.custom_route("/setup/key", methods=["POST"])
     async def setup_save_key(request: Request) -> Response:
         user = await current_user(request)
@@ -529,6 +536,21 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         email = str(user["email"])
         device_key = form.get("device_key", "").strip()
         problem = check_device_key_format(device_key)
+        # Three things are settled before HYDROS is asked about the key, because
+        # each key HYDROS answers for counts toward what CoralVue bills: is there
+        # room for one more, has this person put too many different keys to
+        # HYDROS this quarter, and are they trying keys faster than a person would.
+        if problem is None and not await tenants.room_for_new_key(email, access):
+            problem = full
+        if problem is None and not access.is_admin(email):
+            tried = await tenants.usage.keys_this_quarter(email, await tenants.keys.get(email))
+            if key_print(device_key) not in tried and len(tried) >= MAX_KEYS_PER_PERSON:
+                problem = (f"You've already saved {len(tried)} different device keys this quarter, the most "
+                           "one person can here. Keep the key you have, or ask the server's owner.")
+        if problem is None:
+            wait = key_checks.take(email)
+            if wait is not None:
+                problem = f"That's a lot of keys in a short time. Try again in {wait_words(wait)}."
         if problem is None:
             try:
                 name = await tenants.check_key(device_key)
@@ -542,10 +564,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                     "Couldn't check the key with HYDROS just now. Try again in a minute."
                 )
         if problem is None and not await tenants.room_for_new_key(email, access):
-            problem = (
-                f"This server has reached its limit of {settings.max_device_keys} saved device keys, "
-                "so it can't take a new one. Ask the server's owner."
-            )
+            problem = full  # someone else took the last place while HYDROS was answering
         if problem:
             return await page_for(request, user, _banner("err", html.escape(problem)), 400, paste=True)
         await tenants.usage.keep(email, await tenants.keys.get(email))

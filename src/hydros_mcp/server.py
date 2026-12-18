@@ -15,6 +15,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import math
 import os
 import secrets
 import time
@@ -126,6 +127,9 @@ def instructions_for(write_tools: bool, zone: str = "UTC") -> str:
     return INSTRUCTIONS.format(zone=zone) + (WRITE_INSTRUCTIONS if write_tools else READ_ONLY_INSTRUCTIONS)
 
 
+_MAX_WINDOW_HOURS = 24 * 366 * 10
+
+
 def _window(hours: float | None, days: float | None, start: str | None, end: str | None,
             default_hours: float, tz: tzinfo = timezone.utc) -> tuple[int, int]:
     """Resolve a time window to epoch ms. ISO times win over relative ones."""
@@ -134,6 +138,9 @@ def _window(hours: float | None, days: float | None, start: str | None, end: str
         start_ms = _parse_iso(start, tz)
     else:
         span_h = hours if hours is not None else (days * 24 if days is not None else default_hours)
+        # Not a number, infinite or absurdly long: say so instead of failing on the arithmetic.
+        if not math.isfinite(span_h) or not 0 < span_h <= _MAX_WINDOW_HOURS:
+            raise HydrosError(None, "The window must be longer than zero and no longer than ten years")
         start_ms = end_ms - int(span_h * 3_600_000)
     if end_ms <= start_ms:
         raise HydrosError(None, "The end of the window must be after its start")

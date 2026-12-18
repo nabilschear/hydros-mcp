@@ -52,7 +52,9 @@ detail and the one-time setup steps.
 - **How many keys:** the server holds at most `MAX_DEVICE_KEYS` device keys
   (20 unless you change it), one per person. When it is full, nobody new can
   save a key until one is deleted; replacing your own key always works. The
-  admin page shows the count. CoralVue's API terms count the device keys used
+  admin page shows the count. One person can save at most 5 different keys in
+  a quarter (admins aside) and can have a key checked with HYDROS only a few
+  times a minute, so nobody can run up the count of keys by replacing theirs. CoralVue's API terms count the device keys used
   with a provider key in a quarter (the admin page shows that number too), so
   read them before raising the limit.
 - **Privacy and security pages and the signed-out app page** (`/privacy`,

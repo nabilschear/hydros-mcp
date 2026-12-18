@@ -428,7 +428,10 @@ class HydrosClient:
         data = await self._get("/api/v1/device/overrides/metadata", pace="overrides", hold=hold)
         if not isinstance(data, list):
             raise HydrosError(None, "Unexpected override metadata from HYDROS")
-        entries = [e for e in data if isinstance(e, dict) and isinstance(e.get("key"), str) and e["key"]]
+        # "." and ".." are left out: quoting leaves them alone, and as a path
+        # segment they would point a change at another address.
+        entries = [e for e in data if isinstance(e, dict) and isinstance(e.get("key"), str)
+                   and e["key"] and e["key"] not in (".", "..")]
         self._metadata_cache = (time.time(), entries)
         return entries
 
