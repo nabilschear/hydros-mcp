@@ -26,7 +26,9 @@ detail and the one-time setup steps.
   you add with `EXTRA_REDIRECT_URIS`. The list is not open on purpose: with an
   open list, anyone could register a client that returns to their own site
   and send you a sign-in link that ends there. An assistant that isn't listed
-  is refused when it registers. The page that asks you to allow the assistant
+  is refused when it registers. An assistant that names itself by a web
+  address instead of registering (a Client ID Metadata Document, which Claude
+  uses when a server offers it) is held to the same list. The page that asks you to allow the assistant
   stays on as a second check: it names the assistant and where the code goes.
   A hosted assistant uses one return address for all its users, so the server
   relies on the assistant to hand a sign-in back only to the account that

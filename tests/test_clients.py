@@ -215,3 +215,31 @@ def test_a_loose_extra_address_stops_the_server_instead_of_opening_the_sign_in(l
     assert "EXTRA_REDIRECT_URIS" in str(stopped.value)
     with pytest.raises(SystemExit):
         create_server(settings(extra_redirect_uris=[loose]), transport=httpx.MockTransport(net))
+
+
+def test_a_client_that_names_itself_by_url_is_held_to_the_same_list():
+    """Claude's directory connectors identify themselves with a Client ID Metadata
+    Document (a URL the server fetches) when the server offers it, which FastMCP does.
+    Its return address must still be on the list, whatever the document lists."""
+    from fastmcp.server.auth.cimd import CIMDDocument
+    from fastmcp.server.auth.oauth_proxy.models import ProxyDCRClient
+    from mcp.shared.auth import InvalidRedirectUriError
+    from pydantic import AnyUrl
+
+    mcp = create_server(settings(), transport=httpx.MockTransport(net))
+    allowed = mcp.auth._allowed_client_redirect_uris
+    assert mcp.auth._cimd_manager is not None and allowed
+
+    def client(*addresses):
+        doc = CIMDDocument(client_id="https://assistant.example/client.json", redirect_uris=list(addresses),
+                           token_endpoint_auth_method="none")
+        return ProxyDCRClient(client_id=str(doc.client_id), client_secret=None, redirect_uris=None,
+                              allowed_redirect_uri_patterns=allowed, cimd_document=doc)
+
+    claude = "https://claude.ai/api/mcp/auth_callback"
+    assert str(client(claude).validate_redirect_uri(AnyUrl(claude))) == claude
+    stranger = "https://evil.example/callback"
+    with pytest.raises(InvalidRedirectUriError):
+        client(stranger).validate_redirect_uri(AnyUrl(stranger))
+    with pytest.raises(InvalidRedirectUriError):
+        client(stranger).validate_redirect_uri(None)  # the document's only address, unasked
