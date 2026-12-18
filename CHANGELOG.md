@@ -3,6 +3,21 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.1 (December 2026)
+
+Fixes from a security review. Nothing was known to be misused.
+
+- One person can save at most 5 different device keys in a quarter, and can
+  have a key checked only a few times a minute. Each key HYDROS answers for
+  counts toward what CoralVue bills, and before this one approved person
+  could run that count up by replacing their key over and over. Admins are
+  not held to the 5.
+- A cookie, form token or address with unusual characters is now simply
+  wrong. Before, a few of them made the server log an error, which anyone
+  could have used to set off the owner's error alert.
+- A time window that isn't a sensible length gets plain words.
+- Pages ask browsers to stay on https (`Strict-Transport-Security`).
+
 ## 0.3.0 (December 2026)
 
 - A short terms of use page at `/terms`, linked in every page's footer.
