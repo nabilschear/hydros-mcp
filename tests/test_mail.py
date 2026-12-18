@@ -309,6 +309,7 @@ ALL_MAILS = {
     "approved": lambda m: m.approved_mail(BASE, STRANGER),
     "declined": lambda m: m.declined_mail(BASE),
     "admin": lambda m: m.admin_mail(BASE, STRANGER, 2),
+    "admin_auto": lambda m: m.admin_auto_mail(BASE, STRANGER, "maker.example"),
     "key_warning": lambda m: m.key_warning_mail(BASE, STRANGER, "Jan 31", 30),
     "key_off": lambda m: m.key_off_mail(BASE, STRANGER, 30),
 }

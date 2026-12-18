@@ -8,6 +8,8 @@ What it can do:
 * add and remove Google accounts on the allow-list (takes effect at once);
 * approve or turn down the requests made from the app page (/), stop
   and start taking them, and forget an address that was turned down;
+* see who was approved automatically (AUTO_APPROVE_DOMAINS); removing one
+  of those also turns the address down, so it isn't let straight back in;
 * see, for each person, whether a device key is saved and when that key was
   last used, and how many keys were used this quarter (what CoralVue bills by);
 * delete a person's saved device key, or remove them together with their key;
@@ -39,6 +41,7 @@ from .access import (
     MAX_PENDING,
     AccessList,
     AccessRequests,
+    auto_domain,
     check_provider_key_format,
     quarter_before,
     quarter_of,
@@ -53,6 +56,8 @@ from .tenants import Tenants, known_access
 log = logging.getLogger(__name__)
 
 TITLE = "Hydros MCP admin"
+# Beside someone on People who was let in through AUTO_APPROVE_DOMAINS.
+AUTO_PILL = "approved automatically"
 
 
 def _ago(ts: int | float, now: float | None = None) -> str:
@@ -74,6 +79,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     base_url = (settings.base_url or "").rstrip("/")
     origin = "{0.scheme}://{0.netloc}".format(urlparse(base_url))
     tz = settings.display_tz
+    auto_domains = list(settings.auto_approve_domains)
 
     def page(body: str, status: int = 200) -> Response:
         return render(body, status, TITLE, wide=True)
@@ -132,6 +138,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
     messages = {
         "added": "<p class=ok>Added. They can sign in now.</p>",
         "removed": "<p class=ok>Removed, with their saved device key.</p>",
+        "removedauto": "<p class=ok>Removed, with their saved device key. They're under Turned down "
+                       "now, so they aren't let back in automatically.</p>",
         "keydeleted": "<p class=ok>Their saved device key is deleted.</p>",
         "provider": "<p class=ok>New provider key saved. Tools use it from now on.</p>",
         "providerreset": "<p class=ok>Back to the provider key in Secret Manager.</p>",
@@ -257,7 +265,10 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "<details><summary>How requests work</summary><p class=note>Approve adds the account "
             "to People at once. Decline keeps the address for 90 days so it can't ask again. "
             f"At most {MAX_PENDING} requests wait at a time, and one that isn't answered is deleted "
-            "after 30 days. To let someone in directly, add them under People.</p></details></section>"
+            "after 30 days. To let someone in directly, add them under People."
+            + (f" Accounts at {html.escape(', '.join(auto_domains))} skip the wait: they're "
+               "approved automatically and you get an email." if auto_domains else "")
+            + "</p></details></section>"
         )
         parts.append("".join(section))
 
@@ -268,6 +279,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             await idle.sweep()
         people = [(email, await tenants.keys.get(email) if tenants.keys else None)
                   for email in await access.everyone()]
+        automatic = await access.automatic()
         rows = []
         for email, saved in people:
             is_admin = access.is_admin(email)
@@ -282,7 +294,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
                     else "<span class=note>Not yet</span>") if has_key else ""
             off = await switch_off_cell(email, saved) if idle is not None else ""
             rows.append(
-                f"<tr>{cell('Google account', f'<b>{html.escape(email)}</b>' + (' <span class=pill>admin</span>' if is_admin else ''))}"
+                f"<tr>{cell('Google account', f'<b>{html.escape(email)}</b>' + (' <span class=pill>admin</span>' if is_admin else '') + (f' <span class=pill>{AUTO_PILL}</span>' if email in automatic else ''))}"
                 f"{cell('Device key', key_status(saved))}"
                 f"{cell('Key last used', last)}"
                 + (cell('Switches off', off) if idle is not None else "") +
@@ -437,6 +449,11 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             await tenants.keys.delete(email)
         await tenants.usage.forget(email, saved)
         log.info("An admin removed an account and its saved device key")
+        if auto_domain(email, auto_domains):
+            # Their next sign-in would put them straight back on the list. Turned
+            # down, they stay out until an admin forgets them or adds them again.
+            await requests.turn_down(email)
+            return back(msg="removedauto")
         return back(msg="removed")
 
     @mcp.custom_route("/admin/users/key/delete", methods=["POST"])

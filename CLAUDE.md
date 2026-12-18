@@ -17,7 +17,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/public_pages.py`: privacy policy (/privacy), the security page (/security, `SECURITY_UPDATED`), the terms of use (/terms, `TERMS_UPDATED`; all three linked in every page's footer), `/robots.txt` and words shared with the app page's signed-out home view (Google's Branding page links home and privacy); keep the policy and the security page in step with what the code stores and does
 - `src/hydros_mcp/guide_page.py`: the guide's pieces that `app_page.py` puts inside its steps (the device key screens in `key_screens`, the assistant picker, sketches, things to try); `/guide` only redirects to `/`. Its addresses come from `Settings.site` (BASE_URL) and `MCP_PATH`, and it quotes the app page's buttons and messages, so keep it in step with `app_page.py`. Its real pictures are in `SHOTS`, each served at its own fixed address under /guide/: the HYDROS app for the device key step (`static/guide-app-*.png`) and an assistant's own screens for its Connect steps (`static/guide-<slug>-*.png`, named by a step's `Step.shot`; Gemini's first three so far). A picture shows only the app's or the assistant's own labels, never a device name, serial number, reading or key, and never a person's name or picture, an account, a chat or notebook title, or the connectors someone has added; it is cut from a screenshot, not redrawn or marked up. Pictures and sketches carry alt text and no caption. The Connect step's picker (`connect_picker`) offers the assistants in `PICKS` (each an `Assistant` with its three short steps in `short`, its maker's help page, and its `Step`s folded under "See each screen"; keep `short` and the `Step`s saying the same) and "Something else" (`OTHERS`, words only). A step with no real picture gets a sketch (`Pic`, drawn by `step_sketch`), and so does the first question: sketches are the page's own markup (`_sketch`), not image files: plain text in a frame, never a working link, button or box. Real logos or screenshots of an assistant go in only when the owner supplies the files or has them captured in his own signed-in browser, following that maker's brand rules (Google's allow unaltered screenshots for teaching): `LOGOS` holds Claude's spark and Mistral's icon (`static/assistant-*.svg`, shapes only, metadata stripped, never recolored, framed or on a colored background); OpenAI's rules rule out ChatGPT's logo and screenshots, so it keeps a letter badge, as do the others; `QUOTED` checks that the words the pieces quote are still in the code
 - `src/hydros_mcp/brand.py`: serves the logo (`static/logo.svg`, `static/logo.png`) at /logo.svg, /logo.png and /favicon.ico; every page shows it through `render` in `setup_page.py`, and the README uses the same PNG
-- `src/hydros_mcp/request_page.py`: asking for access: the **Ask for access** button on the app page posts to `/request/login`, and the sign-in callback files the request in `AccessRequests` and signs the person in so the app page shows where it stands; `/request` only redirects to `/`
+- `src/hydros_mcp/request_page.py`: asking for access (and `let_in`, automatic approval for a domain in `AUTO_APPROVE_DOMAINS`): the **Ask for access** button on the app page posts to `/request/login`, and the sign-in callback files the request in `AccessRequests` and signs the person in so the app page shows where it stands; `/request` only redirects to `/`
 - `src/hydros_mcp/mailer.py`: the optional emails to people who ask for access (received, approved, declined), sent through Gmail; off unless `MAIL_FROM` and `MAIL_APP_PASSWORD` are set. Every mail goes through `compose`: one HTML layout (inline styles, a table-cell button, dark colours in a small `<style>`) with the logo inside the mail (`static/logo-mail.png`, by Content-ID) and a plain-text part with the same words. No setup steps in a mail: one button to the app page. Keep attribute values free of `'` (they are single-quoted)
 - `src/hydros_mcp/idle_keys.py`: switches off saved device keys that go `KEY_IDLE_DAYS` (30) without use: a warning mail 5 days before, the app page sign-in that keeps a key on, and the sweep that checks everyone (at most every 6 hours, started by a tool call or the admin page; no timer of its own)
 - `src/hydros_mcp/admin_page.py`: the /admin page (admins only): requests for access (approve, decline, forget, stop taking them), allow-list, per-user status, provider key
@@ -33,6 +33,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `tests/test_mail.py`: the access emails (off by default, only to verified addresses, Gmail over checked TLS, failures logged without details)
 - `tests/test_idle_keys.py`: keys that go unused (warning once, switch-off, what keeps a key on, use still counted for the quarter)
 - `tests/test_requests.py`: asking for access (only a Google-verified address can ask, the limits, approve and decline on the admin page, what is stored and logged)
+- `tests/test_auto_approve.py`: automatic approval for `AUTO_APPROVE_DOMAINS` (exact domain only, look-alikes and unverified addresses wait, Remove sticks, the emails and the log line)
 - `tests/test_public_pages.py`: home, privacy, security and terms page tests, and robots.txt
 - `tests/test_clients.py`: sign-in return addresses (every known assistant gets through with what it sends, strangers and look-alikes don't, a loose extra address stops the server)
 - `tests/test_app_page.py`: the app page (public home, each wizard step, staying signed in, the Admin tab only for admins, saving and deleting a key, leaving, phone layout)
@@ -212,8 +213,8 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   stays `strict`: an unreadable record is an error there, never "nothing
   saved".
 - **A request for access lets nobody in.** Only an admin's Approve (or Add)
-  on the admin page changes the allow-list; the app page and `request_page.py` must never
-  call `AccessList.add`. A request is filed only from the sign-in callback,
+  on the admin page changes the allow-list, with the one exception below; the app page must never
+  call `AccessList.add`, and `request_page.py` only through `let_in`. A request is filed only from the sign-in callback,
   with the address Google verified, never from a form field or a query
   string. What the app page says about a request comes from the fixed codes in
   `OUTCOMES`, the note goes through `clean_note` and is escaped where it is
@@ -224,14 +225,29 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   optional alert in the owner's project. Approve works only for
   an address that is waiting and only while there is room under
   `MAX_DEVICE_KEYS`.
-- **Mail is narrow and optional.** `mailer.py` sends at most six kinds
-  (request received, approved, declined, the admins' new-request notice, and
+- **Automatic approval is one narrow door.** `let_in` in `request_page.py`
+  puts an address on the list only from the sign-in callback, only for an
+  address Google verified, and only when `auto_domain` in `access.py` says
+  the part after the last `@` equals a domain in `AUTO_APPROVE_DOMAINS`
+  (`split_domains` in `config.py`; default `coralvue.com`, set to nothing
+  for off). No subdomains, suffixes, wildcards or public mail domains, and
+  no second way to match. It never overrides the admin: not an address
+  under Turned down, not while requests are off, not past
+  `MAX_DEVICE_KEYS`. An admin's Remove of such an address also turns it
+  down (`AccessRequests.turn_down`), so Remove sticks. The owner still
+  hears: the `admin_auto_approved` mail and the `access_auto_approved` log
+  line (no fields). The mark on the Admin tab comes from `auto` in the
+  allow-list record. If any of this changes, update the privacy page,
+  `docs/sharing.md`, `docs/security.md` and `docs/reference.md`.
+- **Mail is narrow and optional.** `mailer.py` sends at most seven kinds
+  (request received, approved, declined, the admins' new-request notice, the
+  admins' notice that someone was approved automatically, and
   for a saved key that goes unused a warning and a switched-off note from
   `idle_keys.py`), only when `MAIL_FROM` and `MAIL_APP_PASSWORD` are both
   set, only to an address Google verified (for a waiting or new request, or
   the account that saved the key) or to the admins (one mail each), and once
   per event. The admin notice names the verified address and a count, never
-  the note. The host
+  the note; the automatic one names the address and its domain. The host
   is fixed to smtp.gmail.com:587 with checked STARTTLS before login; don't
   make it a setting. Nothing a visitor types (the note included) goes into a
   mail or its headers. A send never raises into a page: it returns "sent",

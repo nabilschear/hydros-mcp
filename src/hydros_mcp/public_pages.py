@@ -26,7 +26,7 @@ from .config import DEFAULT_SOURCE_URL, Settings
 from .setup_page import render
 
 TITLE = "Hydros MCP"
-POLICY_UPDATED = "December 17, 2026"
+POLICY_UPDATED = "December 18, 2026"
 SECURITY_UPDATED = "December 17, 2026"
 TERMS_UPDATED = "December 17, 2026"
 
@@ -114,6 +114,14 @@ def privacy_body(settings: Settings) -> str:
     idle_delete = (f"<li>A saved key that goes {days} days without use is deleted on its own.</li>"
                    if days else "")
     kind = "connector" if settings.write_tools else "read-only connector"
+    auto = " and ".join(settings.auto_approve_domains)
+    auto_note = (
+        f" If Google confirms your address is at {auto}, there is no wait: your address goes "
+        "onto the list when you sign in, with a note that it was approved automatically."
+    ) if auto else ""
+    auto_mail = (
+        " If you were approved automatically, they get one saying so, with your address."
+    ) if auto else ""
     return (
         f"<p class=note>Last updated {POLICY_UPDATED}.</p>"
         f"<p>This policy covers this Hydros MCP server, the {kind} between a HYDROS "
@@ -135,7 +143,8 @@ def privacy_body(settings: Settings) -> str:
         "time, stored encrypted and shown only to the operator. Approving it moves your "
         "address onto the list and deletes the note. A request nobody answers is deleted after "
         "30 days. If it is turned down, your address is kept for 90 days, without the note, "
-        "so the page can refuse a repeat; the operator can delete it sooner.</li>"
+        "so the page can refuse a repeat; the operator can delete it sooner."
+        f"{auto_note}</li>"
         "<li><b>Sign-in records for your assistant.</b> When you add the connector, your "
         "assistant registers with the server (its name and the address your sign-in returns "
         "to) and gets tokens to call it; the tokens Google issues for your sign-in "
@@ -188,7 +197,8 @@ def privacy_body(settings: Settings) -> str:
         "comes in, once when it's approved or turned down, and, if your saved key goes unused, "
         "once a few days before it is switched off and once when it is. Nothing else is ever "
         "sent to you. When your request comes in, the operator and any admins also get an "
-        "email with the address you asked with (never your note). Google carries the mail, and "
+        "email with the address you asked with (never your note)."
+        f"{auto_mail} Google carries the mail, and "
         "a copy stays in that account's sent mail, which the operator can read.</li>"
         "<li><b>The company behind your assistant</b> (Anthropic for Claude, OpenAI for "
         "ChatGPT, Google for Gemini, and so on) receives the answers the server gives your "

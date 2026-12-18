@@ -3,6 +3,16 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.5 (December 2026)
+
+- People at a domain the owner names are approved as soon as they sign in,
+  with no wait. It comes set to `coralvue.com`, so CoralVue's staff can try
+  the server; `AUTO_APPROVE_DOMAINS` changes the list or turns it off. Only
+  an address Google verified counts, and only the exact domain.
+- The owner still gets an email ("Someone was approved automatically"), the
+  person still gets **You're in**, and the Admin tab marks them *approved
+  automatically*. Removing one keeps them out until the owner says otherwise.
+
 ## 0.3.4 (December 2026)
 
 - The Connect step is shorter. Pick your assistant and you get three short

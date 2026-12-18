@@ -1,5 +1,6 @@
 """Emails about requests for access: to the person who asked (request received,
-approved, declined) and to each admin (a new request is waiting). Also two to
+approved, declined) and to each admin (a new request is waiting, or someone at
+an AUTO_APPROVE_DOMAINS domain was approved automatically). Also two to
 a person whose saved device key goes unused: a warning before it is switched
 off, and a note when it is (idle_keys.py).
 
@@ -26,7 +27,8 @@ What keeps it safe and quiet:
   and the note is never echoed. An admin's mail names the verified address
   and how many others wait, nothing more.
 - Each mail is sent once, when something happens (a new request, the owner's
-  Approve or Decline, a key nearing its unused date, a key switched off).
+  Approve or Decline, an automatic approval, a key nearing its unused date, a
+  key switched off).
   Asking again sends nothing.
 - A failed send never stops the request or the approval; it is logged and the
   page carries on.
@@ -65,6 +67,8 @@ APPROVED = "request_approved"
 DECLINED = "request_declined"
 ADMIN_NOTICE = "admin_new_request"
 ADMIN_SUBJECT = "Someone asked for access to Hydros MCP"
+ADMIN_AUTO = "admin_auto_approved"
+ADMIN_AUTO_SUBJECT = "Someone was approved automatically on Hydros MCP"
 KEY_WARNING = "key_warning"
 KEY_OFF = "key_off"
 
@@ -239,6 +243,17 @@ def admin_mail(site: str, who: str, waiting: int) -> Mail:
         reason="You're getting this because you're an admin of this server.")
 
 
+def admin_auto_mail(site: str, who: str, domain: str) -> Mail:
+    """The mail to each admin when someone was approved automatically: the verified
+    address and the domain (from AUTO_APPROVE_DOMAINS) that let them in."""
+    return compose(
+        site, ADMIN_AUTO_SUBJECT, "Approved automatically",
+        [f"{who} asked to use Hydros MCP and was let in right away, because the address is at {domain}."],
+        ("See who's in", f"{site}/admin"),
+        ["Nothing for you to do. You can remove them on the admin page."],
+        reason="You're getting this because you're an admin of this server.")
+
+
 def key_warning_mail(site: str, email: str, off_day: str, days: int) -> Mail:
     return compose(
         site, f"Your Hydros MCP key switches off on {off_day}", f"Your key switches off on {off_day}",
@@ -338,6 +353,15 @@ class Mailer:
             return []
         mail = admin_mail(self.site, who, waiting)
         return [await self.send(ADMIN_NOTICE, admin, mail) for admin in sorted(self.admins)]
+
+    async def admin_auto_notice(self, who: str, domain: str) -> list[str]:
+        """Tell each admin, in a mail of their own, that `who` (a verified address)
+        was approved automatically for being at `domain` (one the owner set)."""
+        who = plain_address(who)
+        if not who:
+            return []
+        mail = admin_auto_mail(self.site, who, domain)
+        return [await self.send(ADMIN_AUTO, admin, mail) for admin in sorted(self.admins)]
 
     async def declined(self, to: str) -> str:
         return await self.send(DECLINED, to, declined_mail(self.site))
