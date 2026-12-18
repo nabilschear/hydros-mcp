@@ -29,10 +29,8 @@ import hmac
 import html
 import logging
 import time
-from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlencode, urlparse
-from zoneinfo import ZoneInfo
 
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
@@ -48,25 +46,14 @@ from .access import (
     quarter_start,
 )
 from .hydros import HydrosError
-from .idle_keys import day_text
 from .mailer import Mailer
-from .setup_page import (_HEADERS, SignIn, origin_ok,
+from .setup_page import (_HEADERS, SCRIPT_TAG, SignIn, browser_zone, local_time, origin_ok,
                          read_form, render, tabs)
 from .tenants import Tenants, known_access
 
 log = logging.getLogger(__name__)
 
 TITLE = "Hydros MCP admin"
-
-
-def _when(ts: int | None, tz: str) -> str:
-    if not ts:
-        return "never"
-    try:
-        zone = ZoneInfo(tz)
-    except Exception:  # noqa: BLE001 - bad DISPLAY_TZ shouldn't break the page
-        zone = timezone.utc
-    return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d, %Y %-I:%M %p")
 
 
 def _ago(ts: int | float, now: float | None = None) -> str:
@@ -140,7 +127,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             kind = {"write": " <span class='pill good'>can make changes</span>",
                     "read": " <span class=pill>read only</span>"}.get(known_access(saved), "")
             return (f"Saved for {name}{kind}<br>"
-                    f"<span class=note>{_when(saved.get('savedAt'), tz)}</span>")
+                    f"<span class=note>{local_time(saved.get('savedAt'), tz)}</span>")
         return "<span class='pill bad'>None yet</span>"
 
     messages = {
@@ -183,15 +170,15 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         idle = tenants.idle
         if not (saved and saved.get("deviceKey")):
             gone = await tenants.usage.switched_off_at(email)
-            return f"<span class=note>Switched off {day_text(gone, tz)}</span>" if gone else ""
+            return f"<span class=note>Switched off {local_time(gone, tz, 'day')}</span>" if gone else ""
         found = await idle.status(email, saved)
         if not found:
             return ""
-        lines = [f"<span title='{html.escape(_when(found['off_at'], tz))}'>{day_text(found['off_at'], tz)}</span>"]
+        lines = [local_time(found['off_at'], tz, 'day', tip=True)]
         if found.get("warned_at"):
-            lines.append(f"<span class=note>Warned {day_text(found['warned_at'], tz)}</span>")
+            lines.append(f"<span class=note>Warned {local_time(found['warned_at'], tz, 'day')}</span>")
         if found.get("kept_at"):
-            lines.append(f"<span class=note>Kept on {day_text(found['kept_at'], tz)}</span>")
+            lines.append(f"<span class=note>Kept on {local_time(found['kept_at'], tz, 'day')}</span>")
         return "<br>".join(lines)
 
     @mcp.custom_route("/admin", methods=["GET"])
@@ -202,6 +189,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
                         "<p><a class=btn href='/admin/login'>Sign in with Google</a></p></section>")
         csrf = csrf_of(admin)
         me = str(admin["email"])
+        # The admin's own browser time zone, for dates in mails to them (as on the app page).
+        await tenants.usage.note_zone(me, browser_zone(request))
         msg = request.query_params.get("msg", "")
         err = request.query_params.get("err", "")
         parts = [
@@ -228,7 +217,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             note = html.escape(str(req.get("note") or "")) or "<span class=note>none</span>"
             asked.append(
                 f"<tr>{cell('Google account', f'<b>{html.escape(who)}</b>')}{cell('Note', note)}"
-                f"{cell('Asked', _when(req.get('at'), tz))}<td><div class=actions>"
+                f"{cell('Asked', local_time(req.get('at'), tz))}<td><div class=actions>"
                 + button("/admin/requests/approve", csrf, "Approve", "small", email=who)
                 + button("/admin/requests/decline", csrf, "Decline", "danger small", email=who)
                 + "</div></td></tr>"
@@ -260,7 +249,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
                 "<h3>Turned down</h3><div class=rows><table>"
                 + "".join(
                     f"<tr>{cell('Google account', html.escape(str(r.get('email', ''))))}"
-                    f"{cell('Turned down', _when(r.get('at'), tz))}<td><div class=actions>"
+                    f"{cell('Turned down', local_time(r.get('at'), tz))}<td><div class=actions>"
                     f"{button('/admin/requests/forget', csrf, 'Forget', 'plain small', email=str(r.get('email', '')))}"
                     "</div></td></tr>" for r in turned_down)
                 + "</table></div><p class=note>Forget lets the account ask again.</p>"
@@ -290,7 +279,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
                 actions.append(button("/admin/users/key/delete", csrf, "Delete key", "plain small", email=email))
             if not is_admin:
                 actions.append(button("/admin/users/remove", csrf, "Remove", "danger small", email=email))
-            last = ((f"<span title='{html.escape(_when(used, tz))}'>{_ago(used)}</span>") if used
+            last = (local_time(used, tz, tip=True, text=_ago(used)) if used
                     else "<span class=note>Not yet</span>") if has_key else ""
             off = await switch_off_cell(email, saved) if idle is not None else ""
             rows.append(
@@ -341,7 +330,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         # Provider key
         _, source, saved_at = await tenants.provider.current()
         where = {
-            "page": f"Replaced on this page, {_when(saved_at, tz)}",
+            "page": f"Replaced on this page, {local_time(saved_at, tz)}",
             "secret": "From Secret Manager",
             "none": "<span class=err>Not set</span>",
         }[source]
@@ -359,7 +348,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "will need new device keys too.</p>"
             "<button type=submit>Save provider key</button></form></section>"
         )
-        return page("".join(parts))
+        return page("".join(parts) + SCRIPT_TAG)
 
     @mcp.custom_route("/admin/users/add", methods=["POST"])
     async def admin_add(request: Request) -> Response:

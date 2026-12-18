@@ -3,6 +3,14 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.1 (December 2026)
+
+- Times on the app page and the admin page show in your own time zone, as
+  your browser gives it.
+- The server remembers that zone for people on the list, so the email
+  about a key that is about to switch off gives the date in their own
+  time. The server's zone (`DISPLAY_TZ`) is only the fallback.
+
 ## 0.3.0 (December 2026)
 
 - A short terms of use page at `/terms`, linked in every page's footer.

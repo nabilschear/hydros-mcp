@@ -34,6 +34,7 @@ import unicodedata
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 from key_value.aio.protocols import AsyncKeyValue
 
@@ -257,6 +258,23 @@ def _trim(prints: dict[str, dict[str, Any]], now: float, keep: str = "",
     return kept
 
 
+_ZONE_NAME = re.compile(r"[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,3}")
+
+
+def clean_zone(raw: str | None) -> str | None:
+    """A time zone name like "America/Los_Angeles" if it is one this server knows, else None.
+
+    The name comes from a visitor's browser, so it is checked before anything uses it."""
+    name = (raw or "").strip()
+    if not name or len(name) > 64 or not _ZONE_NAME.fullmatch(name):
+        return None
+    try:
+        ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - not a zone: no file by that name, or not a zone file
+        return None
+    return name
+
+
 class UsageLog:
     """When each person last used a tool, and which device keys were used in
     which quarter. Keyed by a hash of the email; a key is only a fingerprint.
@@ -273,6 +291,7 @@ class UsageLog:
         self._every = every
         self._clock = clock
         self._written: dict[tuple[str, str, str], float] = {}
+        self._zones: dict[str, str] = {}
 
     async def record(self, email: str) -> dict[str, Any]:
         """A person's usage record ({} when there is none)."""
@@ -354,6 +373,34 @@ class UsageLog:
         except Exception:  # noqa: BLE001 - the key is already gone; this is only a note
             pass
 
+    async def note_zone(self, email: str, zone: str | None) -> None:
+        """The person's browser said which time zone they are in (the app and admin
+        pages, signed in). Kept with their usage record so a mail to them can give
+        dates in their own time; written only when it changes."""
+        zone = clean_zone(zone)
+        if self._store is None or zone is None:
+            return
+        uid = self._user_id(email)
+        if self._zones.get(uid) == zone:
+            return
+        try:
+            record = await self.record(email)
+            if record.get("tz") != zone:
+                record["tz"] = zone
+                await self._store.put(key=uid, collection=_USAGE_COLLECTION, value=record)
+            if len(self._zones) > 500:
+                self._zones = {}
+            self._zones[uid] = zone
+        except Exception:  # noqa: BLE001 - only a note; never in the way of a page
+            pass
+
+    async def zone(self, email: str) -> str | None:
+        """The time zone this person's browser last gave, or None."""
+        try:
+            return clean_zone((await self.record(email)).get("tz"))
+        except Exception:  # noqa: BLE001 - a mail falls back to the server's zone
+            return None
+
     async def switched_off_at(self, email: str) -> int | None:
         """When a key of this person's was last switched off for going unused."""
         at = (await self.record(email)).get("switchedOffAt")
@@ -404,6 +451,7 @@ class UsageLog:
         record, if they have one."""
         uid = self._user_id(email)
         self._written = {slot: at for slot, at in self._written.items() if slot[0] != uid}
+        self._zones.pop(uid, None)
         if self._store is None:
             return
         now = self._clock()
