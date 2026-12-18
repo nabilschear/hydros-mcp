@@ -347,12 +347,12 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         return (f"<p class=keyline>{icon('check', 18)}<span><b>{name}</b> saved {pill}</span>"
                 "<a href='/?step=key'>Change</a></p>")
 
-    def connect_step(chosen: str, at: int) -> str:
+    def connect_step(chosen: str, at: int | None) -> str:
         return panel("plug", "Add Hydros to your assistant", (
             "<p class=center>Your connector address:</p>"
             f"<p class=address><code>{a['connector']}</code>{copy_button(a['connector'])}</p>"
             "<p class=center>Which assistant do you use?</p>"
-            + connect_picker(chosen, a["connector"], at) +
+            + connect_picker(chosen, a["connector"], at, copy_button(a["connector"])) +
             f"<p class=center><a class=btn href='/?step=try'>Done: try it {icon('spark', 18)}</a></p>"
         ))
 
@@ -473,7 +473,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         elif current == "connect":
             chosen = request.query_params.get("app", "")
             s = request.query_params.get("s", "")
-            at = small_number(s) or 1
+            at = small_number(s)
             step = top + keyline(saved or {}) + idle_note + connect_step(chosen if chosen in SLUGS else "", at)
         else:
             step = top + try_step(used) + panel("key", "Your device key", saved_key(csrf, saved or {}) + idle_note + (

@@ -303,7 +303,37 @@ def test_each_assistant_wizard_walks_one_screen_at_a_time():
             outside = [link for link in links if not link.startswith("/")]
             assert outside == [pick.help], (pick.slug, outside)
             assert f"href='{pick.help}' rel=noopener>" in how
-        assert pick.note in first and pick.note not in second, pick.slug
+            # Who can use it is said on every screen, and the screens are open while walking them.
+            assert pick.note in how, pick.slug
+            assert "<details class=screens open><summary>See each screen</summary><div class=kw>" in how
+
+
+def test_each_assistant_gets_three_short_steps_and_its_makers_help_page():
+    pages = connect_pages([f"/?step=connect&app={pick.slug}" for pick in guide_page.PICKS])
+    for pick, text in zip(guide_page.PICKS, pages):
+        how = text.split("<div id=how class=how>")[1].split("Menus change.")[0]
+        # Three lines: copy the address (with its own Copy button), where to go, what to do there.
+        short = how.split("<ol class=short>")[1].split("</ol>")[0]
+        lines = short.split("<li>")[1:]
+        assert len(lines) == 3, pick.slug
+        assert lines[0] == ("Copy the address above.<button type=button class='copy small plain' "
+                            f"data-copy='{BASE}/mcp' hidden>Copy</button></li>")
+        assert [line.removesuffix("</li>") for line in lines[1:]] == list(pick.short), pick.slug
+        assert "paste the address" in pick.short[1].lower(), pick.slug
+        assert pick.short[1].endswith("sign in with <b>this same Google account</b>."), pick.slug
+        # Short and plain: no address, no link, and nothing the screens don't also say.
+        for line in pick.short:
+            assert len(line) < 150 and "http" not in line and "<a" not in line, (pick.slug, line)
+            said = " ".join(step.words for step in pick.steps)
+            for word in line.split("<b>")[1:]:
+                assert f"<b>{word.split('</b>')[0]}</b>" in said, (pick.slug, word.split("</b>")[0])
+        # The maker's own help page comes right after them, before the screens.
+        assert how.index("</ol>") < how.index(f"href='{pick.help}' rel=noopener>") < how.index("<details")
+        assert how.count("href='http") == 1, pick.slug
+        # The screens are still there, folded away until someone opens them.
+        assert "<details class=screens><summary>See each screen</summary><div class=kw>" in how
+        assert f"Step 1 of {len(pick.steps)}" in how and pick.steps[0].words in how
+        assert how.count("<div class=sketch") + how.count("<img ") == 1, pick.slug
 
 
 def test_a_step_with_a_real_picture_shows_it_in_place_of_the_drawing():

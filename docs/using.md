@@ -39,8 +39,9 @@ switched off; signing in to the page keeps it on.
 In Claude, add Hydros MCP from the connector directory, or add the server's
 address (it ends in `/mcp`) as a custom connector. Other assistants that take
 remote MCP connectors work the same way. Sign in with the same Google account.
-The server's page has step-by-step pictures for Claude, ChatGPT, Gemini,
-Perplexity and Mistral: pick yours on the **Connect** step.
+The server's page has three short steps for Claude, ChatGPT, Gemini,
+Perplexity and Mistral, with each screen if you want it: pick yours on the
+**Connect** step.
 
 If you connect before you're approved, the sign-in stops at a page that says
 so. Connect again once you're approved.
