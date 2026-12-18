@@ -66,7 +66,10 @@ detail and the one-time setup steps.
   own address only. The server also gives MCP clients these two addresses as
   its icon. The assistant picker's two makers' marks (`assistant-*.svg`)
   are drawn inline in the page from the same folder, plain shapes with no
-  scripts or links.
+  scripts or links. The wizard's pictures (`/guide/*.png`) are served the
+  same way, each from its own fixed address: small PNG files cut from
+  screenshots of the HYDROS app and of an assistant's own screens, showing
+  only their own labels and never an account, a name or a key.
 - **App and admin pages:** signed, HttpOnly, Secure, SameSite=Lax cookies.
   The app page's sign-in cookie (path `/`) holds the verified email
   address and a random session id and lasts up to 30 days, so people come back to their own step
