@@ -21,6 +21,12 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Only the rebuilt image for the same Python. A newer Python (3.14, 3.15)
+    # is a change to make and test on purpose, with the checks in tests.yml
+    # and cloudbuild.yaml moved to it too, never a routine bump.
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
