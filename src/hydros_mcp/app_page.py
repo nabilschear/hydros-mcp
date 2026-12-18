@@ -42,12 +42,12 @@ from .access import MAX_NOTE, AccessList, AccessRequests
 from .guide_page import (NO_KEY_YET, READ_ONLY_KEY, THINGS_TO_TRY, TRY_SKETCH, addresses, changes_section,
                          SLUGS, connect_picker, key_screens)
 from .hydros import HydrosError
-from .idle_keys import day_text
 from .mailer import Mailer
 from .public_pages import ASSISTANTS, MARKS, TITLE, UNOFFICIAL, _source_links, contact_link
 from .request_page import (CLOSED, DECLINED, NOTE_LABEL, ON_THE_LIST, OUTCOMES, OUTCOMES_WITH_MAIL, REQUEST_PATH,
                            WAITING)
-from .setup_page import _HEADERS, OLD_SESSION_COOKIE, SignIn, read_form, render, tabs
+from .setup_page import (_HEADERS, COPY_SCRIPT, COPY_SCRIPT_PATH, OLD_SESSION_COOKIE, SCRIPT_TAG, SignIn,
+                         browser_zone, local_time, read_form, render, tabs)
 from .tenants import Tenants, check_device_key_format, known_access
 
 log = logging.getLogger(__name__)
@@ -114,16 +114,9 @@ def stepper(current: str, done: set[str], open_steps: set[str]) -> str:
     return f"<ol class=stepper>{''.join(items)}</ol>"
 
 
-# The Copy buttons: hidden until the page's one small script (/copy.js) shows them,
-# so without it the text is still there to select. Only for addresses and example
-# questions, never a key or a secret.
-COPY_SCRIPT_PATH = "/copy.js"
-COPY_SCRIPT = (
-    "document.querySelectorAll('button.copy[data-copy]').forEach(function(b){b.hidden=false;"
-    "b.addEventListener('click',function(){navigator.clipboard.writeText(b.dataset.copy).then("
-    "function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)})})});"
-)
-SCRIPT_TAG = f"<script src='{COPY_SCRIPT_PATH}' defer></script>"
+# The Copy buttons: hidden until the pages' one small script (/copy.js, in setup_page.py)
+# shows them, so without it the text is still there to select. Only for addresses and
+# example questions, never a key or a secret.
 
 
 def copy_button(escaped: str) -> str:
@@ -329,7 +322,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         ))
 
     def saved_key(csrf: str, saved: dict[str, Any], confirm: bool = False) -> str:
-        when = day_text(saved.get("savedAt", 0), settings.display_tz, year=True)
+        when = local_time(saved.get("savedAt", 0), settings.display_tz, "dayyear")
         name = html.escape(str(saved.get("deviceName") or "your controller"))
         pill = _ACCESS_PILL[known_access(saved)] if settings.write_tools else ""
         row = (f"<div class=saved>{icon('check', 22)}<span><b>{name}</b> {pill}"
@@ -441,6 +434,8 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
                 body = stepper("ask", set(), set()) + ask_step(top)
             return render((tabs("setup") if is_admin else "") + bar + body + help_box() + footer() + SCRIPT_TAG, status, TITLE)
 
+        # Their browser's time zone, so a mail to them can give dates in their own time.
+        await tenants.usage.note_zone(email, browser_zone(request))
         idle = tenants.idle if tenants.idle is not None and tenants.idle.on else None
         if idle is not None:
             # Coming back here signed in keeps a saved key on for another stretch
@@ -451,13 +446,13 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         if idle is not None and saved:
             found = await idle.status(email, saved)
             if found:
-                idle_note = (f"<p class=note>Stays on until {day_text(found['off_at'], settings.display_tz)}. "
+                idle_note = (f"<p class=note>Stays on until {local_time(found['off_at'], settings.display_tz, 'day')}. "
                              f"Keys unused for {idle.days} days switch off; using it or coming back "
                              "here starts the count again.</p>")
         elif idle is not None:
             off = await tenants.usage.switched_off_at(email)
             if off:
-                lead = (f"Your key was switched off on {day_text(off, settings.display_tz)} after "
+                lead = (f"Your key was switched off on {local_time(off, settings.display_tz, 'day')} after "
                         f"{idle.days} days without use. Save one again to carry on.")
         used = bool(saved) and (await tenants.usage.last_used(email)) is not None
         if not saved:

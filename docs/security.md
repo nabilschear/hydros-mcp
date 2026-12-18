@@ -77,7 +77,10 @@ detail and the one-time setup steps.
   a CSRF token, and every form has an Origin check. Pages use `no-store`
   caching and a strict Content Security Policy; the one script allowed is
   the site's own `/copy.js` (`script-src 'self'`), a few lines that make the
-  **Copy** buttons work. Copy buttons hold only the connector address and the
+  **Copy** buttons work, show each time in the viewer's own time zone, and
+  note that zone's name in a cookie (`hydros_tz`, 30 days). Only signed-in
+  pages carry the script, and it makes no request of its own. Copy buttons
+  hold only the connector address and the
   example questions, never a key. The public `/security` page says the same
   in plain words; keep it in step with the code. A form post bigger than a few kilobytes
   is dropped while it is being read, before sign-in is even checked.
@@ -97,6 +100,13 @@ detail and the one-time setup steps.
   encrypted with their own key derived from the server secret. Last-used times
   are stored under the same keyed hash as device keys, not the address. Logs
   record that an admin did something, never which address or key.
+- **Time zone:** when someone on the list opens the app page or the admin
+  page signed in, the server reads the zone name from that cookie, checks it
+  is a real zone, and keeps it in the person's last-used record (`tz`), so a
+  mail to them gives dates in their own time. It is deleted with the record
+  when they leave or are removed. Nothing is kept for someone who has only
+  asked for access. With no zone saved, mails use `DISPLAY_TZ`; with scripts
+  off, so do the pages.
 - **Which keys were used:** each person's last-used record also holds a short
   fingerprint (16 hex characters of a hash) of every device key they used this
   quarter or last, with the quarters. That is how the admin page shows when a
