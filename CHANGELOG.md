@@ -3,6 +3,12 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.2 (December 2026)
+
+- Gemini's steps on the Connect step show real pictures of Gemini's own
+  screens in place of drawings, and follow where Gemini keeps connectors
+  now: **More**, **Customize**, the **Connectors** tab, **+ Custom**.
+
 ## 0.3.1 (December 2026)
 
 - Times on the app page and the admin page show in your own time zone, as

@@ -4,24 +4,28 @@ The guide used to be its own page; now its steps are the wizard on the app
 page (app_page.py, at /), and /guide leads there (the approval email links to
 it). This module keeps what the wizard shows:
 
-- `SHOTS`: pictures of the HYDROS app for the device key step. They are small
-  PNG files in the package (static/guide-app-*.png), served from fixed
-  addresses under /guide/ like the logo: no sign-in, no cookies, nothing read
-  from the request, and never a file name taken from the address. Each was
-  cut from a screenshot of the app so that it shows only the app's own labels.
-  This is a public repo: a picture must never show a device or collective
-  name, a serial number, a reading, a key or its name, or an account. Look at
-  every pixel of a new one before it is committed.
-- Sketches (`_sketch`) drawn by the page itself, with no image file: what to
-  type in an assistant, and a first question. A sketch is plain text in a
-  frame, never a real link, button or box, and deliberately not a copy of any
-  assistant's own screen.
+- `SHOTS`: real pictures, cut from screenshots: the HYDROS app for the device
+  key step (static/guide-app-*.png) and, where the owner captured them, an
+  assistant's own screens for the Connect step (static/guide-<slug>-*.png).
+  They are small PNG files in the package, served from fixed addresses under
+  /guide/ like the logo: no sign-in, no cookies, nothing read from the
+  request, and never a file name taken from the address. Each shows only the
+  app's or the assistant's own labels. This is a public repo: a picture must
+  never show a device or collective name, a serial number, a reading, a key
+  or its name, an account, a person's name or picture, a chat or notebook
+  title, or the connectors someone has added. Look at every pixel of a new
+  one before it is committed. An assistant's screen is cut, never redrawn or
+  marked up, and only where its maker's brand rules allow screenshots.
+- Sketches (`_sketch`) drawn by the page itself, with no image file: a step
+  of an assistant's wizard that has no real picture yet, and a first
+  question. A sketch is plain text in a frame, never a real link, button or
+  box, and never made to look like an assistant's own screen.
 - `PICKS` and `OTHERS`: the Connect step lets a person pick their assistant
-  (five tiles and "something else") and shows that one's own steps, with a
-  sketch of its menus. Each is tied to that assistant's entry in
-  `clients.KNOWN`, the list of assistants the sign-in accepts, so the wizard
-  never sends someone to an assistant the server would refuse (a test
-  checks). The page says "your assistant" and names one only there. No link
+  (five tiles and "something else") and shows that one's own steps, each with
+  its real picture (`Step.shot`) or a sketch of its menus. Each is tied to
+  that assistant's entry in `clients.KNOWN`, the list of assistants the
+  sign-in accepts, so the wizard never sends someone to an assistant the
+  server would refuse (a test checks). The page says "your assistant" and names one only there. No link
   to another site: the way there is in words.
 - `changes_section`: reading versus changing, the part most likely to change.
   It must match what the app page and the write tools do today.
@@ -54,7 +58,7 @@ QUOTED = {
 }
 
 class Shot(NamedTuple):
-    """One picture of the HYDROS app: its file in static/, its size, and its words."""
+    """One real picture: its file in static/, its size, and its words."""
 
     file: str
     width: int
@@ -66,9 +70,10 @@ class Shot(NamedTuple):
         return f"{GUIDE_PATH}/{self.file.removeprefix('guide-')}"
 
 
-# The pictures in the device key step, in the order the app shows the screens.
-# The last two show this project's own provider name, so `key_screens` leaves
-# them out when PROVIDER_NAME names another one.
+# The pictures in the device key step, in the order the app shows the screens,
+# then the assistants' own screens. The last two of the app's show this
+# project's own provider name, so `key_screens` leaves them out when
+# PROVIDER_NAME names another one.
 SHOTS = {
     "menu": Shot(
         "guide-app-menu.png", 762, 390,
@@ -88,12 +93,27 @@ SHOTS = {
         "guide-app-issue-key.png", 762, 740,
         "The Issue Device Key screen: the provider HYDROS MCP at the top, then Key Name, then "
         "Permissions showing Read and write, which is outlined, then the Issue Key button."),
+    # Gemini's own screens for its Connect wizard, cut from screenshots of
+    # gemini.google.com (Dec 2026) and otherwise left as they were. The form
+    # is cut just inside its rounded corners, because the dimmed page behind
+    # them showed the connectors the account had added.
+    "gemini-menu": Shot(
+        "guide-gemini-menu.png", 535, 308,
+        "Gemini's sidebar with More open. Customize is the first entry in its menu."),
+    "gemini-connectors": Shot(
+        "guide-gemini-connectors.png", 730, 201,
+        "Gemini's Customize page on its Connectors tab. The Custom button, with a plus sign, "
+        "is at the top right."),
+    "gemini-form": Shot(
+        "guide-gemini-form.png", 490, 395,
+        "Gemini's Connect to an MCP server form: a box for the MCP Server URL, then Cancel "
+        "and Next."),
 }
 SHOT_WIDTH = 360  # shown this wide (CSS pixels) or narrower; the files are about twice that
 
 
 def shot(key: str, step: str) -> str:
-    """One screen of the device key wizard: its words, then the picture."""
+    """One screen of a wizard: its words, then the real picture."""
     pic = SHOTS[key]
     height = round(pic.height * SHOT_WIDTH / pic.width)
     return (
@@ -127,8 +147,12 @@ class Pic(NamedTuple):
 
 
 class Step(NamedTuple):
+    """One wizard screen: its words, its drawing, and the real picture (a key
+    of `SHOTS`) that is shown in the drawing's place when there is one."""
+
     words: str
     pic: Pic
+    shot: str = ""
 
 
 class Assistant(NamedTuple):
@@ -137,7 +161,7 @@ class Assistant(NamedTuple):
     `slug` is the fixed word in the page's address (/?step=connect&app=<slug>);
     `known` its entry in clients.KNOWN; `steps` its wizard, one screen each, with
     `{connector}` standing for this server's address; `note` who can use it;
-    `help` the maker's own help page, which has their screenshots."""
+    `help` the maker's own help page."""
 
     slug: str
     known: str
@@ -158,8 +182,9 @@ def _signin(name: str) -> Step:
 _CHAT = Step("In a chat, type <b>@</b> and pick Hydros.", Pic("chat"))
 
 # The five a person can add for themselves, from each maker's help page
-# (checked Dec 2026). Grok is left to "something else": only a Grok Business
-# admin can add a custom connector there.
+# (checked Dec 2026); Gemini's first three steps are from its real screens,
+# which had moved on from its help page. Grok is left to "something else":
+# only a Grok Business admin can add a custom connector there.
 PICKS: tuple[Assistant, ...] = (
     Assistant("claude", "Claude", "Claude", (
         Step("On claude.ai or the desktop app, open <b>Customize</b>, then <b>Connectors</b>.",
@@ -190,11 +215,12 @@ PICKS: tuple[Assistant, ...] = (
     ), "Set it up on the web. Your workspace's rules may turn it off.",
         "https://developers.openai.com/api/docs/guides/developer-mode"),
     Assistant("gemini", "Gemini", "Gemini", (
-        Step("On gemini.google.com, open <b>Settings</b>, then <b>Connected Apps</b>. Not there? "
-             "Open <b>Personal Intelligence</b> first.", Pic("menu", ("Settings", "Connected Apps"))),
-        Step("Press <b>Add a custom app</b>.", Pic("press", press="Add a custom app")),
-        Step("Paste the address and press <b>Next</b>.",
-             Pic("form", fields=(("Server address", ADDRESS),), press="Next")),
+        Step("On gemini.google.com, open <b>More</b>, then <b>Customize</b>.",
+             Pic("menu", ("More", "Customize")), "gemini-menu"),
+        Step("Open the <b>Connectors</b> tab and press <b>+ Custom</b>.",
+             Pic("menu", ("Connectors", "+ Custom")), "gemini-connectors"),
+        Step("Paste the address as the <b>MCP Server URL</b> and press <b>Next</b>.",
+             Pic("form", fields=(("MCP Server URL", ADDRESS),), press="Next"), "gemini-form"),
         _signin("Gemini"),
         _CHAT,
     ), "Only for personal Google accounts, 18 or over, in the US, with Gemini's history on. "
@@ -254,7 +280,7 @@ def others_table() -> str:
 
 
 def step_sketch(name: str, pic: Pic, connector: str) -> str:
-    """One wizard screen's drawing, in plain text: never a copy of the assistant's own screen."""
+    """One wizard screen's drawing, in plain text, for a step with no real picture."""
     def mark(label: str) -> str:
         return f"<span class='press mark'>{html.escape(label)}</span>"
     if pic.kind == "menu":
@@ -310,11 +336,12 @@ def connect_picker(chosen: str, connector: str, at: int = 1) -> str:
         how = (f"<h3>In {html.escape(pick.name)}</h3>"
                f"<div class=kw><p class=kw-count>Step {at} of {last}</p>"
                f"<div class=dots aria-hidden=true>{dots}</div>"
-               f"<div class=slide><p>{step.words}</p></div>"
-               + step_sketch(pick.name, step.pic, connector)
+               + (shot(step.shot, step.words) if step.shot else
+                  f"<div class=slide><p>{step.words}</p></div>"
+                  + step_sketch(pick.name, step.pic, connector))
                + f"<div class=kw-nav>{back}{forward}</div></div>"
                + (f"<p class=note>{pick.note}</p>" if at == 1 else "")
-               + f"<p class=note>Screenshots: <a href='{pick.help}' rel=noopener>{html.escape(pick.name)}'s "
+               + f"<p class=note>More help: <a href='{pick.help}' rel=noopener>{html.escape(pick.name)}'s "
                "own help page</a>.</p>")
     elif chosen == OTHER:
         how = ("<h3>Other assistants</h3>"

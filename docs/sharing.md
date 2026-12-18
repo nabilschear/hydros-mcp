@@ -61,7 +61,9 @@ you, and CoralVue's pages leave some of this open (as of December 2026):
    the rest as steps with pictures: Ask, Approval, Device key, Connect, Done. Making a device key is a small
    Back/Next wizard with a picture of each HYDROS app screen, and Connect lets
    them pick their assistant (Claude, ChatGPT, Gemini, Perplexity, Mistral or
-   something else) and walks them through it one step at a time.
+   something else) and walks them through it one step at a time, with a real
+   picture of the assistant's screen where one has been captured (Gemini so
+   far) and a plain drawing elsewhere.
    It shows the connector URL (`/mcp`) when they get there. It names the provider to pick as **HYDROS MCP**, this project's
    own listing in the app. With your own provider key, set `PROVIDER_NAME` to
    the name your provider has in the HYDROS app, or the page sends people to
