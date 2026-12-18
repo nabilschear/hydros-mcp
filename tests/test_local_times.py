@@ -77,7 +77,7 @@ def test_the_script_rewrites_times_and_notes_the_zone_without_sending_anything()
 
 
 def test_both_pages_mark_their_times_for_the_browser_and_carry_the_one_script():
-    with TestClient(app_for(display_tz="America/Los_Angeles"), base_url=BASE) as tc:
+    with TestClient(app_for(display_tz="America/Los_Angeles", key_idle_days=30), base_url=BASE) as tc:
         sign_in(tc, FRIEND)
         tc.post("/setup/key", data={"csrf": csrf_of(tc.get("/").text), "device_key": FRIEND_DEVICE},
                 follow_redirects=False)

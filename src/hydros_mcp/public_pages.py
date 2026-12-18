@@ -158,6 +158,8 @@ def privacy_body(settings: Settings) -> str:
                  "and when you last signed in to keep it.") if days else ""
     idle_delete = (f"<li>A saved key that goes {days} days without use is deleted on its own.</li>"
                    if days else "")
+    idle_mail = (", a few days before an unused key is switched off, and when it is"
+                 if days else "")
     auto = " and ".join(settings.auto_approve_domains)
     auto_note = (
         f" If Google confirms your address is at {auto}, there is no wait: you are let in as "
@@ -236,8 +238,7 @@ def privacy_body(settings: Settings) -> str:
         f"{sent}, as its API requires.</li>"
         "<li><b>Email.</b> If the operator has turned on email, the server writes to the address "
         "you signed in with, through a Gmail account the operator runs. At most: when your "
-        "request comes in, when it's approved or turned down, a few days before an unused key "
-        "is switched off, and when it is. When your request comes in, the operator and any "
+        f"request comes in and when it's approved or turned down{idle_mail}. When your request comes in, the operator and any "
         "admins also get an email with the address you asked with."
         f"{auto_mail} Google carries the mail, and "
         "a copy stays in that account's sent mail, which the operator can read.</li>"

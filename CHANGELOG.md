@@ -3,6 +3,18 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.7 (December 2026)
+
+- The Connect step leads with the screens: pick Claude, ChatGPT or Gemini and
+  the first screen is there, with Back and Next, nothing to expand. The same
+  steps in three short lines and the maker's help page follow. Perplexity
+  and Mistral moved under **Something else**.
+- Saved device keys are kept until deleted. Switching off keys that go unused
+  is now off unless the owner sets `KEY_IDLE_DAYS` (it used to default to 30
+  days): CoralVue counts only keys that make a request in a quarter, so a
+  saved key nobody uses isn't counted either way. The "Stays on until" line
+  is gone from the app page with it.
+
 ## 0.3.6 (December 2026)
 
 - The home page is shorter and reordered: "Manage your reef tank with AI",

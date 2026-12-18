@@ -1,11 +1,14 @@
 """Switching off device keys that nobody uses.
 
-A saved device key that goes KEY_IDLE_DAYS (default 30) without being used is
-deleted from the server. The person stays on the allow-list: they can save a
-key again on the app page any time. CoralVue bills a provider by the device
-keys that make a request in a quarter, so a key nobody uses is better gone.
+Off unless the owner sets KEY_IDLE_DAYS (default 0, keys are kept until
+deleted). With it set, a saved device key that goes that many days without
+being used is deleted from the server. The person stays on the allow-list:
+they can save a key again on the app page any time. It doesn't lower what
+CoralVue counts (only keys that make a request in a quarter count, so an
+unused key never does); it keeps fewer stored keys and frees places under
+MAX_DEVICE_KEYS.
 
-What counts as use, each of which starts the 30 days again:
+What counts as use, each of which starts the days again:
 
 * a tool call with the key (the usage record's last use for that key),
 * saving the key on the app page,

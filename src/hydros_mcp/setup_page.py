@@ -242,7 +242,6 @@ STYLE = (
     ".picker a.has-logo[aria-current]{background:var(--card)}"
     ".how{border-top:1px solid var(--line);margin-top:1rem;padding-top:.25rem}"
     ".short{padding-left:1.4rem;margin:.75rem 0}.short li{margin:.5rem 0}"
-    ".screens summary{font-size:.9rem}.screens .kw{margin-top:.6rem}"
     ".sketch .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;margin-bottom:.7rem}"
     ".sketch .crumbs span{display:inline-block}.sketch .crumb{background:#eef3f8;border-radius:1rem;"
     "padding:.2rem .6rem;font-weight:600;font-size:.85rem}.sketch .arrow{color:#777}"

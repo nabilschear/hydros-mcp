@@ -60,7 +60,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `WRITE_LIMIT_PER_MINUTE` | `6` | The most changes one person can send in a minute (clearing an override is never limited); `0` for no limit |
 | `WRITE_LIMIT_PER_HOUR` | `30` | The same, per hour |
 | `MAX_DEVICE_KEYS` | `20` | The most device keys the server holds, one per person; `0` for no cap |
-| `KEY_IDLE_DAYS` | `30` | A saved device key that goes this many days without use is deleted, with a warning email 5 days before when mail is on; `0` keeps keys until deleted ([Sharing](sharing.md#keys-that-go-unused)) |
+| `KEY_IDLE_DAYS` | `0` | `0` keeps saved device keys until someone deletes them. Set a number of days (for example `30`) and a saved key that goes that long without use is deleted, with a warning email 5 days before when mail is on ([Sharing](sharing.md#keys-that-go-unused)) |
 | `BASE_URL` | | The public https URL, used for sign-in redirects and for every address the server shows (the app page's included). Moving to another domain means changing this and the redirect URIs on the Google OAuth client |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
