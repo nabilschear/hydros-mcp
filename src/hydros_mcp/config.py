@@ -187,6 +187,12 @@ class Settings:
     # the repo. Anything that isn't one plain address is ignored.
     contact_email: str = ""
 
+    # The name of the person who runs this copy of the server, shown on the
+    # privacy and security pages ("This server is run by ..."). Unset, the
+    # pages say "an individual". Anything that isn't one short plain name is
+    # ignored. Set it on the service, never in the repo.
+    operator_name: str = ""
+
     # Email to people who ask for access (request received, approved, declined),
     # sent through Gmail. Off unless both are set: MAIL_FROM is the sending Gmail
     # address and MAIL_APP_PASSWORD a Google app password for it (a secret: keep
@@ -200,7 +206,7 @@ class Settings:
     # assistants in clients.py: the return address (OAuth redirect URI) of an
     # assistant that list doesn't have yet. Each must be a full https address;
     # anything looser stops the server. Whoever controls an address here can
-    # receive a person's sign-in, so add only an assistant's own documented one.
+    # receive a person's sign-in, so add only an AI assistant's own documented one.
     extra_redirect_uris: list[str] = field(default_factory=list)
 
     # Mail domains whose people are approved automatically when they ask for
@@ -245,6 +251,7 @@ class Settings:
             # Unset means this project's own listing; set but empty means "don't name one".
             provider_name=os.environ.get("PROVIDER_NAME", DEFAULT_PROVIDER_NAME).strip(),
             contact_email=_env("CONTACT_EMAIL", "") or "",
+            operator_name=_env("OPERATOR_NAME", "") or "",
             mail_from=_env("MAIL_FROM", "") or "",
             mail_app_password=_env("MAIL_APP_PASSWORD"),
             mail_from_name=_env("MAIL_FROM_NAME", "Hydros MCP") or "Hydros MCP",

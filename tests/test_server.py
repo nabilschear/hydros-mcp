@@ -337,7 +337,7 @@ async def test_a_good_answer_is_not_marked_as_an_error():
 
 
 async def test_times_with_no_offset_are_read_in_the_display_zone():
-    """A time the assistant gives with no offset means the same as the times the
+    """A time the AI assistant gives with no offset means the same as the times the
     tools return, which are in DISPLAY_TZ."""
     from hydros_mcp.server import _parse_iso
     from zoneinfo import ZoneInfo

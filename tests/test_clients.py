@@ -1,4 +1,4 @@
-"""Which assistants may finish a sign-in: the return addresses the server accepts.
+"""Which AI assistants may finish a sign-in: the return addresses the server accepts.
 
 The list in clients.py is what stands between a person's sign-in and a
 stranger's site, so these tests pin both sides: every known assistant gets
@@ -19,7 +19,7 @@ from hydros_mcp.server import create_server
 from test_multiuser import BASE, net, settings
 from test_server import PROVIDER
 
-# What each assistant sends as its return address when it signs someone in:
+# What each AI assistant sends as its return address when it signs someone in:
 # every address of its registration, as its maker documents them or as people
 # who connected servers to it report. The ids in the paths are made up.
 SENDS = {
@@ -92,7 +92,7 @@ def test_every_known_assistant_gets_through_with_the_addresses_it_sends():
     for name, addresses in SENDS.items():
         for address in addresses:
             assert allowed(address), (name, address)
-    # Every assistant on the list is covered here, so a new one comes with its example.
+    # Every AI assistant on the list is covered here, so a new one comes with its example.
     assert set(clients.KNOWN) <= set(SENDS)
 
 
@@ -125,7 +125,7 @@ def app_for(**over):
 
 def register(tc: TestClient, addresses: list[str]):
     return tc.post("/register", json={
-        "client_name": "An assistant", "redirect_uris": addresses,
+        "client_name": "An AI assistant", "redirect_uris": addresses,
         "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
         "token_endpoint_auth_method": "none",
     })

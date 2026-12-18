@@ -15,7 +15,8 @@ SERVER_SECRET (the same way device keys are):
   and never the key, because CoralVue bills a provider by the number of
   device keys that make a request in a quarter.
 * the requests for access made on the request page (/request): the addresses
-  waiting for an answer, each with an optional short note and the time, the
+  waiting for an answer, each with the time (a record saved by an older
+  version may still hold a short note, which nothing reads or shows), the
   addresses that were turned down, and whether the page is taking requests.
   Nothing here lets anyone in: only an admin's press on the admin page moves
   an address from this record onto the allow-list. The one exception is an
@@ -33,7 +34,6 @@ import asyncio
 import hashlib
 import re
 import time
-import unicodedata
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -519,20 +519,8 @@ MAX_PENDING = 25          # requests waiting for an answer at one time
 MAX_DECLINED = 100        # turned-down addresses remembered; past this the oldest go
 PENDING_DAYS = 30         # a request nobody answered is dropped after this long
 DECLINED_DAYS = 90        # a turned-down address may ask again after this long
-MAX_NOTE = 200            # characters of the optional note
 NEW_PER_HOUR = 10         # new requests taken in an hour, from everyone together
 _DAY = 86400
-
-
-def clean_note(raw: str | None) -> str:
-    """The optional note as one short line of plain characters.
-
-    Control and formatting characters (line breaks, and the invisible ones
-    that can reorder or hide text) become spaces, runs of spaces become one,
-    and the rest is cut at MAX_NOTE. It is still a stranger's text: escape it
-    wherever it is shown, and never log it."""
-    text = "".join(" " if unicodedata.category(c)[0] in "CZ" else c for c in raw or "")
-    return " ".join(text.split())[:MAX_NOTE]
 
 
 class AccessRequests:
@@ -594,7 +582,7 @@ class AccessRequests:
             await self._save(data)
 
     async def pending(self) -> list[dict[str, Any]]:
-        """Waiting requests, oldest first: each has `email`, `note` and `at`."""
+        """Waiting requests, oldest first: each has `email` and `at`."""
         async with self._lock:
             return (await self._load())["pending"]
 
@@ -613,7 +601,7 @@ class AccessRequests:
             return "declined"
         return None
 
-    async def ask(self, raw_email: str, note: str | None = None) -> str:
+    async def ask(self, raw_email: str) -> str:
         """File a request for a Google-verified address. Returns what happened:
 
         "sent" (new, now waiting), "waiting" (already asked), "declined",
@@ -638,7 +626,7 @@ class AccessRequests:
             if self._per_hour and len(self._recent) >= self._per_hour:
                 return "busy"
             self._recent.append(now)
-            data["pending"].append({"email": email, "note": clean_note(note), "at": int(now)})
+            data["pending"].append({"email": email, "at": int(now)})
             await self._save(data)
         return "sent"
 

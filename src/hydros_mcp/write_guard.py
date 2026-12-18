@@ -1,6 +1,6 @@
 """A ceiling on how many changes one person can send in a short time.
 
-The write tools act on equipment that keeps animals alive, and an assistant
+The write tools act on equipment that keeps animals alive, and an AI assistant
 that gets stuck in a loop could switch an output on and off far faster than
 any person would. This keeps a small count per person, in memory, and refuses
 a change once the count for the last minute or the last hour is used up.

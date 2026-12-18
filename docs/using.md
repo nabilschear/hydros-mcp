@@ -10,9 +10,8 @@ The server's own page walks you through the same steps, with pictures.
 ## 1. Ask to join
 
 Open the server's page and press **Sign in with Google**. If you're new, that
-asks the owner to add you, and you can add a short note for them. Google shares
-only your email address. Each server is run by one person, who lets people in
-one at a time.
+asks the person who runs the server to add you. Google shares only your email
+address.
 
 ## 2. Wait for approval
 
@@ -25,8 +24,8 @@ In the HYDROS app, open the menu at the top right, tap **Device Properties**,
 then **Manage Device Keys**, then **+** and **Issue Device Key**. Pick the
 provider **HYDROS MCP**, give the key a name and choose:
 
-- **Read only**: your assistant can look but never change anything.
-- **Read & write**: your assistant can also override an output, clear an
+- **Read only**: your AI assistant can look but never change anything.
+- **Read & write**: your AI assistant can also override an output, clear an
   override, send an output's command or switch the mode, only when you ask
   ([what that means](changing-things.md)).
 
@@ -34,10 +33,10 @@ Copy the key, paste it on the server's page and press **Save key**. The key is s
 encrypted and never shown again. A key that goes 30 days without use is
 switched off; signing in to the page keeps it on.
 
-## 4. Connect your assistant
+## 4. Connect your AI assistant
 
 In Claude, add Hydros MCP from the connector directory, or add the server's
-address (it ends in `/mcp`) as a custom connector. Other assistants that take
+address (it ends in `/mcp`) as a custom connector. Other AI assistants that take
 remote MCP connectors work the same way. Sign in with the same Google account.
 The server's page has three short steps for Claude, ChatGPT, Gemini,
 Perplexity and Mistral, with each screen if you want it: pick yours on the
@@ -48,7 +47,7 @@ so. Connect again once you're approved.
 
 ## 5. Done
 
-Ask your assistant things like:
+Ask your AI assistant things like:
 
 - "Make a chart of my temperature and pH over the last week."
 - "Build me a one-page dashboard of my tank right now."
@@ -61,15 +60,15 @@ Every tool is listed in [Reference](reference.md#tools).
 
 ## If something isn't working
 
-- **Your assistant says no device key is saved:** you signed in to the
+- **Your AI assistant says no device key is saved:** you signed in to the
   connector with a different Google account. Remove the connector and add it
   again, signing in with the account you used on the server's page.
-- **Your assistant says HYDROS didn't accept your device key:** the key was
+- **Your AI assistant says HYDROS didn't accept your device key:** the key was
   revoked or deleted in the HYDROS app, or it switched off after 30 days
   without use. Make a new key and save it on the server's page.
-- **Your assistant says your key is read only:** you asked for a change with a
+- **Your AI assistant says your key is read only:** you asked for a change with a
   **Read only** key. Make a **Read & write** key if you want to allow changes.
-- **Your assistant can't connect, or keeps asking you to sign in:** check the
+- **Your AI assistant can't connect, or keeps asking you to sign in:** check the
   connector address, then remove the connector and add it again.
 - **Times look off:** give a time with its zone, like "since 8 AM Pacific".
 
@@ -77,7 +76,7 @@ Every tool is listed in [Reference](reference.md#tools).
 
 On the server's page, press **Leave this server**. That deletes your device
 key and your place on the list. Also revoke the key in the HYDROS app and
-remove the connector in your assistant. To keep your account but stop for now,
+remove the connector in your AI assistant. To keep your account but stop for now,
 press **Delete my key** instead. The server's privacy page (`/privacy`) says
 what is kept and for how long.
 

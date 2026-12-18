@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from urllib.parse import parse_qs, urlparse
 
 import httpx2 as httpx
@@ -14,8 +15,8 @@ from key_value.aio.stores.memory import MemoryStore
 from starlette.testclient import TestClient
 
 from hydros_mcp import request_page
-from hydros_mcp.access import (DECLINED_DAYS, MAX_DECLINED, MAX_NOTE, MAX_PENDING, NEW_PER_HOUR, PENDING_DAYS,
-                               AccessRequests, clean_note)
+from hydros_mcp.access import (DECLINED_DAYS, MAX_DECLINED, MAX_PENDING, NEW_PER_HOUR, PENDING_DAYS,
+                               AccessRequests)
 from hydros_mcp.auth import build_admin_storage
 from hydros_mcp.config import Settings
 from hydros_mcp.server import create_server
@@ -63,6 +64,8 @@ def ask(tc: TestClient, email: str, note: str = "", **claims) -> str:
 
     Returns the outcome code the page shows ("sent", "closed", "failed"...), or, when the
     page shows none, where the signed-in person now stands: "waiting", "declined" or "in".
+    The form has only the button; `note` is text a stranger might post with it anyway,
+    which the server must drop.
     """
     start = tc.post("/request/login", data={"note": note}, follow_redirects=False)
     assert start.status_code == 303
@@ -70,7 +73,8 @@ def ask(tc: TestClient, email: str, note: str = "", **claims) -> str:
     q = parse_qs(urlparse(start.headers["location"]).query)
     assert q["redirect_uri"] == [f"{BASE}/setup/callback"]  # no extra redirect URI needed
     assert q["scope"] == ["openid email"] and q["prompt"] == ["select_account"]
-    assert note not in start.headers["location"] or not note  # the note never goes to Google
+    assert note not in start.headers["location"] or not note  # posted text never goes to Google
+    assert note not in start.headers.get("set-cookie", "") or not note
     _n["n"] += 1
     code = f"request-code-{_n['n']}"
     google_codes[code] = fake_id_token(email, **claims)
@@ -117,8 +121,10 @@ def test_the_ask_button_is_on_the_public_app_page():
         home = tc.get("/")
     assert home.status_code == 200 and "set-cookie" not in home.headers
     assert home.headers["cache-control"] == "no-store"
-    assert "<form method=post action='/request/login' class=go>" in home.text
-    assert f"maxlength={MAX_NOTE}" in home.text
+    assert "<form method=post action='/request/login' class=start>" in home.text
+    # Only the button: nothing to type, and no line under it.
+    form = home.text.split("action='/request/login'")[1].split("</section>")[0]
+    assert "<input" not in form and "name=note" not in home.text and "New here?" not in home.text
     assert "href='/privacy'" in home.text and "<script" not in home.text
     for secret in (OWNER, FRIEND, PROVIDER, DEVICE, "test-secret"):
         assert secret not in home.text
@@ -172,16 +178,16 @@ def test_ask_then_approve_lets_the_person_in(google_says):
     with TestClient(app, base_url=BASE) as tc:
         page = admin_page(tc)
         part = waiting_part(page)
-        assert "1 waiting" in part and STRANGER in part and "Dana from the reef club" in part
-        assert "a second note" not in part and part.count("<tr><td data-label=") == 1
+        assert "1 waiting" in part and STRANGER in part and "Dana from the reef club" not in part
+        assert "<th>Note</th>" not in part and part.count("<tr><td data-label=") == 1
         r = tc.post("/admin/requests/approve", data={"csrf": csrf_of(page), "email": STRANGER},
                     follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/admin?msg=approved"
         page = tc.get("/admin?msg=approved").text
         assert "No requests are waiting." in waiting_part(page)
         assert "Approved. They can set up now" in page
-        # They are on the People list now, and the note is gone.
-        assert STRANGER in page.split("<h2>People</h2>")[1] and "Dana from the reef club" not in page
+        # They are on the People list now.
+        assert STRANGER in page.split("<h2>People</h2>")[1]
     assert allowed(mcp, STRANGER)
 
     with TestClient(app, base_url=BASE) as tc:
@@ -214,7 +220,7 @@ def test_decline_blocks_asking_again_until_forgotten(google_says):
         page = tc.get("/admin").text
         assert "No requests are waiting." in page and "<h3>Turned down</h3>" in page
         turned_down = page.split("<h3>Turned down</h3>")[1].split("<h2>People</h2>")[0]
-        assert STRANGER in turned_down and "hello" not in page  # the note isn't kept
+        assert STRANGER in turned_down and "hello" not in page
         # A second decline or an approve of a request that isn't waiting does nothing.
         for path in ("/admin/requests/decline", "/admin/requests/approve"):
             r = tc.post(path, data={"csrf": token, "email": STRANGER}, follow_redirects=False)
@@ -345,26 +351,26 @@ def test_only_an_address_google_verified_can_ask():
         assert "No requests are waiting." in waiting_part(admin_page(tc))
 
 
-def test_the_note_is_shown_as_plain_words_only():
+def test_text_posted_with_the_form_is_dropped():
     _, app = build()
-    nasty = "<script>alert(1)</script> <a href='https://evil.example.com'>click</a>\r\n\x00‮line two"
+    nasty = "<script>alert(1)</script> <a href='https://evil.example.com'>click</a>\r\n\x00line two"
     with TestClient(app, base_url=BASE) as tc:
         assert ask(tc, STRANGER, nasty) == "sent"
         assert ask(tc, OTHER, "x" * 3000) == "sent"
         part = waiting_part(admin_page(tc))
-    assert "<script>" not in part and "<a href='https://evil" not in part
-    assert "&lt;script&gt;alert(1)&lt;/script&gt; &lt;a href=&#x27;https://evil.example.com&#x27;&gt;click&lt;/a&gt; line two" in part
-    assert "‮" not in part and "\x00" not in part
-    assert "x" * MAX_NOTE in part and "x" * (MAX_NOTE + 1) not in part
+    assert STRANGER in part and OTHER in part
+    assert "script" not in part and "evil" not in part and "line two" not in part and "xxxx" not in part
 
 
-def test_clean_note():
-    assert clean_note(None) == "" and clean_note("   ") == ""
-    assert clean_note("  hello \n\t there​‮!  ") == "hello there !"
-    assert len(clean_note("é" * 1000)) == MAX_NOTE
-    # A note of characters that take a lot of room still fits the sign-in cookie.
-    assert len(request_page._fits(clean_note("\U0001f420" * 1000))) <= MAX_NOTE
-    assert len(request_page._fits("\U0001f420" * 200).encode("unicode_escape")) < 1300
+async def test_a_note_stored_before_is_left_alone_and_not_shown():
+    # Requests filed while the form had a note box may still hold one. It stays in the
+    # record until the request is answered or ages out; no page shows it any more.
+    requests = AccessRequests(None)
+    requests._memory = {"open": True, "declined": [],
+                        "pending": [{"email": "old@example.com", "note": "from before", "at": int(time.time())}]}
+    assert await requests.ask("new@example.com") == "sent"
+    waiting = await requests.pending()
+    assert waiting[0]["note"] == "from before" and "note" not in waiting[1]
 
 
 def test_a_post_from_another_site_or_an_oversized_one_starts_nothing():
@@ -379,7 +385,7 @@ def test_a_post_from_another_site_or_an_oversized_one_starts_nothing():
         assert tc.get("/request/login", follow_redirects=False).status_code in (404, 405)
 
 
-def test_a_new_request_is_logged_without_the_address_or_the_note(caplog):
+def test_a_new_request_is_logged_without_the_address(caplog):
     _, app = build()
     with caplog.at_level(logging.INFO):
         with TestClient(app, base_url=BASE) as tc:
@@ -428,7 +434,7 @@ async def test_requests_age_out_of_storage():
     base = MemoryStore()
     st = Settings(provider_key=None, device_key=None, storage="memory", server_secret="s" * 48)
     requests = AccessRequests(build_admin_storage(st, base), clock=clock)
-    assert await requests.ask("old@example.com", "note") == "sent"
+    assert await requests.ask("old@example.com") == "sent"
     assert await requests.ask("no@example.com") == "sent"
     assert await requests.decline("no@example.com")
     clock.now += (PENDING_DAYS - 1) * DAY
@@ -459,17 +465,17 @@ async def test_requests_are_stored_encrypted_and_never_expire():
     base = MemoryStore()
     st = Settings(provider_key=None, device_key=None, storage="memory", server_secret="s" * 48)
     requests = AccessRequests(build_admin_storage(st, base))
-    assert await requests.ask("Someone@Example.com", "a private note") == "sent"
+    assert await requests.ask("Someone@Example.com") == "sent"
     assert [r["email"] for r in await requests.pending()] == ["someone@example.com"]
     raw, ttl = await base.ttl(key="requests", collection="hydros_admin")
     assert raw is not None and ttl is None  # kept until answered: no Firestore expiry on it
-    assert "someone@example.com" not in repr(raw) and "a private note" not in repr(raw)
+    assert "someone@example.com" not in repr(raw)
 
 
 async def test_requests_survive_a_change_of_server_secret():
     base = MemoryStore()
     old = Settings(provider_key=None, device_key=None, storage="memory", server_secret="o" * 48)
-    assert await AccessRequests(build_admin_storage(old, base)).ask("someone@example.com", "hi") == "sent"
+    assert await AccessRequests(build_admin_storage(old, base)).ask("someone@example.com") == "sent"
     changing = Settings(provider_key=None, device_key=None, storage="memory", server_secret="n" * 48,
                         server_secret_previous="o" * 48)
     moved = AccessRequests(build_admin_storage(changing, base))
@@ -480,11 +486,11 @@ async def test_requests_survive_a_change_of_server_secret():
         "someone@example.com"]
 
 
-# ------------------------------------------------- an assistant's sign-in before approval
+# ------------------------------------------------- an AI assistant's sign-in before approval
 
 def assistant_sign_in(monkeypatch, email: str, verified=True):
-    """Google answers an assistant's sign-in as `email`: FastMCP files a code with the
-    Google tokens and sends the assistant back with it. Returns the page the person sees,
+    """Google answers an AI assistant's sign-in as `email`: FastMCP files a code with the
+    Google tokens and sends the AI assistant back with it. Returns the page the person sees,
     the code, and whether the code is still waiting to be exchanged."""
     from fastmcp.server.auth.oauth_proxy.models import ClientCode
     from starlette.responses import RedirectResponse
@@ -519,7 +525,7 @@ def test_assistant_sign_in_before_approval_shows_a_page_not_a_loop(monkeypatch):
     assert "Not approved yet" in page.text and STRANGER in page.text
     assert f"href='{BASE}/'" in page.text  # the app page, where signing in asks for access
     assert code not in page.text and "location" not in page.headers
-    assert not kept  # the assistant gets no code to try again with
+    assert not kept  # the AI assistant gets no code to try again with
 
 
 def test_assistant_sign_in_on_the_list_goes_back_to_the_assistant(monkeypatch):

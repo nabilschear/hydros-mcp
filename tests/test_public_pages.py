@@ -33,20 +33,21 @@ def test_home_and_privacy_are_public_with_security_headers():
 def test_home_page_links_privacy_setup_and_source():
     with TestClient(app_for(), base_url=BASE) as tc:
         page = tc.get("/").text
-    assert "Read only" in page and "Sign in with Google" in page
-    assert "href='/privacy'" in page
+    assert "Optional control" in page and "Sign in with Google" in page
+    assert "href='/privacy'>Privacy</a>" in page and "href='/security'>Security</a>" in page
     assert f"href='{DEFAULT_SOURCE_URL}'" in page
 
 
 def test_pages_say_what_the_server_can_change():
     with TestClient(app_for(), base_url=BASE) as tc:
         home, privacy = tc.get("/").text, tc.get("/privacy").text
-    assert "write-access key" in home and "override an output" in home
+    assert "With a write key" in home and "turn outputs on or off and switch modes" in home
     assert "What the server reads and changes" in privacy and "switch the operating mode" in privacy
     assert "never makes a change on its own" in privacy
     with TestClient(app_for(write_tools=False), base_url=BASE) as tc:
         home, privacy = tc.get("/").text, tc.get("/privacy").text
-    assert "It can't change outputs, modes or settings" in home and "write-access" not in home
+    assert "<b>Read only</b>" in home and "It can't change outputs, modes or settings" in home
+    assert "write key" not in home and "Optional control" not in home
     assert "The server never changes anything on your controller." in privacy
     assert "write access" not in privacy
 
@@ -187,10 +188,11 @@ def test_contact_address_shows_only_when_set_and_only_a_plain_address():
     with TestClient(app_for(), base_url=BASE) as tc:
         for path in paths:
             assert "mailto:" not in tc.get(path).text, path
-    link = "<a href='mailto:reef-help@example.org'>reef-help@example.org</a>"
+    # The foot of every page links it as Contact; the privacy policy also spells it out.
     with TestClient(app_for(contact_email=" reef-help@example.org "), base_url=BASE) as tc:
         for path in paths:
-            assert link in tc.get(path).text, path
+            assert "<a href='mailto:reef-help@example.org'>Contact</a>" in tc.get(path).text, path
+        assert "<a href='mailto:reef-help@example.org'>reef-help@example.org</a>" in tc.get("/privacy").text
     # Anything that isn't one plain address is left out, so it can't put markup on a page.
     for bad in ("not an address", "a@b", "x@example.org, y@example.org", "x@example.org'><b>",
                 "<script>@example.org", "x" * 300 + "@example.org"):
@@ -212,13 +214,13 @@ def test_pages_speak_of_your_assistant_and_say_who_gets_the_answers():
         with TestClient(app_for(**over), base_url=BASE) as tc:
             home, privacy = tc.get("/").text, tc.get("/privacy").text
         assert "Claude, ChatGPT, Gemini and others can read your HYDROS controller" in home
-        assert "your AI assistant" in home and "your assistant" in privacy
+        assert "your AI assistant" in home and "your AI assistant" in privacy
         # Whichever assistant someone connects, its maker receives what the server answers.
-        assert "<b>The company behind your assistant</b>" in privacy
+        assert "<b>The company behind your AI assistant</b>" in privacy
         for maker in ("Anthropic for Claude", "OpenAI for ChatGPT", "Google for Gemini"):
             assert maker in privacy, maker
         assert "under the terms of your own account with it" in privacy
-        assert "Sign-in records for your assistant" in privacy
+        assert "Sign-in records for your AI assistant" in privacy
 
 
 def test_security_page_is_public_and_linked_from_every_page():
@@ -248,8 +250,9 @@ def test_home_page_says_how_it_is_kept_safe():
     with TestClient(app_for(), base_url=BASE) as tc:
         home = tc.get("/").text
     card = home.split("<h2>Safe and private</h2>")[1].split("</section>")[0]
-    assert "stored encrypted" in card and "Only your own tank" in card
-    assert "href='/security'" in card and "href='/privacy'" in card
+    assert "Stored encrypted" in card and "Only your own tank" in card
+    # One link, to the security page; the privacy policy is in the footer.
+    assert "<a href='/security'>Learn more on the security page</a>" in card and "href='/privacy'" not in card
 
 
 def test_the_only_script_is_the_sites_own_copy_buttons():
@@ -298,3 +301,59 @@ def test_privacy_page_opens_with_a_short_summary_and_says_how_to_leave():
     summary = page.split("<div class=summary>")[1].split("</div>")[0]
     assert "aren't saved" in summary and "encrypted" in summary
     assert "Leave this server" in page
+
+
+def test_pages_say_who_made_the_project_and_who_runs_this_server():
+    # The author is always named; who runs a server comes from OPERATOR_NAME, and only a plain name.
+    said = {
+        "": "made by Nabil Schear. This server is run by an individual (the",
+        "Nabil Schear": "made and run by Nabil Schear, an individual (the",
+        "  Sam   Reef ": "made by Nabil Schear. This server is run by Sam Reef, an individual (the",
+        "<b>Sam</b>": "This server is run by an individual (the",
+        "S" * 61: "This server is run by an individual (the",
+    }
+    for name, words in said.items():
+        with TestClient(app_for(operator_name=name), base_url=BASE) as tc:
+            for path in ("/privacy", "/security"):
+                page = tc.get(path).text
+                assert "a free, open source project for the HYDROS community" in page, (name, path)
+                assert words in page, (name, path)
+                assert "<b>Sam</b>" not in page and "few friends" not in page and "a few people" not in page
+
+
+def test_operator_name_comes_from_the_environment(monkeypatch):
+    for key, value in (("HYDROS_PROVIDER_KEY", PROVIDER), ("OPERATOR_NAME", "Sam Reef")):
+        monkeypatch.setenv(key, value)
+    assert Settings.from_env().operator_name == "Sam Reef"
+    monkeypatch.delenv("OPERATOR_NAME")
+    assert Settings.from_env().operator_name == ""
+
+
+def test_security_page_opens_with_a_summary_and_one_picture_with_details_folded():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        page = tc.get("/security").text
+    summary = page.split("<div class=summary><b>TL;DR</b>")[1].split("</div>")[0]
+    assert "Kept, encrypted" in summary and "Never kept" in summary and summary.count("<li>") <= 4
+    # The picture: you, your AI assistant, this server, CoralVue, drawn by the page itself.
+    assert page.count("<figure class=flow ") == 1 and "<img" not in page.split("<figure")[1].split("</figure>")[0]
+    picture = page.split("<figure class=flow ")[1].split("</figure>")[0]
+    boxes = ["<b>You</b>", "<b>Your AI assistant</b>", "<b>Hydros MCP</b>", "<b>CoralVue's HYDROS API</b>"]
+    assert [picture.index(box) for box in boxes] == sorted(picture.index(box) for box in boxes)
+    assert "Kept, encrypted</span> your email address and your device key" in picture
+    assert "Not kept</span> your tank's readings" in picture and picture.count("HTTPS") == 2
+    # Summary first, then the picture, then the detail, folded until someone opens it.
+    assert (page.index("TL;DR") < page.index("The big picture") < page.index("<figure class=flow ")
+            < page.index("<details><summary>Details</summary>") < page.index("Who can get in"))
+    assert "<details open" not in page
+
+
+def test_privacy_page_lists_what_is_kept_in_one_table():
+    with TestClient(app_for(), base_url=BASE) as tc:
+        page = tc.get("/privacy").text
+    summary = page.split("<div class=summary><b>TL;DR</b>")[1].split("</div>")[0]
+    assert summary.count("<li>") == 4 and "Never sold" in summary
+    table = page.split("<table class=rows>")[1].split("</table>")[0]
+    for kept in ("email address", "request for access", "device key", "Sign-in records for your AI assistant",
+                 "Cookies"):
+        assert kept.lower() in table.lower(), kept
+    assert "UTC" not in page

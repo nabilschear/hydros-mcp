@@ -119,7 +119,7 @@ def test_asking_sends_one_received_email_to_the_verified_address(outbox, google_
     assert msg["Bcc"] is None and msg["Cc"] is None
     body = text_of(msg)
     assert f"See where it stands: {BASE}/" in body and f"{BASE}/request" not in body
-    # The note is a stranger's text and never goes into a mail.
+    # Text a stranger posts with the form never goes into a mail.
     assert "Dana" not in body and "evil" not in body
 
 
@@ -359,7 +359,7 @@ def test_a_sent_mail_has_text_html_and_the_logo(outbox):
     assert logo.get_content()[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-def test_each_admin_hears_of_a_new_request_without_the_note(outbox, google_says):
+def test_each_admin_hears_of_a_new_request(outbox, google_says):
     second = "second-admin@example.com"
     _, app = build(admin_emails=[OWNER, second])
     with TestClient(app, base_url=BASE) as tc:
@@ -372,7 +372,7 @@ def test_each_admin_hears_of_a_new_request_without_the_note(outbox, google_says)
         assert m["Cc"] is None and m["Bcc"] is None
         body = text_of(m)
         assert STRANGER in body and f"{BASE}/admin" in body
-        assert "Dana" not in body and "reef club" not in body
+        assert "Dana" not in body and "reef club" not in body and "note" not in body
 
 
 def test_admin_notice_counts_the_others_waiting():

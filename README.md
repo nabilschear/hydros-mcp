@@ -20,14 +20,14 @@ affiliated with, made by or endorsed by CoralVue
 (see [Not affiliated](#not-affiliated)).
 
 It runs on Google Cloud Run behind Google sign-in that only lets in the Google
-accounts you list, and you add it to your assistant as a custom connector. One server can also serve a few friends: each signs in with Google
+accounts you list, and you add it to your AI assistant as a custom connector. One server can also serve other reef keepers: each signs in with Google
 and saves their own device key, so each reaches only their own tank. A saved
 key that goes 30 days without use is switched off, with a warning email first
 ([Keys that go unused](docs/sharing.md#keys-that-go-unused)).
 
 - **Read-only unless you choose otherwise:** HYDROS fixes each device key as
   read or write when you create it. With a **Read only** key the API itself
-  refuses every change, whatever the code or the assistant does.
+  refuses every change, whatever the code or the AI assistant does.
 - **Official API:** it uses CoralVue's public HYDROS API
   (`api.coralvuehydros.com`). It does not use your HYDROS app password.
 - **Only Google Cloud:** hosting, sign-in, secrets and builds all run in
@@ -69,7 +69,7 @@ To run your own, follow [Setting up your own server](docs/setup.md):
    [publish the sign-in app](docs/setup.md#publish-the-sign-in-app).
 4. [Turn on auto-deploy from GitHub](docs/setup.md#4-turn-on-auto-deploy-from-github),
    so each push to `main` is tested and deployed.
-5. [Add it to your assistant](docs/setup.md#5-add-it-to-claude) (Claude or another) as a custom connector.
+5. [Add it to your AI assistant](docs/setup.md#5-add-it-to-claude) (Claude or another) as a custom connector.
 
 Or skip Cloud Run and use it only on your own computer:
 [Running locally](docs/setup.md#running-locally-optional).

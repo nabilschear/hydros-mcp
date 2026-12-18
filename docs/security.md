@@ -7,38 +7,38 @@ controller happen only with a write-access key, only when the person asks,
 and each one is checked, sent once and logged. The rest of this page has the
 detail and the one-time setup steps.
 
-- **Who can use it:** your assistant registers with the server and sends you
+- **Who can use it:** your AI assistant registers with the server and sends you
   through Google sign-in. The server accepts only verified Google accounts
   listed in the allow-list (seeded from `ALLOWED_EMAILS`, edited on the admin
-  page). Anyone else stops at Google's answer: the assistant gets no code, and
+  page). Anyone else stops at Google's answer: the AI assistant gets no code, and
   the person sees a page saying they aren't approved yet, with a link to the
   server's page. Every tool call is checked against the list as well, so a
   token held by someone removed later gets 401. The server's own page (`/`) uses its own
   Google sign-in (with PKCE) and the same allow-list. Cloud Run must allow
-  unauthenticated *network* access so the assistant's servers can reach it;
+  unauthenticated *network* access so the AI assistant's servers can reach it;
   the sign-in check happens inside the app.
-- **Which assistants can sign you in:** a sign-in ends with the server sending
-  a one-time code to the assistant's return address (its OAuth redirect URI).
+- **Which AI assistants can sign you in:** a sign-in ends with the server sending
+  a one-time code to the AI assistant's return address (its OAuth redirect URI).
   Whoever gets that code can act as you, so the server sends it only to the
   addresses in `src/hydros_mcp/clients.py`: each known assistant's own address
   (Claude, ChatGPT, Gemini, Mistral, Perplexity, Grok, Copilot Studio, Cursor,
   VS Code), your own computer for desktop and command-line tools, and anything
   you add with `EXTRA_REDIRECT_URIS`. The list is not open on purpose: with an
   open list, anyone could register a client that returns to their own site
-  and send you a sign-in link that ends there. An assistant that isn't listed
-  is refused when it registers. An assistant that names itself by a web
+  and send you a sign-in link that ends there. An AI assistant that isn't listed
+  is refused when it registers. An AI assistant that names itself by a web
   address instead of registering (a Client ID Metadata Document, which Claude
-  uses when a server offers it) is held to the same list. The page that asks you to allow the assistant
-  stays on as a second check: it names the assistant and where the code goes.
+  uses when a server offers it) is held to the same list. The page that asks you to allow the AI assistant
+  stays on as a second check: it names the AI assistant and where the code goes.
   A hosted assistant uses one return address for all its users, so the server
-  relies on the assistant to hand a sign-in back only to the account that
+  relies on the AI assistant to hand a sign-in back only to the account that
   started it. That was already true with Claude alone.
   Gemini Enterprise can't connect: it needs a fixed client secret, which this
   server doesn't give out.
 - **Why Google sign-in, not something simpler:** a static bearer token is
   simpler, but assistants' custom connectors expect OAuth, and a long-lived
   token would sit in config. Cloud Run's built-in IAM auth needs Google ID
-  tokens, which an assistant can't send. Putting Identity-Aware Proxy in front adds a load
+  tokens, which an AI assistant can't send. Putting Identity-Aware Proxy in front adds a load
   balancer, which isn't free. The built-in Google OAuth proxy costs nothing
   and uses accounts you already have.
 - **Where secrets live:** the HYDROS provider key, the OAuth client secret and
@@ -68,11 +68,11 @@ detail and the one-time setup steps.
   the logo and a browser tab icon without loading anything from another
   host. The pages' content security policy allows images from the server's
   own address only. The server also gives MCP clients these two addresses as
-  its icon. The assistant picker's two makers' marks (`assistant-*.svg`)
+  its icon. The AI assistant picker's two makers' marks (`assistant-*.svg`)
   are drawn inline in the page from the same folder, plain shapes with no
   scripts or links. The wizard's pictures (`/guide/*.png`) are served the
   same way, each from its own fixed address: small PNG files cut from
-  screenshots of the HYDROS app and of an assistant's own screens, showing
+  screenshots of the HYDROS app and of an AI assistant's own screens, showing
   only their own labels and never an account, a name or a key.
 - **App and admin pages:** signed, HttpOnly, Secure, SameSite=Lax cookies.
   The app page's sign-in cookie (path `/`) holds the verified email
@@ -102,12 +102,10 @@ detail and the one-time setup steps.
   subdomain, a longer name or a look-alike doesn't match. The setting
   refuses wildcards and public mail domains. It never overrides the admin:
   not an address under *Turned down* (where Remove puts such a person), not
-  while requests are off, not past `MAX_DEVICE_KEYS`. After it, the person is signed in to the app page, which shows
-  only where their request stands. The optional note is cut to 200 plain
-  characters and shown to the admin as text, and the server takes one
-  request per address, 25 waiting and 10 new ones an hour at most. The note
-  rides in the signed sign-in cookie for up to ten minutes; it never goes to
-  Google.
+  while requests are off, not past `MAX_DEVICE_KEYS`. After it, the person
+  is signed in to the app page, which shows only where their request
+  stands. The form has nothing to type, and the server takes one request
+  per address, 25 waiting and 10 new ones an hour at most.
 - **Allow-list and admin data:** the allow-list, requests for access, any
   replacement provider key
   and last-used times are in Firestore (`hydros_admin`, `hydros_usage`),
@@ -235,8 +233,7 @@ and to the admins in `ADMIN_EMAILS`, and only when something happens (a new
 request, an Approve or a Decline, an automatic approval), or to the account that saved a key that
 is going unused (a warning, then a switched-off note). An admin's email names the address Google
 verified for the person who asked and nothing else about them. Nothing a
-visitor types becomes an address, a subject or a header, and the note they
-typed is never put in a mail. The `mail` log line names the kind
+visitor types becomes an address, a subject or a header. The `mail` log line names the kind
 (`request_received`, `request_approved`, `request_declined`,
 `admin_new_request`, `admin_auto_approved`, `key_warning`, `key_off`), whether it went and the kind of failure only.
 
@@ -285,7 +282,7 @@ A person appears in a `write` line as a log ID, the first 12 characters of a
 keyed hash of their email address. The admin page shows each person's log ID
 next to their address, so only an admin can tell whose line it is.
 
-No line carries an email address, a request's note, a key, a sensor or
+No line carries an email address, a key, a sensor or
 output name, or a reading. Set `LOG_FORMAT=text` for plain lines, or `LOG_FORMAT=json` to get
 JSON when running locally. Cloud Logging keeps these logs for 30 days unless
 you change the bucket's retention.

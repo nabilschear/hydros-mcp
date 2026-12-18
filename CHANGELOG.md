@@ -3,6 +3,25 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.6 (December 2026)
+
+- The home page is shorter and reordered: "Manage your reef tank with AI",
+  what it does, **How it works**, then **Free and open source** and
+  **Official HYDROS API**, and "Ready to get started?" beside the button.
+- The sign-in button is Google's standard **Sign in with Google** button
+  (drawn by the page; no Google script is loaded).
+- Every page ends with one row of links (source, MIT License, security,
+  privacy, terms, contact) and one note that the project is unofficial.
+- The privacy and security pages are rewritten: each opens with a TL;DR, the
+  privacy page lists what is kept in one table, and the security page has a
+  picture of what travels where and what is encrypted, with the detail folded
+  under **Details**. They name the project's author and say who runs the
+  server (new optional setting `OPERATOR_NAME`).
+- The pages say "AI assistant" instead of "assistant".
+- Asking for access is just the button. The optional note for the owner is
+  gone from the form, the admin page and the admins' email, and so is the
+  "New here?" line under the button.
+
 ## 0.3.5 (December 2026)
 
 - People at a domain the owner names are approved as soon as they sign in,

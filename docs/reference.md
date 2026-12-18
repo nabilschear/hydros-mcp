@@ -5,7 +5,7 @@
 ## Tools
 
 Every tool also carries a short title that assistants show, and a mark saying
-whether it only reads or makes a change, so an assistant can ask before a change.
+whether it only reads or makes a change, so an AI assistant can ask before a change.
 A tool that fails says so (the answer is marked as an error) in plain words,
 with what to do next.
 
@@ -75,10 +75,11 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `DISPLAY_TZ` | `UTC` | The server's own time zone: the one the tools give times in, and read a time with no offset in. Every time carries its offset, and assistants are asked to tell people times in their own zone. The pages show times in each viewer's browser zone and emails use the zone the person's browser last gave; this setting is what they fall back to |
 | `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
 | `CONTACT_EMAIL` | | An address people can write to about your copy of the server. Shown on the app page and the privacy page when it is one plain address. Set it on the service, never in the repo |
+| `OPERATOR_NAME` | | Who runs this copy of the server, as one short plain name. The privacy and security pages then say "run by" that name; without it they say "run by an individual". The project's author is named either way |
 | `MAIL_FROM` | | The Gmail address that emails people who ask for access (request received, approved, declined) and people whose key is about to be switched off for going unused, or was. Mail is off unless this and `MAIL_APP_PASSWORD` are both set ([Sharing](sharing.md#emails-to-the-person-who-asked)) |
 | `MAIL_APP_PASSWORD` | | A Google app password for `MAIL_FROM` (secret: Secret Manager). Sent only to smtp.gmail.com over TLS |
 | `MAIL_FROM_NAME` | `Hydros MCP` | The name shown beside `MAIL_FROM` |
-| `EXTRA_REDIRECT_URIS` | | More assistants that may finish a sign-in, on top of the built-in list (`src/hydros_mcp/clients.py`: Claude, ChatGPT, Gemini, Mistral, Perplexity, Grok, Copilot Studio, Cursor, VS Code, and tools on your own computer). Each entry is an assistant's return address (its OAuth redirect URI) as a full https address, separated by commas; a `*` may stand only in the path, after some fixed text. Whoever controls an address here can receive a person's sign-in, so add only an address the assistant's maker documents. Anything looser stops the server ([Security](security.md)) |
+| `EXTRA_REDIRECT_URIS` | | More assistants that may finish a sign-in, on top of the built-in list (`src/hydros_mcp/clients.py`: Claude, ChatGPT, Gemini, Mistral, Perplexity, Grok, Copilot Studio, Cursor, VS Code, and tools on your own computer). Each entry is an AI assistant's return address (its OAuth redirect URI) as a full https address, separated by commas; a `*` may stand only in the path, after some fixed text. Whoever controls an address here can receive a person's sign-in, so add only an address the AI assistant's maker documents. Anything looser stops the server ([Security](security.md)) |
 | `PROVIDER_NAME` | `HYDROS MCP` | The provider name people see in the HYDROS app when they make a device key for this server. Only shown in the app page's **Device key** step. The default is this project's own listing, so with your own provider key set it to your provider's name; set to nothing, the page says "this server's provider" |
 
 ## HYDROS API limits

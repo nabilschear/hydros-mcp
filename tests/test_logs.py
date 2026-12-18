@@ -184,7 +184,7 @@ async def test_a_bug_gives_a_plain_answer_with_a_reference_and_logs_the_trace(ca
                         host="127.0.0.1", storage="memory")
     server = create_server(settings, hydros=HydrosClient(PROVIDER, DEVICE, transport=httpx.MockTransport(broken)))
     out = await call(server, "hydros_device_info")
-    # The assistant gets a plain message and a reference, never the raw error text.
+    # The AI assistant gets a plain message and a reference, never the raw error text.
     assert out["status"] is None and "unexpected problem" in out["error"]
     assert secret_detail not in out["error"] and "LookupError" not in out["error"]
     (record,) = events(caplog)

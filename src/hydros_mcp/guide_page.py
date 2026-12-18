@@ -10,22 +10,22 @@ it). This module keeps what the wizard shows:
   They are small PNG files in the package, served from fixed addresses under
   /guide/ like the logo: no sign-in, no cookies, nothing read from the
   request, and never a file name taken from the address. Each shows only the
-  app's or the assistant's own labels. This is a public repo: a picture must
+  app's or the AI assistant's own labels. This is a public repo: a picture must
   never show a device or collective name, a serial number, a reading, a key
   or its name, an account, a person's name or picture, a chat or notebook
   title, or the connectors someone has added. Look at every pixel of a new
-  one before it is committed. An assistant's screen is cut, never redrawn or
+  one before it is committed. An AI assistant's screen is cut, never redrawn or
   marked up, and only where its maker's brand rules allow screenshots.
 - Sketches (`_sketch`) drawn by the page itself, with no image file: a step
-  of an assistant's wizard that has no real picture yet, and a first
+  of an AI assistant's wizard that has no real picture yet, and a first
   question. A sketch is plain text in a frame, never a real link, button or
-  box, and never made to look like an assistant's own screen.
+  box, and never made to look like an AI assistant's own screen.
 - `PICKS` and `OTHERS`: the Connect step lets a person pick their assistant
   (five tiles and "something else") and shows that one's own steps, each with
   its real picture (`Step.shot`) or a sketch of its menus. Each is tied to
   that assistant's entry in `clients.KNOWN`, the list of assistants the
-  sign-in accepts, so the wizard never sends someone to an assistant the
-  server would refuse (a test checks). The page says "your assistant" and names one only there. No link
+  sign-in accepts, so the wizard never sends someone to an AI assistant the
+  server would refuse (a test checks). The page says "your AI assistant" and names one only there. No link
   to another site: the way there is in words.
 - `changes_section`: reading versus changing, the part most likely to change.
   It must match what the app page and the write tools do today.
@@ -71,7 +71,7 @@ class Shot(NamedTuple):
 
 
 # The pictures in the device key step, in the order the app shows the screens,
-# then the assistants' own screens. The last two of the app's show this
+# then the AI assistants' own screens. The last two of the app's show this
 # project's own provider name, so `key_screens` leaves them out when
 # PROVIDER_NAME names another one.
 SHOTS = {
@@ -138,7 +138,7 @@ class Pic(NamedTuple):
     kind "form": `fields` as labels and boxes, then the `press` button outlined.
     kind "press": the `press` button outlined, after `parts` if any (say, a row's name).
     kind "chat": typing @ in a chat and picking Hydros.
-    kind "allow": Google's sign-in, then the assistant's own allow page."""
+    kind "allow": Google's sign-in, then the AI assistant's own allow page."""
 
     kind: str
     parts: tuple[str, ...] = ()
@@ -290,7 +290,7 @@ OTHER = "other"
 # supplied: Claude's spark from Anthropic's logo kit and Mistral's icon from
 # its brand kit, both unchanged apart from leaving their metadata out. Neither
 # is recolored, framed or put on a colored background. OpenAI's brand rules ask plugins not to use ChatGPT's logo, so
-# ChatGPT, like any assistant without a file here, keeps a letter badge.
+# ChatGPT, like any AI assistant without a file here, keeps a letter badge.
 LOGOS = {slug: _asset(f"assistant-{slug}.svg").decode() for slug in ("claude", "mistral")}
 SLUGS = tuple(a.slug for a in PICKS) + (OTHER,)
 
@@ -333,7 +333,7 @@ def step_sketch(name: str, pic: Pic, connector: str) -> str:
 
 
 def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str = "") -> str:
-    """Tiles to pick an assistant, then that one's three short steps and its maker's
+    """Tiles to pick an AI assistant, then that one's three short steps and its maker's
     help page. Its screens, one at a time, are folded under them, and open once
     someone is walking through them (`at`, the screen asked for in the address).
     `copy` is the app page's Copy button for the address."""
@@ -373,8 +373,8 @@ def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str
                   + step_sketch(pick.name, step.pic, connector))
                + f"<div class=kw-nav>{back}{forward}</div></div></details>")
     elif chosen == OTHER:
-        how = ("<h3>Other assistants</h3>"
-               "<p>Every assistant asks for a name (<b>Hydros</b>) and the address above. Leave any "
+        how = ("<h3>Other AI assistants</h3>"
+               "<p>Every AI assistant asks for a name (<b>Hydros</b>) and the address above. Leave any "
                "client ID or secret empty, then sign in with <b>this same Google account</b>.</p>"
                + others_table())
     else:
@@ -385,8 +385,8 @@ def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str
 
 
 TRY_SKETCH = _sketch(
-    "A chat with an assistant. The question asks for the tank's temperature in Fahrenheit, and "
-    "the assistant answers with a reading.",
+    "A chat with an AI assistant. The question asks for the tank's temperature in Fahrenheit, and "
+    "the AI assistant answers with a reading.",
     "<span class='bubble me'>What is my tank's temperature right now, in Fahrenheit?</span>"
     "<span class=bubble>Your tank is at 77.9 &deg;F right now.</span>")
 
@@ -442,14 +442,14 @@ def changes_section(settings: Settings) -> str:
     asks for, and the app page shows it from then on.
     """
     if not settings.write_tools:
-        return ("<p>This server only reads. Your assistant can't change anything on your "
+        return ("<p>This server only reads. Your AI assistant can't change anything on your "
                 "controller through it, whatever your key allows.</p>")
     return (
-        "<p>With a <b>Read only</b> key your assistant can only look. With a <b>Read &amp; "
+        "<p>With a <b>Read only</b> key your AI assistant can only look. With a <b>Read &amp; "
         f"write</b> key, and only when you ask it to, it can {_CAN_CHANGE}. Never schedules or "
         "settings.</p>"
         "<p>HYDROS applies an override without the controller's usual safety checks, and it "
-        "stays until it's cleared, so a wrong one can harm livestock or equipment. Let your "
+        "stays until it's cleared, so a wrong one can harm livestock or equipment. Let your AI "
         "assistant ask you before each change.</p>"
         "<p>A key's access can't change. To switch, make a new key, save it here, and revoke the "
         "old one in the HYDROS app.</p>"

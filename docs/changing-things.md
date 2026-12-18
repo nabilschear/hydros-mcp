@@ -50,7 +50,7 @@ What the server does about that:
   person's own controller.
 - Each person can send at most 6 changes a minute and 30 an hour (set with
   `WRITE_LIMIT_PER_MINUTE` and `WRITE_LIMIT_PER_HOUR`; 0 switches a limit
-  off). Past that the server refuses without calling HYDROS, so an assistant
+  off). Past that the server refuses without calling HYDROS, so an AI assistant
   stuck in a loop can't keep switching equipment. Clearing an override is
   never limited, because it hands the output back to its own schedule.
 - Every attempt is written to the log (see [What the logs hold](security.md#what-the-logs-hold)), so you can

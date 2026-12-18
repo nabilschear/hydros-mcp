@@ -1,4 +1,4 @@
-"""Turn raw HYDROS data into compact summaries an assistant can reason about.
+"""Turn raw HYDROS data into compact summaries an AI assistant can reason about.
 
 Log points are arrays. Current API docs say timestamps are epoch milliseconds
 and come first; the value follows, and some series (events, enum labels) add

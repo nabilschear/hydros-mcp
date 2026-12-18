@@ -124,7 +124,7 @@ def connect_pages(paths, **over) -> list[str]:
 
 
 def _wizard(text: str) -> str:
-    """The part of the page that is the wizard (the key one or an assistant's)."""
+    """The part of the page that is the wizard (the key one or an AI assistant's)."""
     return text.split("<div class=kw")[1].split("<div class=kw-nav>")[0]
 
 
@@ -252,7 +252,7 @@ def test_connect_step_shows_this_servers_connector_address():
     pic = guide_page.Pic("form", fields=(("Server URL", guide_page.ADDRESS),))
     sketch = guide_page.step_sketch("Claude", pic, moved)
     assert "<span class='box mono'>https://reef.example.org/mcp</span>" in sketch and BASE not in sketch
-    # It says the assistant's own screens may differ, and which one has been tried.
+    # It says the AI assistant's own screens may differ, and which one has been tried.
     assert "Menus change" in claude_form and "Only Claude has been tried from start to finish so far" in claude_form
     assert "Menus change" not in plain
 
@@ -263,7 +263,7 @@ def test_connect_step_lists_each_assistant_and_only_ones_the_sign_in_accepts():
     plain, other = connect_pages(["/?step=connect", f"/?step=connect&app={guide_page.OTHER}"])
     picker = plain.split("<ul class=picker>")[1].split("</ul>")[0]
     for pick in guide_page.PICKS:
-        # A tile is only ever for an assistant whose return address the sign-in accepts.
+        # A tile is only ever for an AI assistant whose return address the sign-in accepts.
         assert pick.known in clients.KNOWN, pick.known
         assert f"<a href='/?step=connect&amp;app={pick.slug}#how'" in picker, pick.slug
         assert f"{pick.name}</a>" in picker, pick.name
@@ -342,14 +342,14 @@ def test_a_step_with_a_real_picture_shows_it_in_place_of_the_drawing():
             for n, step in enumerate(pick.steps, 1) if step.shot]
     # Gemini's first three screens were captured for real; the sign-in and the chat stay drawn.
     assert [(pick.slug, n) for pick, n, _ in used] == [("gemini", 1), ("gemini", 2), ("gemini", 3)]
-    # The app's own pictures belong to the device key step, never to an assistant's.
+    # The app's own pictures belong to the device key step, never to an AI assistant's.
     assert not {step.shot for _, _, step in used} & {"menu", "manage", "add", "provider", "form"}
     # OpenAI's brand rules rule out screenshots of ChatGPT.
     assert not any(pick.slug == "chatgpt" for pick, _, _ in used)
     pages = connect_pages([f"/?step=connect&app={pick.slug}&s={n}" for pick, n, _ in used])
     for (pick, n, step), text in zip(used, pages):
         pic = guide_page.SHOTS[step.shot]
-        # An assistant's picture is filed under that assistant's own name.
+        # An AI assistant's picture is filed under that assistant's own name.
         assert pic.file.startswith(f"guide-{pick.slug}-"), pic.file
         assert static.joinpath(pic.file).is_file()
         how = _wizard(text)
@@ -392,7 +392,7 @@ def test_the_wizard_names_an_assistant_only_where_the_step_is_its_own():
                 if name not in chosen:
                     assert name not in rest, (name, chosen)
             assert "Anthropic" not in text
-            assert "your assistant" in rest
+            assert "your AI assistant" in rest
 
 
 def test_wizard_quotes_what_the_server_really_says():
@@ -459,7 +459,7 @@ def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
             logo = guide_page.LOGOS[pick.slug]
             assert f"<span class=logo aria-hidden=true>{logo}</span>{pick.name}</a>" in picker
         else:
-            # Every other assistant keeps a letter badge.
+            # Every other AI assistant keeps a letter badge.
             assert f"<span class=mono-badge aria-hidden=true>{pick.name[0]}</span>{pick.name}</a>" in picker
     # Picked, its tile keeps the card's own background: never a colored one.
     assert "app=mistral#how' aria-current=true class=has-logo>" in picked

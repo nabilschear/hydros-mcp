@@ -1,7 +1,7 @@
 """Asking for access: the sign-in behind the app page's button.
 
 The app page (app_page.py, at /) has one button for everyone who isn't signed
-in, with an optional short note. Pressing it posts here (/request/login),
+in. Pressing it posts here (/request/login),
 which signs the person in with Google (the shared sign-in, through
 /setup/callback, so no extra redirect URI). When Google has verified the
 address:
@@ -19,9 +19,8 @@ What keeps it safe to leave open:
 
 - A request is only ever filed from the sign-in callback, for an address Google
   has just verified, so nobody can ask in another person's name.
-- The only thing a requester types is an optional short note. It is cleaned
-  to one line of plain characters, stored encrypted with the request, shown
-  only on the admin page (escaped), and never logged.
+- A requester types nothing: the form has only the button, and nothing in a
+  posted form is read or kept.
 - The limits in `AccessRequests`: one waiting request per address, a cap on
   how many wait at once and on how many new ones arrive in an hour, and no
   asking again after being turned down.
@@ -32,7 +31,7 @@ What keeps it safe to leave open:
 A new request writes one log line, `access_request`, with how many are
 waiting and nothing about who asked; an alert on that line (docs/sharing.md)
 can tell the owner. When mail is set up (mailer.py), each admin gets an email
-naming the verified address (never the note), the person who asked gets a
+naming the verified address, the person who asked gets a
 short "we got your request" email at the address Google verified, and the
 app page's words say an email will come; otherwise they say to check back.
 
@@ -43,7 +42,6 @@ app page.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from typing import Any
 from urllib.parse import urlparse
@@ -52,7 +50,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from . import logs
-from .access import AccessList, AccessRequests, auto_domain, clean_note
+from .access import AccessList, AccessRequests, auto_domain
 from .config import Settings
 from .mailer import Mailer
 from .setup_page import _HEADERS, SignIn, origin_ok, read_form, render
@@ -61,7 +59,6 @@ from .tenants import Tenants
 log = logging.getLogger(__name__)
 
 REQUEST_PATH = "/request"
-NOTE_LABEL = "Note for the owner (optional)"
 
 # What the app page says after a sign-in, by the code in its address: (class, words).
 SENT = "Request sent!"
@@ -84,17 +81,6 @@ OUTCOMES_WITH_MAIL: dict[str, tuple[str, str]] = {
     **OUTCOMES,
     "sent": ("ok", f"<b>{SENT}</b> You'll get an email when it's been looked at."),
 }
-
-# The most room the note may take in the sign-in cookie that carries it to Google and back.
-_NOTE_COOKIE_ROOM = 1200
-
-
-def _fits(note: str) -> str:
-    """The note, shortened if its escaped form would crowd the sign-in cookie."""
-    while note and len(json.dumps(note)) > _NOTE_COOKIE_ROOM:
-        note = note[:-10]
-    return note
-
 
 def add_request_routes(mcp, settings: Settings, access: AccessList, requests: AccessRequests,
                        signin: SignIn, mailer: Mailer | None = None,
@@ -143,7 +129,7 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
         if form is None or not origin_ok(request, origin):
             return render("<p class=err>Something went wrong with that sign-in. "
                           "<a href='/'>Try again</a>.</p>", 400)
-        return signin.start("request", {"m": _fits(clean_note(form.get("note")))}, 303)
+        return signin.start("request", None, 303)
 
     async def after_sign_in(verified: bool, email: str, state: dict[str, Any]) -> Response:
         if not verified or not email:
@@ -153,16 +139,16 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
             return signin.remember(RedirectResponse("/admin", status_code=303, headers=_HEADERS), email)
         if await access.is_allowed(email) or await let_in(email):
             return signin.remember(home(), email)
-        outcome = await requests.ask(email, str(state.get("m") or ""))
+        outcome = await requests.ask(email)
         if outcome == "invalid":
             return home("failed")
         if outcome == "sent":
-            # No address and no note: only that one came in, and how many wait now.
+            # No address: only that one came in, and how many wait now.
             waiting = len(await requests.pending())
             logs.event(log, logging.INFO, "access_request", waiting=waiting)
             if mailer:
                 # Only to the address Google just verified, and only for a new request;
-                # the admins hear of it at the same time (the note stays on /admin).
+                # the admins hear of it at the same time.
                 await asyncio.gather(mailer.request_received(email),
                                      mailer.admin_notice(email, waiting))
         # Waiting and turned down show from the request itself on the app page.

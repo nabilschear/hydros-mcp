@@ -49,7 +49,7 @@ from .access import (
 )
 from .hydros import HydrosError
 from .mailer import Mailer
-from .setup_page import (_HEADERS, SCRIPT_TAG, SignIn, browser_zone, local_time, origin_ok,
+from .setup_page import (_HEADERS, SCRIPT_TAG, SignIn, browser_zone, google_button, local_time, origin_ok,
                          read_form, render, same, tabs)
 from .tenants import Tenants, known_access
 
@@ -193,7 +193,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         admin = current_admin(request)
         if admin is None:
             return page("<section class=card><p>Sign in with an admin's Google account.</p>"
-                        "<p><a class=btn href='/admin/login'>Sign in with Google</a></p></section>")
+                        f"<p>{google_button('/admin/login')}</p></section>")
         csrf = csrf_of(admin)
         me = str(admin["email"])
         # The admin's own browser time zone, for dates in mails to them (as on the app page).
@@ -220,10 +220,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         asked = []
         for req in waiting:
             who = str(req.get("email", ""))
-            # The note is a stranger's text: shown as plain escaped words, never as a link.
-            note = html.escape(str(req.get("note") or "")) or "<span class=note>none</span>"
             asked.append(
-                f"<tr>{cell('Google account', f'<b>{html.escape(who)}</b>')}{cell('Note', note)}"
+                f"<tr>{cell('Google account', f'<b>{html.escape(who)}</b>')}"
                 f"{cell('Asked', local_time(req.get('at'), tz))}<td><div class=actions>"
                 + button("/admin/requests/approve", csrf, "Approve", "small", email=who)
                 + button("/admin/requests/decline", csrf, "Decline", "danger small", email=who)
@@ -232,8 +230,8 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
         section = ["<section class=card><h2>Access requests</h2>"]
         if asked:
             section.append(
-                f"<p>{len(asked)} waiting. Google checked each address; the note is what they typed.</p>"
-                "<div class=rows><table><tr><th>Google account</th><th>Note</th><th>Asked</th><th></th></tr>"
+                f"<p>{len(asked)} waiting. Google checked each address.</p>"
+                "<div class=rows><table><tr><th>Google account</th><th>Asked</th><th></th></tr>"
                 + "".join(asked) + "</table></div>"
             )
             if limit and keys_saved >= limit:
