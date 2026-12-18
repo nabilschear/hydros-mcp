@@ -158,6 +158,14 @@ def privacy_body(settings: Settings) -> str:
                  "and when you last signed in to keep it.") if days else ""
     idle_delete = (f"<li>A saved key that goes {days} days without use is deleted on its own.</li>"
                    if days else "")
+    auto = " and ".join(settings.auto_approve_domains)
+    auto_note = (
+        f" If Google confirms your address is at {auto}, there is no wait: you are let in as "
+        "soon as you sign in, and the list notes that it was automatic."
+    ) if auto else ""
+    auto_mail = (
+        " If you were approved automatically, they get one saying so, with your address."
+    ) if auto else ""
     rows = "".join([
         _row("<b>Your email address</b>",
              "To check you're on the list of people let in. Google sign-in shares nothing else "
@@ -167,7 +175,8 @@ def privacy_body(settings: Settings) -> str:
              "The first time you sign in on the <a href='/'>app page</a>, that asks the operator "
              "to let you in.",
              "Until it's answered. With no answer it's deleted after 30 days. If it's turned "
-             "down, your address is kept for 90 days so the page can refuse a repeat."),
+             "down, your address is kept for 90 days so the page can refuse a repeat."
+             f"{auto_note}"),
         _row("<b>Your HYDROS device key</b>, with your controller's name, the date you saved it "
              "and, once you've asked for a change, whether the key can make changes",
              "To read your tank when you ask.",
@@ -229,7 +238,8 @@ def privacy_body(settings: Settings) -> str:
         "you signed in with, through a Gmail account the operator runs. At most: when your "
         "request comes in, when it's approved or turned down, a few days before an unused key "
         "is switched off, and when it is. When your request comes in, the operator and any "
-        "admins also get an email with the address you asked with. Google carries the mail, and "
+        "admins also get an email with the address you asked with."
+        f"{auto_mail} Google carries the mail, and "
         "a copy stays in that account's sent mail, which the operator can read.</li>"
         "<li><b>The company behind your AI assistant</b> (Anthropic for Claude, OpenAI for "
         "ChatGPT, Google for Gemini, and so on) receives the answers the server gives your AI "

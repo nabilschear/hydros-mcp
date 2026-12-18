@@ -95,10 +95,17 @@ detail and the one-time setup steps.
   words on them.
 - **Asking for access:** the **Ask for access** press is a Google sign-in,
   so the only address ever filed is one Google verified, and asking lets
-  nobody in. After it, the person is signed in to the app page, which shows
-  only where their request stands. The form has nothing to type, and the
-  server takes one request per address, 25 waiting and 10 new ones an hour
-  at most.
+  nobody in, with one exception the owner sets: an address at a domain in
+  `AUTO_APPROVE_DOMAINS` (default `coralvue.com`) is put on the list at that
+  sign-in. Google must have verified the address, and the part after the
+  last `@` must equal the domain exactly, whatever its capitals; a
+  subdomain, a longer name or a look-alike doesn't match. The setting
+  refuses wildcards and public mail domains. It never overrides the admin:
+  not an address under *Turned down* (where Remove puts such a person), not
+  while requests are off, not past `MAX_DEVICE_KEYS`. After it, the person
+  is signed in to the app page, which shows only where their request
+  stands. The form has nothing to type, and the server takes one request
+  per address, 25 waiting and 10 new ones an hour at most.
 - **Allow-list and admin data:** the allow-list, requests for access, any
   replacement provider key
   and last-used times are in Firestore (`hydros_admin`, `hydros_usage`),
@@ -223,12 +230,12 @@ new one.
 
 Mail only ever goes to an address Google verified for the person who asked,
 and to the admins in `ADMIN_EMAILS`, and only when something happens (a new
-request, an Approve or a Decline), or to the account that saved a key that
+request, an Approve or a Decline, an automatic approval), or to the account that saved a key that
 is going unused (a warning, then a switched-off note). An admin's email names the address Google
 verified for the person who asked and nothing else about them. Nothing a
 visitor types becomes an address, a subject or a header. The `mail` log line names the kind
 (`request_received`, `request_approved`, `request_declined`,
-`admin_new_request`, `key_warning`, `key_off`), whether it went and the kind of failure only.
+`admin_new_request`, `admin_auto_approved`, `key_warning`, `key_off`), whether it went and the kind of failure only.
 
 ## What the logs hold
 
@@ -258,9 +265,13 @@ filter on it and an alert can watch for errors:
 - `access_request` (Info): someone filed a new request for access, with how
   many are waiting. An alert on this line is how the owner gets an email
   ([how](sharing.md#an-email-to-you-when-someone-asks)).
+- `access_auto_approved` (Info): someone at a domain in
+  `AUTO_APPROVE_DOMAINS` was put on the list. Nothing else: no address and
+  no domain.
 - `mail` (Info, or Warning when it fails): an email to someone who asked for
-  access or whose key goes unused, with its kind (`request_received`,
-  `request_approved`, `request_declined`, `key_warning`, `key_off`) and
+  access or whose key goes unused, or to an admin, with its kind (`request_received`,
+  `request_approved`, `request_declined`, `admin_new_request`,
+  `admin_auto_approved`, `key_warning`, `key_off`) and
   `sent` or `failed`. A failure names only the kind
   of error (for example `SMTPAuthenticationError` when the app password is
   wrong), never the mail server's own words, which can repeat the address.

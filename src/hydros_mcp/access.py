@@ -19,7 +19,10 @@ SERVER_SECRET (the same way device keys are):
   version may still hold a short note, which nothing reads or shows), the
   addresses that were turned down, and whether the page is taking requests.
   Nothing here lets anyone in: only an admin's press on the admin page moves
-  an address from this record onto the allow-list.
+  an address from this record onto the allow-list. The one exception is an
+  address at a domain the owner named in AUTO_APPROVE_DOMAINS (`auto_domain`),
+  which the request sign-in puts on the list itself; the list remembers which
+  addresses came in that way.
 
 Nothing here can grant admin rights: those come only from environment
 variables, so a change made through the page can't widen who is an admin.
@@ -69,6 +72,22 @@ def normalize_email(raw: str) -> tuple[str | None, str | None]:
     return email, None
 
 
+def auto_domain(email: str | None, domains: list[str] | set[str] | None) -> str | None:
+    """The domain in `domains` that this address is at, or None.
+
+    Only a whole, exact match of what follows the @ counts, whatever its
+    capitals: a subdomain, a longer name that ends the same way, or a name
+    that only starts the same never does. The caller must already know that
+    Google verified the address."""
+    if not domains or not isinstance(email, str):
+        return None
+    address, problem = normalize_email(email)
+    if problem or address is None:
+        return None
+    domain = address.rpartition("@")[2]
+    return domain if domain in {str(d).lower() for d in domains} else None
+
+
 class AccessList:
     """Who may sign in: admins plus the editable list."""
 
@@ -78,6 +97,7 @@ class AccessList:
         self.admins = {e.strip().lower() for e in admins if e.strip()}
         self._ttl = ttl
         self._cache: tuple[float, list[str]] | None = None
+        self._auto: set[str] = set()  # on the list through AUTO_APPROVE_DOMAINS, not an admin's press
         self._lock = asyncio.Lock()
 
     def is_admin(self, email: str | None) -> bool:
@@ -91,12 +111,17 @@ class AccessList:
             # First start: copy ALLOWED_EMAILS in, so later edits on the page stick.
             await self._save(self._seed)
             return list(self._seed)
-        return [str(e).lower() for e in record.get("emails") or []]
+        emails = [str(e).lower() for e in record.get("emails") or []]
+        self._auto = {str(e).lower() for e in record.get("auto") or []} & set(emails)
+        return emails
 
     async def _save(self, emails: list[str]) -> None:
+        self._auto &= set(emails)
         if self._store is not None:
-            await self._store.put(key=_ALLOWLIST_KEY, collection=_ADMIN_COLLECTION,
-                                  value={"emails": sorted(set(emails)), "updatedAt": int(time.time())})
+            value: dict[str, Any] = {"emails": sorted(set(emails)), "updatedAt": int(time.time())}
+            if self._auto:
+                value["auto"] = sorted(self._auto)
+            await self._store.put(key=_ALLOWLIST_KEY, collection=_ADMIN_COLLECTION, value=value)
         self._cache = (time.monotonic(), sorted(set(emails)))
 
     async def emails(self) -> list[str]:
@@ -119,7 +144,14 @@ class AccessList:
         email = email.lower()
         return email in self.admins or email in await self.emails()
 
-    async def add(self, raw: str) -> tuple[str | None, str | None]:
+    async def automatic(self) -> set[str]:
+        """The addresses on the list that were approved automatically."""
+        listed = await self.emails()
+        return self._auto & set(listed)
+
+    async def add(self, raw: str, automatic: bool = False) -> tuple[str | None, str | None]:
+        """Put an address on the list. `automatic` marks it as approved through
+        AUTO_APPROVE_DOMAINS, for the admin page to show."""
         email, problem = normalize_email(raw)
         if problem:
             return None, problem
@@ -129,6 +161,8 @@ class AccessList:
                 return email, None
             if len(current) >= MAX_USERS:
                 return None, f"The list already has {MAX_USERS} accounts."
+            if automatic:
+                self._auto.add(email)
             await self._save(current + [email])
         return email, None
 
@@ -622,6 +656,19 @@ class AccessRequests:
             data["declined"].append({"email": email, "at": int(self._clock())})
             await self._save(data)
         return True
+
+    async def turn_down(self, email: str) -> None:
+        """Put an address on the turned-down list whether or not it was waiting.
+
+        For an account an admin removed whose domain is approved automatically:
+        without this, its next sign-in would put it straight back on the list."""
+        email = email.strip().lower()
+        async with self._lock:
+            data = await self._load()
+            data["pending"] = [r for r in data["pending"] if r.get("email") != email]
+            data["declined"] = [r for r in data["declined"] if r.get("email") != email]
+            data["declined"].append({"email": email, "at": int(self._clock())})
+            await self._save(data)
 
     async def forget(self, email: str) -> bool:
         """Forget that an address was turned down, so it can ask again."""

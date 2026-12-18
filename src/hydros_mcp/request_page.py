@@ -8,9 +8,12 @@ address:
 
 - it is remembered (`SignIn.remember`), so the app page knows them next time;
 - if it is on the list, that's all;
+- if it is at a domain the owner named in AUTO_APPROVE_DOMAINS (whole and
+  exact, `auto_domain`), it goes on the list at once (`let_in`): the person
+  gets the "you're in" email and each admin one saying who was let in;
 - if not, a request is filed for that address with `AccessRequests`, and an
-  admin approves or turns it down on the admin page. Nothing here lets anyone
-  in.
+  admin approves or turns it down on the admin page. Nothing else here lets
+  anyone in.
 
 What keeps it safe to leave open:
 
@@ -47,10 +50,11 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from . import logs
-from .access import AccessList, AccessRequests
+from .access import AccessList, AccessRequests, auto_domain
 from .config import Settings
 from .mailer import Mailer
 from .setup_page import _HEADERS, SignIn, origin_ok, read_form, render
+from .tenants import Tenants
 
 log = logging.getLogger(__name__)
 
@@ -79,8 +83,36 @@ OUTCOMES_WITH_MAIL: dict[str, tuple[str, str]] = {
 }
 
 def add_request_routes(mcp, settings: Settings, access: AccessList, requests: AccessRequests,
-                       signin: SignIn, mailer: Mailer | None = None) -> None:
+                       signin: SignIn, mailer: Mailer | None = None,
+                       tenants: Tenants | None = None) -> None:
     origin = "{0.scheme}://{0.netloc}".format(urlparse(settings.site))
+
+    async def let_in(email: str) -> bool:
+        """Approve a Google-verified address automatically, if the owner's
+        AUTO_APPROVE_DOMAINS names its domain. True when it is now on the list.
+
+        It holds to what an admin's Approve holds to, and to what the admin has
+        said: nobody new while requests are off, nobody an admin turned down or
+        removed, and nobody while every device key is in use. Then the person
+        asks like anyone else."""
+        domain = auto_domain(email, settings.auto_approve_domains)
+        if domain is None:
+            return False
+        if await requests.status(email) == "declined" or not await requests.is_open():
+            return False
+        limit = settings.max_device_keys
+        if limit and tenants is not None and await tenants.saved_key_count(access) >= limit:
+            return False
+        added, problem = await access.add(email, automatic=True)
+        if problem or added is None:
+            return False
+        # If they were already waiting, that request is answered now.
+        await requests.resolve(email)
+        # Only that it happened: no address, no domain.
+        logs.event(log, logging.INFO, "access_auto_approved")
+        if mailer:
+            await asyncio.gather(mailer.approved(email), mailer.admin_auto_notice(email, domain))
+        return True
 
     def home(outcome: str = "") -> RedirectResponse:
         return RedirectResponse(f"/?r={outcome}" if outcome else "/", status_code=303, headers=_HEADERS)
@@ -105,7 +137,7 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
         if access.is_admin(email):
             # Admins open on the Admin tab.
             return signin.remember(RedirectResponse("/admin", status_code=303, headers=_HEADERS), email)
-        if await access.is_allowed(email):
+        if await access.is_allowed(email) or await let_in(email):
             return signin.remember(home(), email)
         outcome = await requests.ask(email)
         if outcome == "invalid":

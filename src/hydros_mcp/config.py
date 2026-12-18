@@ -8,6 +8,7 @@ they come from a `.env` file that git ignores.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -69,6 +70,44 @@ def _count(name: str, default: int) -> int:
 
 def _email_list(raw: str | None) -> list[str]:
     return [e.strip().lower() for e in (raw or "").split(",") if e.strip()]
+
+
+# CoralVue makes the HYDROS controller and runs the API this server calls, so
+# its own staff are let in without waiting. A copy of this server that doesn't
+# want that sets AUTO_APPROVE_DOMAINS to nothing.
+DEFAULT_AUTO_APPROVE_DOMAINS = "coralvue.com"
+
+# Mail domains where anyone can get an address. Approving one of these
+# automatically would open the server to everybody, so it stops the server.
+_OPEN_MAIL_DOMAINS = frozenset({
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com",
+    "yahoo.com", "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "proton.me",
+    "protonmail.com", "pm.me", "gmx.com", "gmx.net", "mail.com", "zoho.com", "yandex.com",
+    "fastmail.com", "hey.com", "duck.com", "tutanota.com", "tuta.com",
+})
+_DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}")
+
+
+def split_domains(raw: str | None) -> list[str]:
+    """AUTO_APPROVE_DOMAINS as a list of whole domain names, lower case.
+
+    Each entry must be one plain domain (no @, no wildcard, no address), and
+    never a public mail domain. Anything else stops the server rather than
+    letting in more people than the owner meant."""
+    domains: list[str] = []
+    for entry in (raw or "").split(","):
+        domain = entry.strip().lower()
+        if not domain:
+            continue
+        if len(domain) > 253 or not _DOMAIN.fullmatch(domain):
+            raise SystemExit("AUTO_APPROVE_DOMAINS must be plain domain names like example.com, "
+                             "separated by commas")
+        if domain in _OPEN_MAIL_DOMAINS:
+            raise SystemExit("AUTO_APPROVE_DOMAINS can't hold a public mail domain: anyone can "
+                             "get an address there")
+        if domain not in domains:
+            domains.append(domain)
+    return domains
 
 
 @dataclass
@@ -170,6 +209,13 @@ class Settings:
     # receive a person's sign-in, so add only an AI assistant's own documented one.
     extra_redirect_uris: list[str] = field(default_factory=list)
 
+    # Mail domains whose people are approved automatically when they ask for
+    # access: a Google-verified address at exactly one of these domains goes
+    # straight onto the list, and the admins get an email saying so. From the
+    # environment the default is coralvue.com (DEFAULT_AUTO_APPROVE_DOMAINS);
+    # AUTO_APPROVE_DOMAINS set to nothing switches it off.
+    auto_approve_domains: list[str] = field(default_factory=list)
+
     @classmethod
     def from_env(cls) -> "Settings":
         _load_dotenv()
@@ -210,6 +256,9 @@ class Settings:
             mail_app_password=_env("MAIL_APP_PASSWORD"),
             mail_from_name=_env("MAIL_FROM_NAME", "Hydros MCP") or "Hydros MCP",
             extra_redirect_uris=split_extra(_env("EXTRA_REDIRECT_URIS")),
+            # Unset means the default; set but empty means "approve nobody automatically".
+            auto_approve_domains=split_domains(
+                os.environ.get("AUTO_APPROVE_DOMAINS", DEFAULT_AUTO_APPROVE_DOMAINS)),
         )
 
     @property
