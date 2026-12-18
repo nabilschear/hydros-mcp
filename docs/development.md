@@ -40,10 +40,23 @@ It is free for a public repository, only checks, never deploys, and holds no
 secrets: a pull request from a fork runs with a read-only token and can't
 reach your Google Cloud project.
 
-Two optional switches in the repository's **Settings** make it stronger:
-**Advanced Security → Dependabot alerts** emails you when a dependency gets
-an advisory, and adding the `Tests` and `Dependency audit` checks as required
-in the `main` ruleset stops a pull request merging while either is red.
+A second workflow (`.github/workflows/codeql.yml`) runs GitHub's free code
+scanning over the Python code at the same times; what it finds shows under
+the repository's **Security** tab.
+
+Dependabot (`.github/dependabot.yml`) opens a pull request when a pinned
+Python package has a security fix, when the Dockerfile's base image has been
+rebuilt, and when an Action used by the workflows has a new version. The
+Actions and the base image are named by their exact commit or digest, so a
+build only ever runs what was checked.
+
+Three switches in the repository's **Settings** make it stronger. Under
+**Advanced Security**, **Dependabot alerts** emails you when a dependency
+gets an advisory, and **Dependabot security updates** lets Dependabot open
+the pull request that fixes it (the Python part of `dependabot.yml` does
+nothing without it). Adding the `Tests` and `Dependency audit` checks as
+required in the `main` ruleset stops a pull request merging while either is
+red.
 
 ## What's untested
 

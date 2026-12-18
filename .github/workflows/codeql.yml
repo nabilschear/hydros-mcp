@@ -1,0 +1,44 @@
+# GitHub's free code scanning (CodeQL) over the Python code: on every pull
+# request, on every push to main, and once a week so new rules get a run even
+# when nobody is pushing. What it finds shows under the repository's Security
+# tab. It only checks: it never deploys and holds no secrets.
+name: code scanning
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 15 * * 3"  # Wednesdays, 15:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Code scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write  # to file what it finds under the Security tab
+    steps:
+      # Not actions/checkout: see the note in tests.yml (SHA-256 object names).
+      - name: Check out the commit
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          languages: python
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
+        with:
+          category: /language:python
