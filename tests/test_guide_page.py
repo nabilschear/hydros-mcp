@@ -92,7 +92,8 @@ def test_guide_pictures_are_served_by_the_app_itself():
             # No text or camera details travel inside the file.
             for chunk in (b"tEXt", b"iTXt", b"zTXt", b"eXIf"):
                 assert chunk not in body, (shot.file, chunk)
-            assert shot.path.startswith("/guide/app-") and shot.path.endswith(".png")
+            assert shot.path.startswith("/guide/") and shot.path.endswith(".png")
+            assert shot.alt and shot.alt.endswith("."), shot.file
             resp = tc.get(shot.path, headers={"cookie": "hydros_session=anything"}, follow_redirects=False)
             assert resp.status_code == 200, shot.path
             assert resp.headers["content-type"].startswith("image/png"), shot.path
@@ -102,7 +103,8 @@ def test_guide_pictures_are_served_by_the_app_itself():
             assert "set-cookie" not in resp.headers
         # Only the fixed addresses answer: no other file is reachable under /guide/.
         for path in ("/guide/app-menu", "/guide/logo.png", "/guide/guide-app-menu.png",
-                     "/guide/app-other.png", "/guide/app-menu.png/x"):
+                     "/guide/app-other.png", "/guide/app-menu.png/x", "/guide/gemini-other.png",
+                     "/guide/guide-gemini-menu.png"):
             assert tc.get(path, follow_redirects=False).status_code == 404, path
 
 
@@ -287,18 +289,49 @@ def test_each_assistant_wizard_walks_one_screen_at_a_time():
             how = text.split("<div id=how class=how>")[1].split("Menus change.")[0]
             assert f"Step {n} of {last}" in how, (pick.slug, n)
             assert pick.steps[n - 1].words in how, (pick.slug, n)
-            assert how.count("<div class=sketch") == 1, (pick.slug, n)
+            # One picture a screen: the real one where there is one, else the drawing.
+            real = pick.steps[n - 1].shot
+            assert how.count("<div class=sketch") == (0 if real else 1), (pick.slug, n)
+            assert how.count("<img ") == (1 if real else 0), (pick.slug, n)
             go = f"/?step=connect&amp;app={pick.slug}&amp;s="
             assert (f"href='{go}{n + 1}#how'>Next</a>" in how) == (n < last), (pick.slug, n)
             assert (f"href='{go}{n - 1}#how'>Back</a>" in how) == (n > 1), (pick.slug, n)
             # Its tile is marked as the one picked.
             assert f"app={pick.slug}#how' aria-current=true" in text, pick.slug
-            # The maker's help page, with their screenshots, is the one outside link.
+            # The maker's help page is the one outside link.
             links = [part.split("'")[0] for part in how.split("href='")[1:]]
             outside = [link for link in links if not link.startswith("/")]
             assert outside == [pick.help], (pick.slug, outside)
             assert f"href='{pick.help}' rel=noopener>" in how
         assert pick.note in first and pick.note not in second, pick.slug
+
+
+def test_a_step_with_a_real_picture_shows_it_in_place_of_the_drawing():
+    static = files("hydros_mcp").joinpath("static")
+    used = [(pick, n, step) for pick in guide_page.PICKS
+            for n, step in enumerate(pick.steps, 1) if step.shot]
+    # Gemini's first three screens were captured for real; the sign-in and the chat stay drawn.
+    assert [(pick.slug, n) for pick, n, _ in used] == [("gemini", 1), ("gemini", 2), ("gemini", 3)]
+    # The app's own pictures belong to the device key step, never to an assistant's.
+    assert not {step.shot for _, _, step in used} & {"menu", "manage", "add", "provider", "form"}
+    # OpenAI's brand rules rule out screenshots of ChatGPT.
+    assert not any(pick.slug == "chatgpt" for pick, _, _ in used)
+    pages = connect_pages([f"/?step=connect&app={pick.slug}&s={n}" for pick, n, _ in used])
+    for (pick, n, step), text in zip(used, pages):
+        pic = guide_page.SHOTS[step.shot]
+        # An assistant's picture is filed under that assistant's own name.
+        assert pic.file.startswith(f"guide-{pick.slug}-"), pic.file
+        assert static.joinpath(pic.file).is_file()
+        how = _wizard(text)
+        height = round(pic.height * guide_page.SHOT_WIDTH / pic.width)
+        assert f"<img src='{pic.path}' width={guide_page.SHOT_WIDTH} height={height} alt='" in how
+        assert how.index(step.words) < how.index("<img "), (pick.slug, n)
+        # Alt text, no caption, and no address or account in the words about it.
+        assert "<figcaption" not in how
+        for word in ("http", "@", BASE):
+            assert word not in pic.alt, (pic.file, word)
+    # The drawing it replaces is still what a step without a picture gets.
+    assert "<div class=sketch" in connect_pages(["/?step=connect&app=gemini&s=4"])[0]
 
 
 def test_a_bad_assistant_or_step_is_ignored():

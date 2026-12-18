@@ -3,7 +3,7 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
-## 0.3.2 (December 2026)
+## 0.3.3 (December 2026)
 
 Fixes from a security review. Nothing was known to be misused.
 
@@ -17,6 +17,12 @@ Fixes from a security review. Nothing was known to be misused.
   could have used to set off the owner's error alert.
 - A time window that isn't a sensible length gets plain words.
 - Pages ask browsers to stay on https (`Strict-Transport-Security`).
+
+## 0.3.2 (December 2026)
+
+- Gemini's steps on the Connect step show real pictures of Gemini's own
+  screens in place of drawings, and follow where Gemini keeps connectors
+  now: **More**, **Customize**, the **Connectors** tab, **+ Custom**.
 
 ## 0.3.1 (December 2026)
 
