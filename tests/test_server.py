@@ -417,7 +417,7 @@ async def test_google_mode_publishes_oauth_metadata():
     with TestClient(app, base_url="https://hydros-mcp-test.a.run.app") as tc:
         meta = tc.get("/.well-known/oauth-authorization-server")
         assert meta.status_code == 200
-        assert meta.json()["issuer"].startswith("https://hydros-mcp-test.a.run.app")
+        assert meta.json()["issuer"].rstrip("/") == "https://hydros-mcp-test.a.run.app"
         # Tool calls without a token are refused.
         r = tc.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                     headers={"Accept": "application/json, text/event-stream"})
