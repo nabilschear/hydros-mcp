@@ -26,6 +26,7 @@ mode. README.md is the short front page; setup and everything else is in `docs/`
 - `src/hydros_mcp/logs.py`: log lines (JSON with a severity on Cloud Run); `call` in `server.py` logs one line per tool call
 - `src/hydros_mcp/write_guard.py`: the per-person limit on changes (in memory); `change` in `_add_write_tools` applies it and logs the record of each change
 - `tests/test_server.py`: offline tests against a fake HYDROS API (the fake lives here)
+- `tests/conftest.py`: remembers each derived encryption key for the test run, so tests stay fast enough for the deploy build's 15-minute limit; it changes no key and nothing outside the tests
 - `tests/test_history_data.py`: history tool tests (big queries cut up, hourly repeats, renamed series, the event log)
 - `tests/test_writes.py`: write tool tests (checks before sending, read-only keys, no retries)
 - `tests/test_multiuser.py`: shared-server tests (per-user keys, saving a key, sign-in checks)
