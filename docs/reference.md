@@ -71,7 +71,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `SERVER_SECRET_PREVIOUS` | | Only while [replacing the server secret](security.md#replacing-the-server-secret): the old one, so records saved under it are still read and moved to the new one |
 | `OAUTH_STORAGE` | `firestore` | `firestore` or `memory` |
 | `FIRESTORE_DATABASE` | `(default)` | Firestore database ID |
-| `DISPLAY_TZ` | `UTC` | Time zone the tools give times in, and read a time with no offset in. Every time carries its offset, and assistants are asked to tell people times in their own zone |
+| `DISPLAY_TZ` | `UTC` | The server's own time zone: the one the tools give times in, and read a time with no offset in. Every time carries its offset, and assistants are asked to tell people times in their own zone. The pages show times in each viewer's browser zone and emails use the zone the person's browser last gave; this setting is what they fall back to |
 | `SOURCE_URL` | this project's GitHub page | Source code linked from the home and privacy pages; its `/issues` page is the contact. Must be https |
 | `CONTACT_EMAIL` | | An address people can write to about your copy of the server. Shown on the app page and the privacy page when it is one plain address. Set it on the service, never in the repo |
 | `MAIL_FROM` | | The Gmail address that emails people who ask for access (request received, approved, declined) and people whose key is about to be switched off for going unused, or was. Mail is off unless this and `MAIL_APP_PASSWORD` are both set ([Sharing](sharing.md#emails-to-the-person-who-asked)) |

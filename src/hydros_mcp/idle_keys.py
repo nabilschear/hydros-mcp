@@ -49,13 +49,13 @@ WARN_DAYS = 5
 SWEEP_EVERY = 6 * 3600
 
 
-def day_text(ts: float, tz: str = "UTC", year: bool = False) -> str:
+def day_text(ts: float, tz: str = "UTC", year: bool = False, fmt: str | None = None) -> str:
     """A date as people read it, like "Jan 16" (or "Jan 16, 2027"), in the server's display time zone."""
     try:
         zone = ZoneInfo(tz)
     except Exception:  # noqa: BLE001 - a bad DISPLAY_TZ shouldn't break a page or a mail
         zone = UTC
-    return datetime.fromtimestamp(int(ts), zone).strftime("%b %-d, %Y" if year else "%b %-d")
+    return datetime.fromtimestamp(int(ts), zone).strftime(fmt or ("%b %-d, %Y" if year else "%b %-d"))
 
 
 class IdleKeys:
@@ -137,7 +137,9 @@ class IdleKeys:
     async def _warn(self, email: str, saved: dict[str, Any], off_at: int) -> bool:
         if not (self.mailer and self.mailer.on):
             return False
-        sent = await self.mailer.key_warning(email, day_text(off_at, self.tz), self.days)
+        # The date as the person reads it: in the zone their browser last gave, else the server's.
+        zone = await self.usage.zone(email) or self.tz
+        sent = await self.mailer.key_warning(email, day_text(off_at, zone), self.days)
         if sent != "sent":
             return False  # tried again at the next check
         await self.keys.mark(email, str(saved["deviceKey"]), warnedAt=int(self._clock()))

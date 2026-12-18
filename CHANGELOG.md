@@ -3,7 +3,7 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
-## 0.3.1 (December 2026)
+## 0.3.2 (December 2026)
 
 Fixes from a security review. Nothing was known to be misused.
 
@@ -17,6 +17,14 @@ Fixes from a security review. Nothing was known to be misused.
   could have used to set off the owner's error alert.
 - A time window that isn't a sensible length gets plain words.
 - Pages ask browsers to stay on https (`Strict-Transport-Security`).
+
+## 0.3.1 (December 2026)
+
+- Times on the app page and the admin page show in your own time zone, as
+  your browser gives it.
+- The server remembers that zone for people on the list, so the email
+  about a key that is about to switch off gives the date in their own
+  time. The server's zone (`DISPLAY_TZ`) is only the fallback.
 
 ## 0.3.0 (December 2026)
 

@@ -20,6 +20,7 @@ import json
 import logging
 import secrets
 import time
+from datetime import UTC, datetime
 from typing import Any, Awaitable, Callable
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -27,8 +28,9 @@ import httpx2 as httpx
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
-from .access import AccessList
+from .access import AccessList, clean_zone
 from .brand import HEAD_LINKS, HEADER_IMG, PNG_PATH
+from .idle_keys import day_text
 from .tenants import Tenants
 
 log = logging.getLogger(__name__)
@@ -299,6 +301,66 @@ DESCRIPTION = ("Ask your AI assistant about your CoralVue HYDROS reef tank: live
 THEME_COLOR = "#0a6c88"
 
 
+# The pages' one small script, served at /copy.js (the route is in app_page.py). Only the
+# signed-in pages carry it. It makes no request of its own. It shows the Copy buttons and makes
+# them work, rewrites every <time> element in the viewer's own time zone, and notes that
+# zone's name in a cookie, which the app and admin pages read (`browser_zone`) so mails to
+# the person can use it. Without the script the text is still there to select and the times
+# stay as the server wrote them, in DISPLAY_TZ.
+ZONE_COOKIE = "hydros_tz"
+ZONE_COOKIE_SECONDS = 30 * 86400
+COPY_SCRIPT_PATH = "/copy.js"
+COPY_SCRIPT = (
+    "document.querySelectorAll('button.copy[data-copy]').forEach(function(b){b.hidden=false;"
+    "b.addEventListener('click',function(){navigator.clipboard.writeText(b.dataset.copy).then("
+    "function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)})})});"
+    "document.querySelectorAll('time[datetime]').forEach(function(t){try{"
+    "var d=new Date(t.getAttribute('datetime'));if(isNaN(d))return;"
+    "var day=function(y){var o={month:'short',day:'numeric'};if(y)o.year='numeric';"
+    "return d.toLocaleDateString('en-US',o)};"
+    "var full=day(1)+' '+d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});"
+    "var k=t.getAttribute('data-local');"
+    "if(k)t.textContent=k=='full'?full:day(k=='dayyear');"
+    "if(t.title)t.title=full}catch(e){}});"
+    "try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;"
+    "if(/^[A-Za-z0-9_+\\/-]{1,64}$/.test(z))"
+    f"document.cookie='{ZONE_COOKIE}='+z+';path=/;max-age={ZONE_COOKIE_SECONDS};samesite=lax;secure'"
+    "}catch(e){}"
+)
+SCRIPT_TAG = f"<script src='{COPY_SCRIPT_PATH}' defer></script>"
+
+
+def browser_zone(request: Request) -> str | None:
+    """The time zone name the pages' script left in its cookie, if it is a real one."""
+    return clean_zone(request.cookies.get(ZONE_COOKIE))
+
+
+def when_text(ts: float, tz: str = "UTC") -> str:
+    """A date and time as people read it, like "Jan 16, 2027 4:05 PM", in the server's display time zone."""
+    return f"{day_text(ts, tz, year=True)} {day_text(ts, tz, fmt='%-I:%M %p')}"
+
+
+def local_time(ts: float | None, tz: str = "UTC", show: str = "full", tip: bool = False,
+               text: str | None = None) -> str:
+    """A time for a page: written in the server's display time zone, and marked so the
+    pages' script shows it in the viewer's own zone instead.
+
+    `show` is "full" (date and time), "day" or "dayyear"; `text` keeps words of its own
+    (like "3 hours ago") in place of the time; `tip` puts the full date and time in the
+    hover title. The page must carry `SCRIPT_TAG`, or the server's zone is what shows."""
+    if not ts:
+        return "never"
+    stamp = datetime.fromtimestamp(int(ts), UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    full = when_text(ts, tz)
+    if text is None:
+        text = full if show == "full" else day_text(ts, tz, year=show == "dayyear")
+        mark = f" data-local={show}"
+    else:
+        mark = ""
+    title = f" title='{html.escape(full, quote=True)}'" if tip else ""
+    return f"<time datetime='{stamp}'{mark}{title}>{html.escape(text)}</time>"
+
+
 def render(body: str, status: int = 200, title: str = "Hydros MCP", wide: bool = False) -> HTMLResponse:
     doc = (
         "<!doctype html><html lang=en><head><meta charset=utf-8>"
@@ -344,7 +406,7 @@ async def read_form(request: Request) -> dict[str, str] | None:
     routes can be reached without signing in) is dropped after a few kilobytes
     instead of being held in memory whole."""
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_BODY:
+    if declared.isascii() and declared.isdigit() and int(declared) > MAX_BODY:
         return None
     body = b""
     async for chunk in request.stream():
@@ -398,6 +460,7 @@ class SignIn:
         resp.delete_cookie(SESSION_COOKIE, path="/")
         resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
         resp.delete_cookie(OLD_ADMIN_COOKIE, path="/admin")
+        resp.delete_cookie(ZONE_COOKIE, path="/")
         return resp
 
     def csrf(self, session: dict[str, Any]) -> str:
