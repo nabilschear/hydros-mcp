@@ -3,6 +3,13 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.4.0 (December 2026)
+
+- A new setting, `APPROVALS=off`, lets anyone who signs in with Google in
+  straight away, with no wait for the owner. The owner still gets an email
+  for each, and the Admin tab lists them as approved automatically. The
+  privacy page says so while it's off.
+
 ## 0.3.9 (December 2026)
 
 - The **Get started** button in the "You're in" email opens a short

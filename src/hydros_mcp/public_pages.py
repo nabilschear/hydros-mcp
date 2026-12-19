@@ -162,12 +162,15 @@ def privacy_body(settings: Settings) -> str:
                  if days else "")
     auto = " and ".join(settings.auto_approve_domains)
     auto_note = (
+        " For now there is no wait: anyone Google confirms is let in as soon as they sign in, "
+        "and the list notes that it was automatic."
+    ) if not settings.approvals else (
         f" If Google confirms your address is at {auto}, there is no wait: you are let in as "
         "soon as you sign in, and the list notes that it was automatic."
     ) if auto else ""
     auto_mail = (
         " If you were approved automatically, they get one saying so, with your address."
-    ) if auto else ""
+    ) if auto or not settings.approvals else ""
     rows = "".join([
         _row("<b>Your email address</b>",
              "To check you're on the list of people let in. Google sign-in shares nothing else "
