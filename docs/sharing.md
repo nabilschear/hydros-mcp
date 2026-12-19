@@ -228,8 +228,10 @@ to ask:
 
 - **We got your request**, when a new request comes in (asking again sends
   nothing).
-- **You're in**, when you press Approve: a **Get started** button to the
-  server's page, which walks them through the setup.
+- **You're in**, when you press Approve (or when someone is approved
+  automatically): a **Get started** button to a short "You're approved"
+  page whose one **Sign in with Google** button opens their next step, the
+  device key.
 - **Your request**, a short decline note, when you press Decline.
 
 Every email is HTML in one layout, with the logo inside the mail (nothing

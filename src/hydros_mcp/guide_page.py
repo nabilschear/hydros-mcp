@@ -186,7 +186,7 @@ _CHAT = Step("In a chat, type <b>@</b> and pick Hydros.", Pic("chat"))
 # The three with a tile of their own, from each maker's help page (checked
 # Dec 2026); Gemini's first three steps are from its real screens, which had
 # moved on from its help page. Everything else the sign-in accepts is under
-# "Something else" (`OTHERS`). Each one's `short` says the same as its
+# "Other" (`OTHERS`). Each one's `short` says the same as its
 # screens in two lines; keep the two in step.
 PICKS: tuple[Assistant, ...] = (
     Assistant("claude", "Claude", "Claude", (
@@ -352,7 +352,7 @@ def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str
         + (" class=has-logo" if slug in LOGOS or slug in ICONS else "")
         + f">{_mark(slug, label)}{html.escape(label)}</a></li>"
         for slug, label in [(a.slug, a.name) for a in PICKS if a.known in KNOWN]
-        + [(OTHER, "Something else")])
+        + [(OTHER, "Other")])
     picker = f"<ul class=picker>{tiles}</ul>"
     pick = next((a for a in PICKS if a.slug == chosen and a.known in KNOWN), None)
     if pick is not None:

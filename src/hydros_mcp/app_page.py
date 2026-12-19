@@ -69,6 +69,11 @@ NO_KEY_SAVED = "No device key saved yet."
 HEADLINE = "Manage your reef tank with AI"
 OFFICIAL_API = "It reaches your tank only through CoralVue's own API."
 READY = "Ready to get started?"
+# The "you're in" email's page (/welcome): one Google button, then their own step.
+WELCOME_PATH = "/welcome"
+WELCOME_HEADING = "You're approved"
+WELCOME_LINE = "Welcome to Hydros MCP. Sign in to make your device key and connect your AI assistant."
+WELCOME_READY = "Let's get started"
 # A solid arrow: between the How it works steps and before the sign-in button.
 ARROW = (
     "<svg class=arr width=30 height=30 viewBox='0 0 24 24' aria-hidden=true focusable=false>"
@@ -370,7 +375,7 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
             ("Your AI assistant can't connect, or keeps asking you to sign in",
              "Check the address, then remove the connector and add it again."),
             ("Your AI assistant isn't in the list",
-             "Pick <b>Something else</b>. If it still won't connect, ask the person who runs this server."),
+             "Pick <b>Other</b>. If it still won't connect, ask the person who runs this server."),
         ]
         if tenants.idle is not None and tenants.idle.on:
             rows.append(("Your key stopped working after a while",
@@ -505,6 +510,25 @@ def add_app_routes(mcp, tenants: Tenants, access: AccessList, requests: AccessRe
         if request.cookies.get(OLD_SESSION_COOKIE):
             resp.delete_cookie(OLD_SESSION_COOKIE, path="/setup")
         return resp
+
+    @mcp.custom_route(WELCOME_PATH, methods=["GET"])
+    async def welcome(request: Request) -> Response:
+        # The "you're in" email's button. Someone already signed in goes on to
+        # their own step; anyone else gets one Google button (the app page's
+        # own sign-in, so the list is checked as always).
+        if signin.session(request):
+            return RedirectResponse("/?view=setup", status_code=303, headers=_HEADERS)
+        body = (
+            "<section class='card welcome'>"
+            f"<p class=lead>{WELCOME_HEADING}</p>"
+            f"<p class=center>{WELCOME_LINE}</p>"
+            f"<form method=post action='{REQUEST_PATH}/login' class=start>"
+            f"<b>{WELCOME_READY}{ARROW}</b>{google_button()}"
+            "</form>"
+            "<p class='note center'>Google will ask which account to use. Pick the one you asked with.</p>"
+            "</section>"
+        )
+        return render(body + footer(), 200, TITLE)
 
     @mcp.custom_route(COPY_SCRIPT_PATH, methods=["GET"])
     async def copy_script(_: Request) -> Response:

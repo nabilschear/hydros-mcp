@@ -212,12 +212,13 @@ APPROVED_SUBJECT = "You're in: Hydros MCP"
 
 
 def approved_mail(site: str, email: str) -> Mail:
-    """The "you're in" mail: one button to the app page, which walks them through setup."""
+    """The "you're in" mail: one button to the app page's welcome (/welcome), whose
+    one Google button signs them in and opens their next step."""
     return compose(
         site, APPROVED_SUBJECT, "You're in",
         ["Your request to use Hydros MCP was approved. The app takes you through the rest: "
          "make a device key, save it, and connect your AI assistant."],
-        ("Get started", f"{site}/"),
+        ("Get started", f"{site}/welcome"),
         [f"Sign in with the Google account you asked with: {email}"],
         reason=_asked(site))
 

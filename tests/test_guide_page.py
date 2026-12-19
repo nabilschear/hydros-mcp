@@ -258,7 +258,7 @@ def test_connect_step_shows_this_servers_connector_address():
 
 
 def test_connect_step_lists_each_assistant_and_only_ones_the_sign_in_accepts():
-    # Three tiles and "Something else"; the rest the sign-in accepts is listed under that.
+    # Three tiles and "Other"; the rest the sign-in accepts is listed under that.
     assert [pick.name for pick in guide_page.PICKS] == ["Claude", "ChatGPT", "Gemini"]
     assert {"Perplexity", "Mistral"} <= {name for _, name, _ in guide_page.OTHERS}
     assert len(set(guide_page.SLUGS)) == len(guide_page.SLUGS)
@@ -272,7 +272,7 @@ def test_connect_step_lists_each_assistant_and_only_ones_the_sign_in_accepts():
         # Every wizard ends with the same sign-in, and its help page is the maker's own.
         assert any("Sign in with <b>this same Google account</b>" in s.words for s in pick.steps), pick.slug
         assert pick.help.startswith("https://") and "?" not in pick.help, pick.slug
-    assert "Something else</a>" in picker and "<div id=how" not in plain
+    assert ">Other</a>" in picker and "<div id=how" not in plain
     table = other.split("<div id=how")[1].split("</table>")[0]
     for known, name, _ in guide_page.OTHERS:
         assert known in clients.KNOWN, known
@@ -467,8 +467,8 @@ def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
         else:
             icon = guide_page.ICONS[pick.slug]
             assert f"<img src='{icon.path(icon.file)}' width=30 height=30 alt=''></picture></span>{pick.name}</a>" in picker
-    # Something else keeps a letter badge.
-    assert "<span class=mono-badge aria-hidden=true>S</span>Something else</a>" in picker
+    # Other keeps a letter badge.
+    assert "<span class=mono-badge aria-hidden=true>O</span>Other</a>" in picker
     # ChatGPT's mark turns white on a dark screen, as on its own site.
     assert "<source srcset='/guide/chatgpt-dark.png' media='(prefers-color-scheme: dark)'>" in picker
     # Picked, its tile keeps the card's own background: never a colored one.
