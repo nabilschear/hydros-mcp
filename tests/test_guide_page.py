@@ -437,6 +437,8 @@ def test_guide_only_on_the_signed_in_server():
         # No wizard, so none of its pictures either.
         for shot in guide_page.SHOTS.values():
             assert tc.get(shot.path).status_code == 404, shot.path
+        for icon in guide_page.ICONS.values():
+            assert tc.get(icon.path(icon.file)).status_code == 404
 
 
 def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
@@ -444,7 +446,8 @@ def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
     shapes = {"claude": ("<path ", 1)}
     static = files("hydros_mcp").joinpath("static")
     assert {f.name for f in static.iterdir() if f.name.startswith("assistant-")} == {
-        f"assistant-{slug}.svg" for slug in guide_page.LOGOS}
+        f"assistant-{slug}.svg" for slug in guide_page.LOGOS} | {
+        f for icon in guide_page.ICONS.values() for f in (icon.file, icon.dark) if f}
     for slug, svg in guide_page.LOGOS.items():
         # Plain shapes only: nothing that runs, loads or links, and no metadata.
         tag, count = shapes[slug]
@@ -456,14 +459,37 @@ def test_a_makers_own_mark_is_shown_as_is_and_only_where_a_file_was_supplied():
         assert not re.search(r"\son[a-z]+=", svg), slug
     plain, picked = connect_pages(["/?step=connect", "/?step=connect&app=claude"])
     picker = plain.split("<ul class=picker>")[1].split("</ul>")[0]
-    assert picker.count("<span class=logo") == 1 and picker.count("class=has-logo") == 1
+    assert picker.count("<span class=logo") == 3 and picker.count("class=has-logo") == 3
     for pick in guide_page.PICKS:
         if pick.slug in guide_page.LOGOS:
             logo = guide_page.LOGOS[pick.slug]
             assert f"<span class=logo aria-hidden=true>{logo}</span>{pick.name}</a>" in picker
         else:
-            # Every other AI assistant keeps a letter badge.
-            assert f"<span class=mono-badge aria-hidden=true>{pick.name[0]}</span>{pick.name}</a>" in picker
+            icon = guide_page.ICONS[pick.slug]
+            assert f"<img src='{icon.path(icon.file)}' width=30 height=30 alt=''></picture></span>{pick.name}</a>" in picker
+    # Something else keeps a letter badge.
+    assert "<span class=mono-badge aria-hidden=true>S</span>Something else</a>" in picker
+    # ChatGPT's mark turns white on a dark screen, as on its own site.
+    assert "<source srcset='/guide/chatgpt-dark.png' media='(prefers-color-scheme: dark)'>" in picker
     # Picked, its tile keeps the card's own background: never a colored one.
     assert "app=claude#how' aria-current=true class=has-logo>" in picked
     assert ".picker a.has-logo[aria-current]{background:var(--card)}" in picked
+
+
+def test_the_makers_icons_are_small_transparent_pngs_at_fixed_addresses():
+    static = files("hydros_mcp").joinpath("static")
+    plain, = connect_pages(["/?step=connect"])
+    for slug, icon in guide_page.ICONS.items():
+        assert slug in {a.slug for a in guide_page.PICKS}
+        for file in filter(None, (icon.file, icon.dark)):
+            body = static.joinpath(file).read_bytes()
+            assert body.startswith(b"\x89PNG\r\n\x1a\n") and len(body) < 20_000, file
+            # 96 by 96, with an alpha channel (colour type 6).
+            assert body[16:26] == (96).to_bytes(4, "big") * 2 + bytes([8, 6]), file
+            assert icon.path(file) in plain
+    with TestClient(app_for(), base_url=BASE) as tc:
+        for icon in guide_page.ICONS.values():
+            for file in filter(None, (icon.file, icon.dark)):
+                answer = tc.get(icon.path(file))
+                assert answer.status_code == 200 and answer.headers["content-type"] == "image/png"
+                assert answer.content == static.joinpath(file).read_bytes()

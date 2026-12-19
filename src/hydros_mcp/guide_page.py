@@ -260,12 +260,47 @@ OTHERS: tuple[tuple[str, str, str], ...] = (
 )
 OTHER = "other"
 
-# A maker's own mark, shown as is in the picker, only from a file the owner
-# supplied: Claude's spark from Anthropic's logo kit, unchanged apart from
-# leaving its metadata out. It is never recolored, framed or put on a colored
-# background. An AI assistant without a file here keeps a letter badge: ChatGPT
-# (OpenAI's brand rules ask plugins not to use its logo) and Gemini.
+# A maker's own mark, shown as is in the picker, at the owner's word. Claude's
+# spark is from Anthropic's logo kit, unchanged apart from leaving its metadata
+# out, and goes into the page as shapes. None is recolored, framed or put on a
+# colored background.
 LOGOS = {slug: _asset(f"assistant-{slug}.svg").decode() for slug in ("claude",)}
+
+
+class Icon(NamedTuple):
+    """A maker's icon as its own site serves it, as a PNG under /guide/; `dark`
+    is the one its site shows on a dark screen, if it has another."""
+
+    file: str
+    dark: str = ""
+
+    def path(self, file: str) -> str:
+        return f"{GUIDE_PATH}/{file.removeprefix('assistant-')}"
+
+
+# ChatGPT's and Gemini's own icons, from chatgpt.com and gemini.google.com (Dec
+# 2026), added at the owner's word though Google asks for approval first and
+# OpenAI asks plugins not to use its mark. Each was drawn by the owner's own
+# browser on white and on black, made transparent again from the pair and
+# scaled to 96 pixels; nothing else changed. ChatGPT's site shows its mark
+# black, and white on a dark screen, so the page does the same.
+ICONS = {
+    "chatgpt": Icon("assistant-chatgpt.png", "assistant-chatgpt-dark.png"),
+    "gemini": Icon("assistant-gemini.png"),
+}
+
+
+def _mark(slug: str, label: str) -> str:
+    """The picker's mark for one tile: the maker's own logo or icon, else a letter."""
+    if slug in LOGOS:
+        return f"<span class=logo aria-hidden=true>{LOGOS[slug]}</span>"
+    if slug in ICONS:
+        icon = ICONS[slug]
+        dark = (f"<source srcset='{icon.path(icon.dark)}' media='(prefers-color-scheme: dark)'>"
+                if icon.dark else "")
+        return (f"<span class=logo aria-hidden=true><picture>{dark}"
+                f"<img src='{icon.path(icon.file)}' width=30 height=30 alt=''></picture></span>")
+    return f"<span class=mono-badge aria-hidden=true>{label[0]}</span>"
 SLUGS = tuple(a.slug for a in PICKS) + (OTHER,)
 
 
@@ -314,10 +349,8 @@ def connect_picker(chosen: str, connector: str, at: int | None = None, copy: str
     tiles = "".join(
         f"<li><a href='/?step=connect&amp;app={slug}#how'"
         + (" aria-current=true" if slug == chosen else "")
-        + (" class=has-logo" if slug in LOGOS else "")
-        + (f"><span class=logo aria-hidden=true>{LOGOS[slug]}</span>" if slug in LOGOS
-           else f"><span class=mono-badge aria-hidden=true>{label[0]}</span>")
-        + f"{html.escape(label)}</a></li>"
+        + (" class=has-logo" if slug in LOGOS or slug in ICONS else "")
+        + f">{_mark(slug, label)}{html.escape(label)}</a></li>"
         for slug, label in [(a.slug, a.name) for a in PICKS if a.known in KNOWN]
         + [(OTHER, "Something else")])
     picker = f"<ul class=picker>{tiles}</ul>"
@@ -452,3 +485,6 @@ def add_guide_routes(mcp, settings: Settings) -> None:
     # One fixed address for each picture; the file name never comes from the request.
     for pic in SHOTS.values():
         mcp.custom_route(pic.path, methods=["GET"])(picture(_asset(pic.file)))
+    for icon in ICONS.values():
+        for file in filter(None, (icon.file, icon.dark)):
+            mcp.custom_route(icon.path(file), methods=["GET"])(picture(_asset(file)))
