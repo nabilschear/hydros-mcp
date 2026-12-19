@@ -3,6 +3,11 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.8 (December 2026)
+
+- The Connect step's picker shows ChatGPT's and Gemini's own icons, as their
+  sites show them, beside Claude's. ChatGPT's turns white on a dark screen.
+
 ## 0.3.7 (December 2026)
 
 - The Connect step leads with the screens: pick Claude, ChatGPT or Gemini and

@@ -237,7 +237,7 @@ STYLE = (
     ".mono-badge{flex:none;width:1.9rem;height:1.9rem;border-radius:50%;display:inline-flex;align-items:center;"
     "justify-content:center;background:var(--soft);color:var(--accent);font-weight:700}"
     ".picker a[aria-current] .mono-badge{background:var(--accent);color:var(--on-accent)}"
-    ".logo{flex:none;width:1.9rem;height:1.9rem;display:inline-flex}.logo svg{width:100%;height:100%}"
+    ".logo{flex:none;width:1.9rem;height:1.9rem;display:inline-flex}.logo svg,.logo img{width:100%;height:100%}"
     # A maker's own mark never sits on a colored background, so its tile keeps the card's.
     ".picker a.has-logo[aria-current]{background:var(--card)}"
     ".how{border-top:1px solid var(--line);margin-top:1rem;padding-top:.25rem}"
