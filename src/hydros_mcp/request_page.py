@@ -89,13 +89,17 @@ def add_request_routes(mcp, settings: Settings, access: AccessList, requests: Ac
 
     async def let_in(email: str) -> bool:
         """Approve a Google-verified address automatically, if the owner's
-        AUTO_APPROVE_DOMAINS names its domain. True when it is now on the list.
+        AUTO_APPROVE_DOMAINS names its domain, or any address while the owner
+        has set APPROVALS=off. True when it is now on the list.
 
         It holds to what an admin's Approve holds to, and to what the admin has
         said: nobody new while requests are off, nobody an admin turned down or
         removed, and nobody while every device key is in use. Then the person
         asks like anyone else."""
         domain = auto_domain(email, settings.auto_approve_domains)
+        if domain is None and not settings.approvals and "@" in email:
+            # APPROVALS=off: everyone Google verified, by the same path.
+            domain = email.rsplit("@", 1)[1]
         if domain is None:
             return False
         if await requests.status(email) == "declined" or not await requests.is_open():

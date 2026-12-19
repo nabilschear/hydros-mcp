@@ -135,6 +135,17 @@ published** ([how](setup.md#publish-the-sign-in-app)). While the app is in
 *Testing*, Google itself turns away anyone who isn't a listed test user
 before the server ever sees them.
 
+### Turning approvals off
+
+Set `APPROVALS=off` on the service to let everyone in without waiting for
+you: whoever signs in with Google goes onto the list at once, by the same
+path as a domain in `AUTO_APPROVE_DOMAINS` below. Each admin still gets
+"Someone was approved automatically on Hydros MCP", the person gets
+**You're in**, and the Admin tab lists them, marked *approved
+automatically*. `MAX_DEVICE_KEYS`, **Stop taking requests** and **Remove**
+still hold. Delete the setting, or set it to `on`, to go back to approving
+each person.
+
 ### Approving a domain automatically
 
 `AUTO_APPROVE_DOMAINS` names domains whose people skip the wait. It comes set

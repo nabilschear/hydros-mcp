@@ -64,6 +64,7 @@ the repo except an optional, git-ignored `.env` for local runs.
 | `BASE_URL` | | The public https URL, used for sign-in redirects and for every address the server shows (the app page's included). Moving to another domain means changing this and the redirect URIs on the Google OAuth client |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google OAuth client |
 | `ALLOWED_EMAILS` | | Comma-separated Google accounts allowed in. Seeds the allow-list on first start; after that it's edited on the admin page |
+| `APPROVALS` | `on` | `off` lets anyone Google verifies in at sign-in, with no wait for an admin ([Sharing](sharing.md#turning-approvals-off)). The admins still get an email for each, the Admin tab still lists everyone, and `MAX_DEVICE_KEYS`, stopping requests and **Remove** still hold |
 | `AUTO_APPROVE_DOMAINS` | `coralvue.com` | Domains whose Google-verified addresses are approved at sign-in, with no wait ([Sharing](sharing.md#approving-a-domain-automatically)). Plain domain names separated by commas, matched exactly (no subdomains, no wildcards); a public mail domain such as `gmail.com` stops the server. Set it to nothing to approve nobody automatically |
 | `ADMIN_EMAILS` | `OWNER_EMAILS` | Accounts that may open `/admin`. Always allowed in, and can't be removed from the page |
 | `GOOGLE_CLOUD_PROJECT` | | Project ID, only used to link the admin page to the right console page. `setup.sh` sets it |

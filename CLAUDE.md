@@ -232,7 +232,9 @@ Pin new dependencies in `pyproject.toml` and regenerate `constraints.txt` with
   the part after the last `@` equals a domain in `AUTO_APPROVE_DOMAINS`
   (`split_domains` in `config.py`; default `coralvue.com`, set to nothing
   for off). No subdomains, suffixes, wildcards or public mail domains, and
-  no second way to match. It never overrides the admin: not an address
+  no second way to match. The owner's `APPROVALS=off` (default on) is the
+  one exception, his choice for now: it lets every verified address through
+  the same `let_in`, with the same limits, mails and marks. It never overrides the admin: not an address
   under Turned down, not while requests are off, not past
   `MAX_DEVICE_KEYS`. An admin's Remove of such an address also turns it
   down (`AccessRequests.turn_down`), so Remove sticks. The owner still

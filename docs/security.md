@@ -100,7 +100,9 @@ detail and the one-time setup steps.
   sign-in. Google must have verified the address, and the part after the
   last `@` must equal the domain exactly, whatever its capitals; a
   subdomain, a longer name or a look-alike doesn't match. The setting
-  refuses wildcards and public mail domains. It never overrides the admin:
+  refuses wildcards and public mail domains. The owner can also set
+  `APPROVALS=off`, which lets in every address Google verified by the same
+  path, until it is set back. Neither overrides the admin:
   not an address under *Turned down* (where Remove puts such a person), not
   while requests are off, not past `MAX_DEVICE_KEYS`. After it, the person
   is signed in to the app page, which shows only where their request
@@ -266,7 +268,8 @@ filter on it and an alert can watch for errors:
   many are waiting. An alert on this line is how the owner gets an email
   ([how](sharing.md#an-email-to-you-when-someone-asks)).
 - `access_auto_approved` (Info): someone at a domain in
-  `AUTO_APPROVE_DOMAINS` was put on the list. Nothing else: no address and
+  `AUTO_APPROVE_DOMAINS`, or anyone while `APPROVALS=off`, was put on the
+  list. Nothing else: no address and
   no domain.
 - `mail` (Info, or Warning when it fails): an email to someone who asked for
   access or whose key goes unused, or to an admin, with its kind (`request_received`,

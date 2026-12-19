@@ -406,3 +406,47 @@ def test_the_privacy_page_says_so_only_when_it_is_on():
     _, app = build(auto_approve_domains=[])
     with TestClient(app, base_url=BASE) as tc:
         assert "approved automatically" not in tc.get("/privacy").text
+
+
+# ------------------------------------------------------------ APPROVALS=off
+
+def test_approvals_are_on_unless_the_owner_turns_them_off(monkeypatch):
+    monkeypatch.delenv("APPROVALS", raising=False)
+    assert Settings.from_env().approvals is True and settings().approvals is True
+    monkeypatch.setenv("APPROVALS", "off")
+    assert Settings.from_env().approvals is False
+
+
+def test_with_approvals_off_anyone_verified_gets_in_and_the_owner_hears(outbox, google_says):
+    mcp, app = with_mail(approvals=False, auto_approve_domains=[])
+    with TestClient(app, base_url=BASE) as tc:
+        assert ask(tc, STRANGER) == "in"
+    assert allowed(mcp, STRANGER)
+    assert sorted(m["To"] for m in outbox) == sorted([STRANGER, OWNER])
+    assert next(m for m in outbox if m["To"] == OWNER)["Subject"] == mailer_mod.ADMIN_AUTO_SUBJECT
+    with TestClient(app, base_url=BASE) as tc:
+        page = admin_page(tc)
+        assert f"<b>{STRANGER}</b> {PILL}" in people_part(page)
+        assert "Approvals are off" in page
+    # The privacy page says there's no wait for now.
+    with TestClient(app, base_url=BASE) as tc:
+        assert "For now there is no wait" in tc.get("/privacy").text
+
+
+def test_with_approvals_off_an_unverified_address_still_isnt_let_in(google_says):
+    mcp, app = build(approvals=False, auto_approve_domains=[])
+    with TestClient(app, base_url=BASE) as tc:
+        assert ask(tc, STRANGER, email_verified=False) != "in"
+    assert not allowed(mcp, STRANGER)
+
+
+def test_with_approvals_off_remove_still_sticks(google_says):
+    mcp, app = build(approvals=False, auto_approve_domains=[])
+    with TestClient(app, base_url=BASE) as tc:
+        assert ask(tc, STRANGER) == "in"
+    with TestClient(app, base_url=BASE) as tc:
+        page = admin_page(tc)
+        tc.post("/admin/users/remove", data={"csrf": csrf_of(page), "email": STRANGER})
+    with TestClient(app, base_url=BASE) as tc:
+        assert ask(tc, STRANGER) == "declined"
+    assert not allowed(mcp, STRANGER)

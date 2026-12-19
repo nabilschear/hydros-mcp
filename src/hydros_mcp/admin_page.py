@@ -264,7 +264,9 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             "to People at once. Decline keeps the address for 90 days so it can't ask again. "
             f"At most {MAX_PENDING} requests wait at a time, and one that isn't answered is deleted "
             "after 30 days. To let someone in directly, add them under People."
-            + (f" Accounts at {html.escape(', '.join(auto_domains))} skip the wait: they're "
+            + (" Approvals are off (APPROVALS=off): everyone who signs in is let in at once, "
+               "and you get an email for each." if not settings.approvals else
+               f" Accounts at {html.escape(', '.join(auto_domains))} skip the wait: they're "
                "approved automatically and you get an email." if auto_domains else "")
             + "</p></details></section>"
         )
@@ -447,7 +449,7 @@ def add_admin_routes(mcp, tenants: Tenants, access: AccessList, requests: Access
             await tenants.keys.delete(email)
         await tenants.usage.forget(email, saved)
         log.info("An admin removed an account and its saved device key")
-        if auto_domain(email, auto_domains):
+        if auto_domain(email, auto_domains) or not settings.approvals:
             # Their next sign-in would put them straight back on the list. Turned
             # down, they stay out until an admin forgets them or adds them again.
             await requests.turn_down(email)

@@ -134,6 +134,12 @@ class Settings:
     # (clearing an override is never limited). 0 switches a limit off.
     write_limit_per_minute: int = 6
     write_limit_per_hour: int = 30
+    # APPROVALS=off lets anyone Google verifies in at sign-in, with no wait for
+    # an admin, as if every domain were in AUTO_APPROVE_DOMAINS: the admins
+    # still get the "approved automatically" email, the Admin tab still lists
+    # everyone, and the limits below and an admin's Remove still hold. On (the
+    # default), everyone else asks and waits.
+    approvals: bool = True
     # The most device keys the server will hold, one per person. CoralVue's
     # API terms count device keys per provider, so check them before raising
     # this; 0 means no cap.
@@ -233,6 +239,7 @@ class Settings:
             port=int(_env("PORT", "8080") or "8080"),
             auth_mode=(_env("AUTH_MODE", "google") or "google").lower(),
             write_tools=_flag("WRITE_TOOLS", True),
+            approvals=_flag("APPROVALS", True),
             write_limit_per_minute=_count("WRITE_LIMIT_PER_MINUTE", 6),
             write_limit_per_hour=_count("WRITE_LIMIT_PER_HOUR", 30),
             max_device_keys=_count("MAX_DEVICE_KEYS", 20),
