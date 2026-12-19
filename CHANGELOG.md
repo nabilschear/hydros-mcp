@@ -3,6 +3,13 @@
 What people using or running Hydros MCP would notice, newest first. The
 version is also on the server's `/health` answer.
 
+## 0.3.9 (December 2026)
+
+- The **Get started** button in the "You're in" email opens a short
+  "You're approved" page with one **Sign in with Google** button, which
+  takes the person to their next step instead of the home page.
+- On the Connect step, **Something else** is now **Other**.
+
 ## 0.3.8 (December 2026)
 
 - The Connect step's picker shows ChatGPT's and Gemini's own icons, as their

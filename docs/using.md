@@ -39,7 +39,7 @@ address (it ends in `/mcp`) as a custom connector. Other AI assistants that take
 remote MCP connectors work the same way. Sign in with the same Google account.
 The server's page walks you through each screen for Claude, ChatGPT and
 Gemini, with the same steps in three short lines under them, and lists the
-others under **Something else**: pick yours on the **Connect** step.
+others under **Other**: pick yours on the **Connect** step.
 
 If you connect before you're approved, the sign-in stops at a page that says
 so. Connect again once you're approved.

@@ -1,6 +1,6 @@
 [project]
 name = "hydros-mcp"
-version = "0.3.8"
+version = "0.3.9"
 description = "MCP server for CoralVue HYDROS reef controllers, using the official HYDROS Public API"
 readme = "README.md"
 requires-python = ">=3.11"

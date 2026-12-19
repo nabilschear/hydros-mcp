@@ -143,13 +143,14 @@ def test_approve_sends_one_button_to_get_started(outbox, google_says):
     assert len(outbox) == 1 and outbox[0]["To"] == STRANGER
     assert outbox[0]["Subject"] == "You're in: Hydros MCP"
     body = text_of(outbox[0])
-    assert f"Get started: {BASE}/" in body and STRANGER in body
+    # To the welcome page with its one Google button, then their own step.
+    assert f"Get started: {BASE}/welcome\n" in body and STRANGER in body
     # No setup steps in the mail: the app page walks them through it.
     assert "Issue Key" not in body and f"{BASE}/mcp" not in body
     for old in ("/setup", "/guide", "/request"):
         assert f"{BASE}{old}" not in body
     page = outbox[0].get_body(("html",)).get_content()
-    assert f"href='{BASE}/'" in page and ">Get started</a>" in page
+    assert f"href='{BASE}/welcome'" in page and ">Get started</a>" in page
     assert "Issue Key" not in page and "/guide" not in page
 
 

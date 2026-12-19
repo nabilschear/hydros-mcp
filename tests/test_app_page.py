@@ -436,3 +436,23 @@ def test_every_page_has_a_home_link_skip_link_and_main_landmark():
             assert "<a href='/' class=home aria-label='Hydros MCP home'>" in page, path
             assert "<a class=skip href='#main'>" in page and "<main id=main>" in page, path
             assert "<meta name=description" in page and "og:image" in page, path
+
+
+# ------------------------------------------------------------ the approval email's page
+
+def test_welcome_page_has_one_google_button_and_sends_the_signed_in_on():
+    _, app = build()
+    with TestClient(app, base_url=BASE) as tc:
+        page = tc.get(app_page.WELCOME_PATH)
+        assert page.status_code == 200
+        text = page.text
+        assert app_page.WELCOME_HEADING in text and app_page.WELCOME_READY in text
+        # One form, the app page's own sign-in: nothing typed, nothing read.
+        assert text.count("<form method=post") == 1
+        assert f"<form method=post action='{request_page.REQUEST_PATH}/login' class=start>" in text
+        assert "<input" not in text.split("<form method=post")[1].split("</form>")[0]
+        assert "class=gsi" in text
+        # Already signed in: straight on to their own step.
+        sign_in(tc, FRIEND)
+        on = tc.get(app_page.WELCOME_PATH, follow_redirects=False)
+        assert on.status_code == 303 and on.headers["location"] == "/?view=setup"
